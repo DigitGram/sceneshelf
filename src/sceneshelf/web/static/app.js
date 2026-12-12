@@ -1,0 +1,285 @@
+// SceneShelf: small progressive enhancements, no framework.
+(() => {
+  const base = document.body.dataset.base || "";
+
+  // Ask before actions that change things: a title, one sentence per line, a named button.
+  const ask = document.getElementById("confirm-dialog");
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    const title = form.dataset.confirm;
+    if (!title || form.dataset.confirmed === "1") return;
+    event.preventDefault();
+    if (!ask) {
+      if (window.confirm(title)) { form.dataset.confirmed = "1"; form.requestSubmit(); }
+      return;
+    }
+    const kind = form.dataset.confirmKind || "info";
+    ask.dataset.kind = kind;
+    document.getElementById("confirm-title").textContent = title;
+    const text = document.getElementById("confirm-text");
+    text.replaceChildren(...(form.dataset.confirmText || "").split(/(?<=[.!?])\s+/).filter(Boolean).map((line) => {
+      const p = document.createElement("p");
+      p.textContent = line;
+      return p;
+    }));
+    const ok = document.getElementById("confirm-ok");
+    ok.textContent = form.dataset.confirmOk || "OK";
+    ok.className = `btn ${kind === "danger" ? "danger" : "primary"}`;
+    ask.returnValue = "";
+    ask.onclose = () => {
+      if (ask.returnValue === "ok") { form.dataset.confirmed = "1"; form.requestSubmit(); }
+    };
+    ask.showModal();
+    ok.focus();
+  });
+  if (ask) ask.addEventListener("click", (event) => { if (event.target === ask) ask.close(); });
+
+  // Live job progress; reload the page once all jobs are done.
+  const box = document.getElementById("jobs");
+  let hadJobs = box && box.children.length > 0;
+  async function poll() {
+    try {
+      const response = await fetch(`${base}/api/v1/status`, { credentials: "same-origin" });
+      if (!response.ok) return;
+      const data = await response.json();
+      render(data.jobs);
+      if (hadJobs && data.jobs.length === 0 && !document.querySelector("form :focus")) {
+        window.location.reload();
+        return;
+      }
+      hadJobs = data.jobs.length > 0;
+    } catch (_) { /* server restarting */ }
+    setTimeout(poll, hadJobs ? 2000 : 8000);
+  }
+  function render(jobs) {
+    if (!box) return;
+    box.replaceChildren(...jobs.map((job) => {
+      const el = document.createElement("div");
+      el.className = "job";
+      const title = document.createElement("div");
+      title.className = "title";
+      title.textContent = job.title;
+      const pct = document.createElement("div");
+      pct.className = "pct";
+      pct.textContent = job.state === "queued" ? "queued" : `${Math.round(job.progress * 100)}%`;
+      const msg = document.createElement("div");
+      msg.className = "msg";
+      msg.textContent = job.message || "";
+      const bar = document.createElement("div");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${Math.round(job.progress * 100)}%`;
+      bar.append(fill);
+      el.append(title, pct, msg, bar);
+      return el;
+    }));
+  }
+  if (box) poll();
+
+  // Sorting page: refresh the preview while typing a template.
+  const tpl = document.querySelector("[data-live-template]");
+  if (tpl) {
+    let timer;
+    tpl.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("template", tpl.value);
+        window.location.replace(url.toString());
+      }, 900);
+    });
+    tpl.focus();
+    tpl.setSelectionRange(tpl.value.length, tpl.value.length);
+  }
+
+  // Insert a token into the template field.
+  document.querySelectorAll("[data-token]").forEach((el) => el.addEventListener("click", () => {
+    if (!tpl) return;
+    tpl.setRangeText(`{${el.dataset.token}}`, tpl.selectionStart, tpl.selectionEnd, "end");
+    tpl.dispatchEvent(new Event("input"));
+  }));
+
+  // Pre database: show an NFO in a dialog.
+  const dialog = document.getElementById("nfo-dialog");
+  if (dialog) {
+    document.addEventListener("click", async (event) => {
+      const opener = event.target.closest(".nfo-open");
+      if (opener) {
+        document.getElementById("nfo-title").textContent = opener.dataset.title || opener.textContent.trim();
+        const body = document.getElementById("nfo-body");
+        body.textContent = "Loading …";
+        dialog.showModal();
+        try {
+          const response = await fetch(opener.dataset.nfo, { credentials: "same-origin" });
+          body.innerHTML = await response.text();
+        } catch (_) {
+          body.textContent = "Could not load the NFO.";
+        }
+      }
+      if (event.target.closest("[data-close]") || event.target === dialog) dialog.close();
+    });
+  }
+})();
+
+
+// Pill pickers in the settings: an ordered list (drag or arrow keys, click to switch off) or a set.
+document.querySelectorAll("[data-pills]").forEach((box) => {
+  const ordered = box.dataset.pills === "order";
+  const field = box.parentElement.querySelector("[data-pills-value]");
+  const pills = () => [...box.querySelectorAll(".pill")];
+  const sync = () => {
+    pills().forEach((p) => p.setAttribute("aria-pressed", p.classList.contains("on")));
+    if (ordered) {  // switched-off pills go to the end, the rest are numbered
+      pills().filter((p) => !p.classList.contains("on")).forEach((p) => box.appendChild(p));
+      pills().forEach((p, i) => { p.querySelector(".pill-n").textContent = p.classList.contains("on") ? i + 1 : ""; });
+    }
+    field.value = pills().filter((p) => p.classList.contains("on")).map((p) => p.dataset.value).join(",");
+  };
+  const add = (value) => {
+    value = value.trim().toUpperCase();
+    if (!value) return;
+    let pill = pills().find((p) => p.dataset.value.toUpperCase() === value);
+    if (!pill) {
+      pill = document.createElement("button");
+      pill.type = "button"; pill.className = "pill"; pill.dataset.value = value; pill.textContent = value;
+      box.insertBefore(pill, box.querySelector(".pill-add"));
+    }
+    pill.classList.add("on");
+    sync();
+  };
+  box.addEventListener("click", (e) => {
+    const pill = e.target.closest(".pill");
+    if (!pill) return;
+    if (ordered && pill.classList.contains("on") && pills().filter((p) => p.classList.contains("on")).length === 1) return;  // keep one
+    pill.classList.toggle("on");
+    sync();
+  });
+  const input = box.querySelector(".pill-add");
+  if (input) {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(input.value); input.value = ""; }
+    });
+    input.addEventListener("blur", () => { add(input.value); input.value = ""; });
+  }
+  if (!ordered) return sync();
+  // Pointer events instead of HTML5 drag and drop: works with mouse, touch and pen alike.
+  let drag = null, moved = false;
+  box.addEventListener("pointerdown", (e) => {
+    const pill = e.target.closest(".pill.on");
+    if (!pill || e.button !== 0) return;
+    drag = { pill, x: e.clientX, y: e.clientY, active: false };
+    moved = false;
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.active) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+      drag.active = true;
+      drag.pill.setPointerCapture(e.pointerId);
+      drag.pill.classList.add("dragging");
+    }
+    e.preventDefault();
+    const over = pills().find((p) => p !== drag.pill && p.classList.contains("on") && (() => {
+      const r = p.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4;
+    })());
+    if (over) {
+      const r = over.getBoundingClientRect();
+      box.insertBefore(drag.pill, e.clientX < r.left + r.width / 2 ? over : over.nextSibling);
+      sync();
+    }
+  });
+  const drop = () => {
+    if (drag && drag.active) {  // swallow the click that ends a drag, and only that one
+      drag.pill.classList.remove("dragging"); moved = true; sync();
+      setTimeout(() => { moved = false; }, 0);
+    }
+    drag = null;
+  };
+  box.addEventListener("pointerup", drop);
+  box.addEventListener("pointercancel", drop);
+  box.addEventListener("click", (e) => { if (moved) { e.stopImmediatePropagation(); moved = false; } }, true);
+  box.addEventListener("keydown", (e) => {
+    const pill = e.target.closest(".pill.on");
+    if (!pill || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const sib = e.key === "ArrowLeft" ? pill.previousElementSibling : pill.nextElementSibling;
+    if (sib && sib.classList.contains("on")) box.insertBefore(pill, e.key === "ArrowLeft" ? sib : sib.nextSibling);
+    sync();
+    pill.focus();
+  });
+  sync();
+});
+
+
+// Indexer editor (settings): rows become one JSON field when the form is sent.
+(() => {
+  const list = document.getElementById("indexers");
+  if (!list) return;
+  const field = document.getElementById("f-newznab");
+  const empty = document.getElementById("indexers-empty");
+  const refresh = () => { empty.hidden = list.children.length > 0; };
+  document.querySelectorAll("[data-add-indexer]").forEach((btn) => btn.addEventListener("click", () => {
+    const row = document.getElementById("indexer-row").content.firstElementChild.cloneNode(true);
+    row.querySelector('[data-k="name"]').value = btn.dataset.addIndexer;
+    row.querySelector('[data-k="url"]').value = btn.dataset.url;
+    list.appendChild(row);
+    refresh();
+    row.querySelector(btn.dataset.addIndexer ? '[data-k="api_key"]' : '[data-k="name"]').focus();
+  }));
+  list.addEventListener("click", (e) => {
+    const remove = e.target.closest("[data-remove]");
+    if (remove) { remove.closest(".indexer").remove(); refresh(); }
+  });
+  field.form.addEventListener("submit", () => {
+    field.value = JSON.stringify([...list.querySelectorAll(".indexer")].map((row) => {
+      const get = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
+      return { name: get("name"), url: get("url"), api_key: get("api_key"), categories: get("categories") };
+    }).filter((ix) => ix.url && ix.url !== "https://"));
+  });
+})();
+
+
+// Tooltips: any element with data-tip. Shown on hover and keyboard focus, read out by screen readers.
+(() => {
+  const tip = document.createElement("div");
+  tip.className = "tooltip";
+  tip.setAttribute("role", "tooltip");
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  let n = 0;
+  document.querySelectorAll("[data-tip]").forEach((el) => {
+    const desc = document.createElement("span");
+    desc.className = "sr-only";
+    desc.id = `tip-${++n}`;
+    desc.textContent = el.dataset.tip;
+    el.appendChild(desc);
+    el.setAttribute("aria-describedby", desc.id);
+    if (!el.matches("a, button, input, select, textarea, [tabindex]")) el.tabIndex = 0;
+  });
+  const show = (el) => {
+    tip.textContent = el.dataset.tip;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    let left = r.left + r.width / 2 - t.width / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - t.width - 8));
+    const above = r.top - t.height - 8;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${above > 8 ? above : r.bottom + 8}px`;
+  };
+  const hide = () => { tip.hidden = true; };
+  document.addEventListener("mouseover", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
+  document.addEventListener("mouseout", (e) => { if (e.target.closest("[data-tip]")) hide(); });
+  document.addEventListener("focusin", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
+  document.addEventListener("focusout", hide);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  window.addEventListener("scroll", hide, true);
+})();
+
+// Band card on the release page: loaded after the page, since it may ask MusicBrainz first.
+document.querySelectorAll("[data-load]").forEach(async (box) => {
+  try {
+    const r = await fetch(box.dataset.load, { credentials: "same-origin" });
+    if (r.ok) box.innerHTML = await r.text(); else box.remove();
+  } catch { box.remove(); }
+});

@@ -1,0 +1,963 @@
+"""Web UI and HTTP API."""
+
+from __future__ import annotations
+
+import calendar
+import hashlib
+import hmac
+import json
+import math
+import os
+import re
+import secrets
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+from markupsafe import Markup, escape
+from fastapi import FastAPI, Form, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from .. import __version__
+from ..core import SceneShelf
+from ..library import organize, release_info, scanner
+from ..library.safefs import SafetyError
+from ..predb import browse
+from ..predb.missing import export_csv, export_text
+from ..scene import genres
+from ..sources import artistinfo
+from ..sources import dumps as dump_files
+from ..settings import FIELD_TYPES, SECRET_FIELDS
+from . import auth
+
+HERE = Path(__file__).parent
+PAGE_SIZE = 100
+PUBLIC_PATHS = ("/login", "/setup", "/static/", "/api/v1/health")
+
+
+
+# Settings pages, in the sidebar order (like Radarr and Sonarr).
+SETTINGS_SECTIONS = [
+    ("library", "Library & Inbox", "Folders, automatic import and how releases get into the library."),
+    ("sorting", "Sorting", "Folder templates, pre date or release date, genre spellings."),
+    ("health", "Health & Repair", "Checks, repairs from the SRR, srrdb.com account and limits."),
+    ("predb", "Pre Data", "predataba.se key, nfodb.ru, pre time sources and sync."),
+    ("clients", "Download Clients", "Torrent client, SABnzbd or NZBGet, Soulseek (slskd)."),
+    ("indexers", "Indexers", "Newznab indexers and the automatic search for missing releases."),
+    ("general", "General", "Time zone, login, API key and autobrr."),
+]
+
+def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
+    app = FastAPI(title="SceneShelf", version=__version__, docs_url=None, redoc_url=None)
+    templates = Jinja2Templates(directory=HERE / "templates")
+    secret = core.state_get("session_secret")
+    if not secret:
+        secret = secrets.token_urlsafe(32)
+        core.state_set("session_secret", secret)
+
+    # -- template helpers ------------------------------------------------------
+    def fmt_time(ts, fmt="%Y-%m-%d %H:%M"):
+        if not ts:
+            return "–"
+        try:
+            zone = ZoneInfo(core.settings.timezone)
+        except Exception:
+            zone = timezone.utc
+        return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone).strftime(fmt)
+
+    def fmt_duration(seconds):
+        seconds = int(seconds or 0)
+        if not seconds:
+            return ""
+        hours, rest = divmod(seconds, 3600)
+        return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+    def fmt_size(num):
+        if not num:
+            return "–"
+        units = ["B", "KB", "MB", "GB", "TB"]
+        power = min(int(math.log(num, 1024)), len(units) - 1)
+        return f"{num / 1024 ** power:.1f} {units[power]}"
+
+    def ago(ts):
+        if not ts:
+            return "never"
+        delta = int(time.time()) - int(ts)
+        for unit, seconds in (("d", 86400), ("h", 3600), ("m", 60)):
+            if delta >= seconds:
+                return f"{delta // seconds}{unit} ago"
+        return "just now"
+
+    def breakable(value):
+        """Let long release names wrap after - _ . instead of mid-word."""
+        text = str(escape(value))
+        return Markup(re.sub(r"([-_./])", r"\1<wbr>", text))
+
+    templates.env.filters.update(time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
+                                 wrap=breakable)
+    # Cache-busting key from the static files themselves, so style changes always reach the browser.
+    asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
+                                       if f.is_file())).hexdigest()[:10]
+    templates.env.globals.update(genre_choices=lambda: pre_facets()["genres"])
+    templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
+                                 settings_sections=SETTINGS_SECTIONS)
+
+    def render(request: Request, name: str, **ctx) -> HTMLResponse:
+        flash = request.session.pop("flash", None) if "session" in request.scope else None
+        running = core.db.query("SELECT * FROM jobs WHERE state IN ('queued','running') ORDER BY id")
+        return templates.TemplateResponse(request, name, {"flash": flash, "running_jobs": running,
+                                                          "nav": name.split(".")[0],
+                                                          "username": core.settings.auth_username, **ctx})
+
+    def flash(request: Request, message: str, kind: str = "ok") -> None:
+        request.session["flash"] = {"message": message, "kind": kind}
+
+    def back(request: Request, default: str = "/") -> RedirectResponse:
+        target = request.headers.get("referer") or default
+        return RedirectResponse(target, status_code=303)
+
+    # -- auth middleware ------------------------------------------------------------
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        path = request.url.path
+        s = core.settings
+        if path.startswith(PUBLIC_PATHS):
+            return await call_next(request)
+        key = request.headers.get("x-api-key") or request.query_params.get("apikey")
+        if path.startswith("/api/"):
+            if key and hmac.compare_digest(key, s.api_key):
+                return await call_next(request)
+            if request.session.get("user"):
+                return await call_next(request)
+            return JSONResponse({"error": "missing or wrong API key"}, status_code=401)
+        if not s.auth_username:
+            return RedirectResponse(f"{core.env.base_url}/setup", status_code=303)
+        if request.session.get("user") or (s.auth_disabled_for_local and auth.is_local(
+                request.client.host if request.client else None)):
+            return await call_next(request)
+        return RedirectResponse(f"{core.env.base_url}/login?next={quote(path)}", status_code=303)
+
+    app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="sceneshelf", same_site="lax",
+                       max_age=30 * 86400)
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def setup_page(request: Request):
+        if core.settings.auth_username:
+            return RedirectResponse("/", status_code=303)
+        return render(request, "setup.html")
+
+    @app.post("/setup")
+    def setup_save(request: Request, username: str = Form(...), password: str = Form(...)):
+        if core.settings.auth_username:
+            raise HTTPException(403)
+        if len(password) < 8:
+            flash(request, "Use at least 8 characters for the password.", "error")
+            return RedirectResponse("/setup", status_code=303)
+        core.settings_store.save({"auth_username": username.strip(), "auth_password_hash": auth.hash_password(password)})
+        request.session["user"] = username.strip()
+        flash(request, "Welcome to SceneShelf. Set your folders first.")
+        return RedirectResponse("/settings/library", status_code=303)
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, next: str = "/"):
+        return render(request, "login.html", next=next)
+
+    @app.post("/login")
+    def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
+        s = core.settings
+        if username == s.auth_username and auth.verify_password(password, s.auth_password_hash):
+            request.session["user"] = username
+            return RedirectResponse(next if next.startswith("/") else "/", status_code=303)
+        time.sleep(1)
+        flash(request, "Wrong username or password.", "error")
+        return RedirectResponse("/login", status_code=303)
+
+    @app.post("/logout")
+    def logout(request: Request):
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    # -- dashboard ------------------------------------------------------------------
+    @app.get("/", response_class=HTMLResponse)
+    def dashboard(request: Request):
+        events = core.db.query("SELECT * FROM events ORDER BY id DESC LIMIT 12")
+        recent_jobs = core.db.query("SELECT * FROM jobs WHERE state NOT IN ('queued','running') ORDER BY id DESC LIMIT 6")
+        attention = core.db.query("SELECT * FROM releases WHERE location='library' AND status IN ('attention','error') "
+                                  "ORDER BY checked_at DESC LIMIT 8")
+        rules = []
+        for rule in core.rules():
+            if rule.enabled:
+                report = core.report(rule.id)
+                rules.append(report)
+        s = core.settings
+        return render(request, "dashboard.html", stats=core.stats(), events=events, recent_jobs=recent_jobs,
+                      attention=attention, reports=rules, settings=s)
+
+    @app.post("/actions/{action}")
+    def run_action(request: Request, action: str):
+        titles = {
+            "scan": ("scan", "Scan folders", core.scan),
+            "check": ("check", "Check new releases", lambda job: core.check_all(job, only_unchecked=True)),
+            "check-all": ("check", "Check whole library", lambda job: core.check_all(job, before=int(time.time()))),
+            "inbox": ("import", "Import inbox", core.import_inbox),
+            "missing": ("missing", "Refresh wanted list", core.refresh_missing),
+            "predb-sync": ("predb-sync", "Sync predataba.se", core.sync_predb),
+            "repair-all": ("repair", "Repair releases", core.repair_all),
+        }
+        if action not in titles:
+            raise HTTPException(404)
+        kind, title, func = titles[action]
+        job_id = core.jobs.submit(kind, title, func, args={"only_unchecked": action == "check"})
+        flash(request, f"Started: {title}." if job_id else f"Already running: {title}.")
+        return back(request)
+
+    # -- library ----------------------------------------------------------------------
+    INDEXER_CATEGORIES = [("3000", "All music"), ("3010", "MP3"), ("3040", "Lossless (FLAC)"),
+                          ("3010,3040", "MP3 and lossless")]
+
+    @app.get("/library", response_class=HTMLResponse)
+    def library(request: Request, status: str = "", q: str = "", genre: str = "", page: int = 1,
+                sort: str = "name", view: str = ""):
+        view = view if view in ("table", "covers") else request.cookies.get("library_view", "table")
+        if view not in ("table", "covers"):
+            view = "table"
+        clauses, params = ["location='library'"], []
+        if status == "issues":
+            clauses.append("status IN ('attention','error')")
+        elif status == "repairable":
+            clauses.append("id IN (SELECT release_id FROM findings WHERE action IN ('replace','retag') AND resolved=0)")
+        elif status == "duplicates":
+            clauses.append("lower(name) IN (SELECT lower(name) FROM releases WHERE location='library' "
+                           "GROUP BY lower(name) HAVING COUNT(*) > 1)")
+        elif status == "upload":
+            clauses.append("id IN (SELECT value FROM json_each(?))")
+            params.append(json.dumps(list(core.uploadable())))
+        elif status:
+            clauses.append("status=?")
+            params.append(status)
+        if q:
+            clauses.append("(name LIKE ? OR genre_exact LIKE ?)")
+            params += [f"%{q.replace(' ', '%')}%", f"%{q}%"]
+        if genre:  # the main genre or the exact one: "Black Metal" also finds "Raw Black Metal"
+            clauses.append("(genre LIKE ? OR genre_exact LIKE ?)")
+            params += [f"%{genre}%", f"%{genre}%"]
+        order = {"name": "name COLLATE NOCASE", "pre": "pretime DESC", "checked": "checked_at DESC",
+                 "genre": "genre COLLATE NOCASE, name"}.get(sort, "name COLLATE NOCASE")
+        where = " AND ".join(clauses)
+        total = core.db.scalar(f"SELECT COUNT(*) FROM releases WHERE {where}", params)
+        rows = core.db.query(f"SELECT * FROM releases WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+                             params + [PAGE_SIZE, (max(page, 1) - 1) * PAGE_SIZE])
+        counts = {r["status"]: r["n"] for r in core.db.query(
+            "SELECT status, COUNT(*) n FROM releases WHERE location='library' GROUP BY status")}
+        response = render(request, "library.html", rows=rows, total=total, page=page, pages=max(1, math.ceil(total / PAGE_SIZE)),
+                      status=status, q=q, genre=genre, sort=sort, counts=counts, view=view,
+                      repairable=len(core.repair_waiting()),
+                      uploadable=len(core.uploadable()) if core.settings.srrdb_uploads else 0,
+                      duplicates=core.db.scalar("SELECT COUNT(*) FROM releases WHERE location='library' AND lower(name) IN "
+                                                "(SELECT lower(name) FROM releases WHERE location='library' "
+                                                "GROUP BY lower(name) HAVING COUNT(*) > 1)") or 0)
+        response.set_cookie("library_view", view, max_age=365 * 86400, samesite="lax", httponly=True)
+        return response
+
+    @app.get("/release/{release_id}", response_class=HTMLResponse)
+    def release_page(request: Request, release_id: int):
+        row = core.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            raise HTTPException(404)
+        findings = core.db.query("SELECT * FROM findings WHERE release_id=? ORDER BY action='keep', filename",
+                                 (release_id,))
+        plans = core.plan([release_id], location=row["location"])
+        folder_srr = Path(row["path"]) / f"{row['name']}.srr"
+        srr_cached = "srrdb" if folder_srr.is_file() or core.srr_file(row["name"]) else \
+            "own" if core.srr_file(row["name"], own=True) else ""
+        pre = core.db.one("SELECT * FROM pre WHERE name=?", (row["name"],))
+        folder = Path(row["path"])
+        tracks = release_info.tracklist(folder, row["artist"], row["grp"]) if folder.is_dir() else []
+        # tracks the check found missing appear as gaps in the list
+        for f in findings:
+            name = f["filename"]
+            if f["kind"] == "missing" and not f["resolved"] and Path(name).suffix.lower() in scanner.AUDIO_EXTS:
+                base = Path(name).name
+                tracks.append({"file": name, "size": 0, "length": 0, "bitrate": 0, "artist": "", "missing": True,
+                               "number": str(int(base.split("-")[0])) if base.split("-")[0].isdigit() else "",
+                               "title": release_info.title_from_filename(Path(base).stem, row["artist"], row["grp"])})
+        tracks.sort(key=lambda t: t["file"].lower())
+        files = release_info.file_list(folder) if folder.is_dir() else []
+        present_names = {f["name"].lower() for f in files}
+        for f in findings:  # files the check found missing belong in the list too
+            if f["kind"] == "missing" and not f["resolved"] and "*" not in f["filename"] \
+                    and f["filename"].lower() not in present_names:
+                ext = Path(f["filename"]).suffix.lower()
+                files.append({"name": f["filename"], "size": 0, "missing": True,
+                              "kind": "Audio" if ext in scanner.AUDIO_EXTS else release_info.FILE_KINDS.get(ext, "Other")})
+        files.sort(key=lambda f: f["name"].lower())
+        file_notes = {f["filename"].lower(): f for f in findings if not f["resolved"]}
+        has_cover = folder.is_dir() and release_info.cover_file(folder) is not None
+        wanted = core.db.one("SELECT state FROM wanted WHERE name=?", (row["name"],))
+        upload_kind, upload_files = upload_plan(row)
+        copies = core.other_copies(release_id)
+        keep = None
+        if copies:  # the copy SceneShelf would keep: the healthiest, then the most complete
+            keep = min(copies + [row], key=core.duplicate_key)
+        return render(request, "release.html", r=row, findings=findings, plan=plans[0] if plans else None,
+                      srr_cached=srr_cached, pre=pre, settings=core.settings,
+                      upload_kind=upload_kind, upload_files=upload_files, copies=copies, keep=keep,
+                      tracks=tracks, has_cover=has_cover, wanted=wanted, files=files, file_notes=file_notes,
+                      length=sum(t["length"] for t in tracks), present=[t for t in tracks if not t.get("missing")],
+                      problems={f["filename"].lower(): f for f in findings
+                                if not f["resolved"] and f["action"] not in ("keep", "info")})
+
+    @app.post("/release/{release_id}/{action}")
+    def release_action(request: Request, release_id: int, action: str):
+        row = core.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            raise HTTPException(404)
+        name = row["name"]
+        if action == "check":
+            core.jobs.submit("check-one", f"Check {name}", lambda job: (core.enrich_release(release_id),
+                             core.check_release(release_id, apply_repairs=False), "checked")[-1], key=str(release_id))
+            flash(request, "Check started.")
+        elif action == "repair":
+            core.jobs.submit("check-one", f"Repair {name}",
+                             lambda job: (core.check_release(release_id, apply_repairs=True), "repaired")[-1],
+                             key=str(release_id))
+            flash(request, "Repair started. Replaced files are backed up.")
+        elif action == "regenre":
+            core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL, genre_source=NULL WHERE id=?", (release_id,))
+            core.enrich_release(release_id)
+            flash(request, "The genre was read again.")
+        elif action == "sort":
+            plans = core.plan([release_id], location=row["location"])
+            core.jobs.submit("sort", f"Sort {name}",
+                             lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"))
+            flash(request, "Sorting started.")
+        elif action == "srr":
+            checker = core.checker()
+            target = checker.own_srr_path(name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(checker.build_srr(Path(row["path"])))
+            flash(request, "SRR created from the local files.")
+        elif action == "upload":
+            flash(request, upload_release(release_id), "ok")
+        elif action == "trash":
+            others = core.other_copies(release_id)
+            try:
+                batch = core.trash_copy(release_id)
+            except (ValueError, SafetyError, OSError) as exc:
+                flash(request, f"Not moved: {exc}", "error")
+                return back(request)
+            flash(request, f"This copy is in the trash folder now. Sorting → History can put it back (run {batch}).")
+            kept = min(others, key=core.duplicate_key)
+            return RedirectResponse(f"{core.env.base_url}/release/{kept['id']}", status_code=303)
+        elif action == "wanted":
+            core.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
+                            (name, "wanted", "added by hand", int(time.time())))
+            flash(request, "Added to the wanted list. Missing shows its progress.")
+        else:
+            raise HTTPException(404)
+        return back(request)
+
+    def upload_plan(row) -> tuple[str, list[str]]:
+        """What an upload would send: ("srr", []) for a release srrdb lacks, ("files", names), or ("", [])."""
+        kind = core.uploadable().get(row["id"], "")
+        if kind != "files":
+            return kind, []
+        return kind, [f["filename"] for f in core.db.query(
+            "SELECT filename FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0 ORDER BY filename",
+            (row["id"],))]
+
+    def upload_release(release_id: int) -> str:
+        s = core.settings
+        if not s.srrdb_uploads:
+            return "Uploads are switched off in the settings."
+        row = core.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None or not upload_plan(row)[0]:
+            return "Nothing to upload."
+        client = core.srrdb()
+        details = client.details(row["name"], refresh=True)
+        folder = Path(row["path"])
+        if details is None:
+            data = core.srr_file(row["name"], own=True).read_bytes()
+            result = client.upload_srr(f"{row['name']}.srr", data)
+            client.details(row["name"], refresh=True)
+            core.event("info", "srrdb", f"SRR upload: {result}", row["name"])
+            return {"uploaded": "The SRR is on srrdb now. Thanks for sharing!",
+                    "exists": "srrdb already has this release."}.get(result, f"srrdb: {result}")
+        sent = []
+        for finding in core.db.query("SELECT * FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0",
+                                     (release_id,)):
+            path = folder / finding["filename"]
+            sub = finding["filename"].rsplit("/", 1)[0] if "/" in finding["filename"] else ""
+            if path.exists() and client.add_file(details.name, path.name, path.read_bytes(), sub):
+                sent.append(finding["filename"])
+                core.db.execute("UPDATE findings SET resolved=1 WHERE id=?", (finding["id"],))
+        client.details(row["name"], refresh=True)
+        core.event("info", "srrdb", f"uploaded {', '.join(sent) or 'nothing'}", row["name"])
+        return f"Uploaded to srrdb: {', '.join(sent)}." if sent else "srrdb accepted none of the files."
+
+    @app.post("/finding/{finding_id}/resolve")
+    def resolve_finding(request: Request, finding_id: int):
+        core.db.execute("UPDATE findings SET resolved=1, action='keep' WHERE id=?", (finding_id,))
+        return back(request)
+
+    # -- inbox ----------------------------------------------------------------------
+    @app.get("/inbox", response_class=HTMLResponse)
+    def inbox(request: Request):
+        rows = core.db.query("SELECT * FROM releases WHERE location='inbox' ORDER BY status='imported', seen_at DESC LIMIT 300")
+        return render(request, "inbox.html", rows=rows, settings=core.settings)
+
+    # -- sorting ----------------------------------------------------------------------
+    @app.get("/sorting", response_class=HTMLResponse)
+    def sorting(request: Request, template: str = ""):
+        s = core.settings
+        tpl = template or s.sort_template
+        error = ""
+        plans = []
+        try:
+            organize.template_tokens(tpl)
+            plans = [p for p in core.plan(template=tpl) if p.changes]
+        except organize.TemplateError as exc:
+            error = str(exc)
+        batches = core.db.query("SELECT batch, MIN(created_at) created, COUNT(*) n, SUM(undone) undone, "
+                                "GROUP_CONCAT(DISTINCT op) ops FROM journal GROUP BY batch ORDER BY created DESC LIMIT 20")
+        return render(request, "sorting.html", template=tpl, plans=plans[:300], plan_count=len(plans), error=error,
+                      batches=batches, settings=s, tokens=sorted(organize.TOKENS))
+
+    @app.post("/sorting/apply")
+    def sorting_apply(request: Request, template: str = Form(...), save: str = Form("")):
+        try:
+            organize.template_tokens(template)
+        except organize.TemplateError as exc:
+            flash(request, str(exc), "error")
+            return back(request)
+        if save:
+            core.settings_store.save({"sort_template": template})
+        plans = core.plan(template=template)
+        core.jobs.submit("sort", "Sort library", lambda job: core.apply_plans(plans, job))
+        flash(request, f"Sorting {sum(p.changes for p in plans)} releases. You can undo the whole run.")
+        return RedirectResponse("/sorting", status_code=303)
+
+    @app.post("/sorting/undo/{batch}")
+    def sorting_undo(request: Request, batch: str):
+        problems = core.undo(batch)
+        flash(request, "Undone." if not problems else "Undone with problems: " + "; ".join(problems[:5]),
+              "ok" if not problems else "error")
+        return RedirectResponse("/sorting", status_code=303)
+
+    # -- missing ----------------------------------------------------------------------
+    @app.get("/missing", response_class=HTMLResponse)
+    def missing(request: Request):
+        reports = [core.report(r.id) for r in core.rules()]
+        wanted = core.db.query("SELECT w.*, r.name AS rule FROM wanted w LEFT JOIN rules r ON r.id=w.rule_id "
+                               "WHERE state NOT IN ('done','ignored') ORDER BY w.updated_at DESC LIMIT 200")
+        s = core.settings
+        return render(request, "missing.html", reports=reports, wanted=wanted,
+                      usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url))
+
+    @app.post("/rules")
+    def rule_save(request: Request, rule_id: int = Form(0), name: str = Form(...), genre: str = Form(...),
+                  match_mode: str = Form("contains"), sections: str = Form("MP3"), date_from: str = Form(""),
+                  date_to: str = Form(""), exclude: str = Form(""), include_nuked: str = Form(""),
+                  skip_dupes: str = Form(""), auto_grab: str = Form("off"), enabled: str = Form("")):
+        values = (name.strip(), genre.strip(), match_mode, sections.upper().replace(" ", ""), date_from or None,
+                  date_to or None, exclude.strip(), int(bool(include_nuked)), int(bool(skip_dupes)), auto_grab,
+                  int(bool(enabled)))
+        if rule_id:
+            core.db.execute("UPDATE rules SET name=?, genre=?, match_mode=?, sections=?, date_from=?, date_to=?, "
+                            "exclude=?, include_nuked=?, skip_dupes=?, auto_grab=?, enabled=? WHERE id=?",
+                            (*values, rule_id))
+        else:
+            core.db.execute("INSERT INTO rules(name, genre, match_mode, sections, date_from, date_to, exclude, "
+                            "include_nuked, skip_dupes, auto_grab, enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?)", values)
+        flash(request, "Watch rule saved.")
+        return RedirectResponse("/missing", status_code=303)
+
+    @app.post("/rules/{rule_id}/delete")
+    def rule_delete(request: Request, rule_id: int):
+        core.db.execute("DELETE FROM rules WHERE id=?", (rule_id,))
+        flash(request, "Watch rule deleted.")
+        return RedirectResponse("/missing", status_code=303)
+
+    @app.get("/missing/{rule_id}", response_class=HTMLResponse)
+    def missing_rule(request: Request, rule_id: int, month: str = ""):
+        report = core.report(rule_id)
+        if report is None:
+            raise HTTPException(404)
+        items = report.missing
+        if month:
+            items = [m for m in items if fmt_time(m.pretime, "%Y-%m") == month]
+        years = sorted({k[:4] for k in report.by_month})
+        s = core.settings
+        states = {r["name"].lower(): r for r in core.db.query("SELECT * FROM wanted")}
+        return render(request, "rule.html", report=report, items=items[:1000], item_count=len(items), month=month,
+                      years=years, states=states, usenet=bool(s.newznab and s.usenet_client != "none"),
+                      slskd=bool(s.slskd_url))
+
+    @app.get("/missing/{rule_id}/export.{fmt}")
+    def missing_export(rule_id: int, fmt: str):
+        report = core.report(rule_id)
+        if report is None or fmt not in ("txt", "csv"):
+            raise HTTPException(404)
+        body = export_text(report) if fmt == "txt" else export_csv(report)
+        filename = f"sceneshelf-missing-{report.rule.name.replace(' ', '_')}.{fmt}"
+        return PlainTextResponse(body, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+    @app.post("/wanted/{action}")
+    def wanted_action(request: Request, action: str, name: str = Form(...)):
+        now = int(time.time())
+        if action == "ignore":
+            core.db.execute("INSERT INTO wanted(name, state, updated_at) VALUES(?, 'ignored', ?) "
+                            "ON CONFLICT(name) DO UPDATE SET state='ignored', updated_at=excluded.updated_at", (name, now))
+            flash(request, f"Ignoring {name}.")
+        elif action == "usenet":
+            core.jobs.submit("grab", f"Usenet: {name}", lambda job: core.grab_usenet(name), key=name)
+            flash(request, f"Searching the indexers for {name}.")
+        elif action == "reset":
+            core.db.execute("UPDATE wanted SET state='wanted', attempts=0, updated_at=? WHERE name=?", (now, name))
+        else:
+            raise HTTPException(404)
+        return back(request)
+
+    slsk_searches: dict[str, tuple[float, str, list]] = {}
+
+    @app.get("/soulseek", response_class=HTMLResponse)
+    def soulseek(request: Request, name: str):
+        client = core.slskd()
+        if client is None:
+            flash(request, "Set up slskd in the settings first.", "error")
+            return back(request)
+        pre = core.db.one("SELECT files FROM pre WHERE name=?", (name,))
+        expected = (pre["files"] - 3) if pre and pre["files"] and pre["files"] > 3 else None
+        try:
+            candidates = client.search(name, expected)
+        except Exception as exc:
+            flash(request, f"slskd: {exc}", "error")
+            return back(request)
+        # Search results can be far larger than a cookie, so they stay on the server for a while.
+        now = time.time()
+        for token in [t for t, (ts, _, _) in slsk_searches.items() if now - ts > 3600]:
+            del slsk_searches[token]
+        token = secrets.token_urlsafe(12)
+        slsk_searches[token] = (now, name, candidates)
+        return render(request, "soulseek.html", name=name, candidates=candidates, token=token)
+
+    @app.post("/soulseek/download")
+    def soulseek_download(request: Request, token: str = Form(...), index: int = Form(...)):
+        client = core.slskd()
+        try:
+            _, name, candidates = slsk_searches[token]
+            cand = candidates[index]
+        except (KeyError, IndexError):
+            flash(request, "That search has expired. Search again.", "error")
+            return RedirectResponse("/missing", status_code=303)
+        if client is None:
+            flash(request, "Set up slskd in the settings first.", "error")
+            return RedirectResponse("/settings/clients", status_code=303)
+        try:
+            client.download(cand)
+        except Exception as exc:
+            flash(request, f"slskd: {exc}", "error")
+            return RedirectResponse("/missing", status_code=303)
+        core.db.execute("INSERT INTO wanted(name, state, note, updated_at) VALUES(?, 'grabbed', 'via Soulseek', ?) "
+                        "ON CONFLICT(name) DO UPDATE SET state='grabbed', note='via Soulseek', updated_at=excluded.updated_at",
+                        (name, int(time.time())))
+        flash(request, f"Download queued in slskd from {cand.username}.")
+        return RedirectResponse("/missing", status_code=303)
+
+    # -- pre database --------------------------------------------------------------------
+    facets_cache: dict = {}
+
+    def pre_facets() -> dict:
+        """Sections and genres for the filters, A to Z (cached: counting millions of rows takes a second)."""
+        if facets_cache.get("at", 0) > time.time() - 600:
+            return facets_cache
+        sections = [r["section"] for r in core.db.query(
+            "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
+        common = core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
+                               "ORDER BY n DESC LIMIT 400")
+        own = [r["genre"] for r in core.db.query("SELECT DISTINCT genre FROM releases WHERE genre IS NOT NULL")]
+        by_name = sorted({*(r["genre"] for r in common), *own}, key=str.casefold)
+        facets_cache.update(
+            at=time.time(),
+            sections=sorted(sections, key=str.casefold),
+            genres=by_name,  # for the type-ahead lists
+            popular=sorted((r["genre"] for r in common[:14]), key=str.casefold))  # quick chips
+        return facets_cache
+
+        facets_cache.update(
+            at=time.time(),
+            sections=[r["section"] for r in core.db.query(
+                "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section "
+                "HAVING n >= 100 ORDER BY n DESC")],
+            genres=core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
+                                 "ORDER BY n DESC LIMIT 40"))
+        return facets_cache
+
+    @app.get("/predb", response_class=HTMLResponse)
+    def predb(request: Request, q: str = "", genre: str = "", section: str = "", group: str = "",
+              date_from: str = Query("", alias="from"), date_to: str = Query("", alias="to"), nuked: str = "",
+              have: str = "", month: str = "", page: int = 1):
+        if re.fullmatch(r"\d{4}-\d{2}", month):  # a whole month, e.g. to compare with a YYYY/MM folder
+            year, mon = map(int, month.split("-"))
+            date_from = f"{month}-01"
+            date_to = f"{month}-{calendar.monthrange(year, mon)[1]:02d}"
+        filters = browse.Filters(q=q, genre=genre, section=section, group=group, date_from=date_from,
+                                 date_to=date_to, nuked=nuked, have=have)
+        days, has_more, _ = browse.search(core.db, filters, max(1, page), core.settings.timezone)
+        params = {k: v for k, v in request.query_params.items() if k != "page" and v}
+        return render(request, "predb.html", days=days, f=filters, month=month, page=max(1, page), has_more=has_more,
+                      params=params, facets=pre_facets(), stats=core.stats(), settings=core.settings,
+                      index_ready=browse.index_ready(core.db))
+
+    @app.get("/predb/nfo/{pre_id}", response_class=HTMLResponse)
+    def predb_nfo(request: Request, pre_id: int):
+        row = core.db.one("SELECT * FROM pre WHERE id=?", (pre_id,))
+        if row is None:
+            raise HTTPException(404)
+        text, origin = core.find_nfo(row["name"], row["ext_id"])
+        return render(request, "_nfo.html", release=row["name"], text=text, origin=origin)
+
+    @app.get("/release/{release_id}/nfo", response_class=HTMLResponse)
+    def release_nfo(request: Request, release_id: int):
+        row = core.db.one("SELECT name, path FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            raise HTTPException(404)
+        text, origin = core.find_nfo(row["name"], folder=Path(row["path"]))
+        return render(request, "_nfo.html", release=row["name"], text=text, origin=origin)
+
+    @app.get("/release/{release_id}/cover")
+    def release_cover(release_id: int):
+        row = core.db.one("SELECT path FROM releases WHERE id=?", (release_id,))
+        cover = release_info.cover_file(Path(row["path"])) if row else None
+        if cover is None:
+            raise HTTPException(404)
+        return FileResponse(cover, headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/release/{release_id}/thumb")
+    def release_thumb(release_id: int):
+        thumb = core.cover_thumb(release_id)
+        if thumb is None:
+            raise HTTPException(404)
+        return FileResponse(thumb, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/release/{release_id}/artist", response_class=HTMLResponse)
+    def release_artist(request: Request, release_id: int):
+        row = core.db.one("SELECT artist, genre FROM releases WHERE id=?", (release_id,))
+        if row is None or not row["artist"] or not core.settings.artist_info:
+            raise HTTPException(404)
+        info = core.artist_lookup().get(row["artist"], row["genre"])
+        return render(request, "_artist.html", info=info, artist=row["artist"].replace("_", " "),
+                      links=info.links if info else artistinfo.search_links(row["artist"], row["genre"]))
+
+    @app.get("/artist-picture/{name}")
+    def artist_picture(name: str):
+        if not re.fullmatch(r"[0-9a-z-]+\.(jpg|png|webp)", name):
+            raise HTTPException(404)
+        path = core.env.picture_dir / name
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/predb/sources", response_class=HTMLResponse)
+    def predb_sources(request: Request):
+        by_source = core.db.query("SELECT source, COUNT(*) n FROM pre GROUP BY source ORDER BY n DESC")
+        by_genre_source = core.db.query("SELECT COALESCE(genre_source,'none') g, COUNT(*) n FROM pre GROUP BY g")
+        dump_dir = core.env.config_dir / "dumps"
+        dumps = []
+        if dump_dir.is_dir():
+            for f in sorted(dump_dir.iterdir()):
+                if f.is_file() and f.name.lower().endswith((".sql", ".sql.gz")):
+                    try:
+                        kind = dump_files.dump_kind(f)
+                    except (OSError, EOFError):
+                        kind = None
+                    dumps.append({"name": f.name, "path": str(f), "size": f.stat().st_size, "kind": kind})
+        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2}.get(d["kind"], 3), d["name"].casefold()))
+        return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
+                      by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir)
+
+    @app.post("/predb/import")
+    def predb_import(request: Request, kind: str = Form(...), path: str = Form(...)):
+        dump = Path(path.strip())
+        if not dump.is_file():
+            flash(request, f"File not found inside the container: {dump}", "error")
+            return back(request)
+        if kind == "predb":
+            core.jobs.submit("predb-import", f"Import {dump.name}", lambda job: core.import_predb_dump(dump, job),
+                             args={"path": str(dump)})
+        elif kind == "files":
+            core.jobs.submit("files-import", f"Read file lists from {dump.name}",
+                             lambda job: core.import_files_dump(dump, job), args={"path": str(dump)})
+        else:
+            core.jobs.submit("nfo-import", f"Read genres from {dump.name}", lambda job: core.import_nfo_dump(dump, job),
+                             args={"path": str(dump)})
+        flash(request, "Import started. Large dumps take a while; progress is shown in the sidebar.")
+        return back(request)
+
+    # -- activity ------------------------------------------------------------------------
+    @app.get("/activity", response_class=HTMLResponse)
+    def activity(request: Request, level: str = ""):
+        jobs = core.db.query("SELECT * FROM jobs ORDER BY id DESC LIMIT 50")
+        sql, params = "SELECT * FROM events", []
+        if level:
+            sql += " WHERE level=?"
+            params.append(level)
+        events = core.db.query(sql + " ORDER BY id DESC LIMIT 300", params)
+        return render(request, "activity.html", jobs=jobs, events=events, level=level)
+
+    @app.post("/jobs/{job_id}/cancel")
+    def job_cancel(request: Request, job_id: int):
+        core.jobs.cancel(job_id)
+        return back(request)
+
+    # -- settings -------------------------------------------------------------------------
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        return RedirectResponse(f"{core.env.base_url}/settings/{SETTINGS_SECTIONS[0][0]}", status_code=303)
+
+    @app.get("/settings/{section}", response_class=HTMLResponse)
+    def settings_section(request: Request, section: str):
+        if section not in {key for key, _, _ in SETTINGS_SECTIONS}:
+            raise HTTPException(404)
+        return render(request, "settings.html", section=section, s=core.settings,
+                      secret=core.settings_store.public(), api_key=core.settings.api_key,
+                      indexer_categories=INDEXER_CATEGORIES)
+
+    @app.post("/settings")
+    async def settings_save(request: Request):
+        form = await request.form()
+        changes: dict = {}
+        for key, kind in FIELD_TYPES.items():
+            if key in ("auth_password_hash", "auth_username", "api_key"):
+                continue
+            if f"has_{key}" not in form:
+                continue  # field not on this form
+            raw = form.get(key)
+            if key in SECRET_FIELDS and not raw:
+                continue  # empty secret field = keep the stored value
+            if "bool" in str(kind):
+                changes[key] = raw is not None
+            elif "int" in str(kind):
+                changes[key] = int(raw or 0)
+            elif "list[str]" in str(kind):
+                changes[key] = [line.strip() for line in str(raw).replace(",", "\n").splitlines() if line.strip()]
+            elif str(kind).startswith("dict[str, str]"):
+                pairs = [line.split("=", 1) for line in str(raw).splitlines() if "=" in line]
+                changes[key] = {k.strip(): v.strip() for k, v in pairs}
+            elif "list[dict" in str(kind):
+                try:
+                    entries = [e for e in json.loads(raw or "[]") if isinstance(e, dict) and e.get("url")]
+                except json.JSONDecodeError:
+                    flash(request, "The indexer list could not be read.", "error")
+                    return back(request)
+                # The page never shows stored API keys: an empty one means "keep it".
+                stored = {e.get("url"): e for e in getattr(core.settings, key)}
+                for entry in entries:
+                    for k in ("name", "url", "api_key", "categories"):
+                        entry[k] = str(entry.get(k) or "").strip()
+                    if not entry["api_key"] and entry["url"] in stored:
+                        entry["api_key"] = stored[entry["url"]].get("api_key", "")
+                    entry["name"] = entry["name"] or entry["url"]
+                    entry["categories"] = entry["categories"] or "3000"
+                changes[key] = entries
+            else:
+                changes[key] = str(raw).strip()
+        if "sort_template" in changes:
+            try:
+                organize.template_tokens(changes["sort_template"])
+            except organize.TemplateError as exc:
+                flash(request, f"Folder template: {exc}", "error")
+                return back(request)
+        problem = folder_problem(changes.get("library_paths", core.settings.library_paths),
+                                 changes.get("inbox_paths", core.settings.inbox_paths), core.env.config_dir,
+                                 changes.get("srr_folder", core.settings.srr_folder))
+        if problem:
+            flash(request, problem, "error")
+            return back(request)
+        if form.get("new_password"):
+            changes["auth_password_hash"] = auth.hash_password(str(form["new_password"]))
+        core.settings_store.save(changes)
+        if "genre_from_pre_field" in changes:
+            core.apply_genre_policy()
+        flash(request, "Settings saved.")
+        return back(request, "/settings")
+
+    @app.post("/settings/new-api-key")
+    def new_api_key(request: Request):
+        core.settings_store.save({"api_key": secrets.token_urlsafe(24)})
+        flash(request, "New API key created. Update autobrr and other tools.")
+        return back(request)
+
+    @app.post("/settings/clear/{key}")
+    def clear_secret(request: Request, key: str):
+        if key not in SECRET_FIELDS or key in ("auth_password_hash", "api_key"):
+            raise HTTPException(400)
+        core.settings_store.save({key: ""})
+        flash(request, "Removed.")
+        return back(request)
+
+    @app.post("/settings/test/{service}")
+    def test_service(request: Request, service: str):
+        from ..integrations import slskd as slskd_mod
+        from ..integrations import torrent, usenet
+        s = core.settings
+        try:
+            if service == "srrdb":
+                message = ("srrdb: the login works." if core.srrdb().check_login()
+                           else "srrdb: no account is set, so SceneShelf uses srrdb anonymously.")
+            elif service == "predatabase":
+                ok, message = core.predatabase().validate_key()
+                if not ok:
+                    raise ValueError(message)
+                message = f"predataba.se: {message}"
+            elif service == "torrent":
+                client = torrent.make_client(s)
+                message = client.test() if client else "No torrent client is set."
+            elif service == "usenet":
+                client = usenet.make_downloader(s)
+                message = client.test() if client else "No Usenet downloader is set."
+                for indexer in usenet.make_indexers(s):
+                    indexer.search("test")
+                    message += f"; {indexer.name} answers"
+            elif service == "indexers":
+                indexers = usenet.make_indexers(s)
+                if not indexers:
+                    raise ValueError("no indexer is set")
+                parts = []
+                for indexer in indexers:
+                    try:
+                        parts.append(f"{indexer.name}: {len(indexer.search('black metal'))} results")
+                    except Exception as exc:
+                        parts.append(f"{indexer.name}: {exc}")
+                message = "; ".join(parts)
+            elif service == "slskd":
+                client = slskd_mod.make_slskd(s)
+                message = client.test() if client else "slskd is not set up."
+            elif service == "folders":
+                parts = []
+                for path in s.library_paths + s.inbox_paths:
+                    parts.append(f"{path}: {'ok' if Path(path).is_dir() else 'missing'}")
+                if s.inbox_paths and s.library_paths and Path(s.inbox_paths[0]).is_dir():
+                    link = organize.can_hardlink(Path(s.inbox_paths[0]), Path(s.library_paths[0]))
+                    parts.append("hardlinks inbox → library: " + ("possible" if link else "not possible"))
+                message = "; ".join(parts)
+            else:
+                raise HTTPException(404)
+            flash(request, message)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            flash(request, f"{'predataba.se' if service == 'predatabase' else service}: {exc}", "error")
+        return back(request)
+
+    # -- JSON API ------------------------------------------------------------------------
+    @app.get("/api/v1/health")
+    def health():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/api/v1/status")
+    def api_status():
+        jobs = [dict(r) for r in core.db.query("SELECT id, kind, title, state, progress, message FROM jobs "
+                                               "WHERE state IN ('queued','running') ORDER BY id")]
+        return {"stats": core.stats(), "jobs": jobs}
+
+    @app.get("/api/v1/release/{name}")
+    def api_release(name: str):
+        row = core.db.one("SELECT name, path, status, genre, pretime FROM releases WHERE name=? COLLATE NOCASE", (name,))
+        pre = core.db.one("SELECT name, section, pretime, genre, genre_source, nuked FROM pre WHERE name=?", (name,))
+        return {"owned": dict(row) if row else None, "pre": dict(pre) if pre else None}
+
+    @app.post("/api/v1/autobrr/check")
+    async def autobrr_check(request: Request, unknown: str = "accept"):
+        """autobrr external filter: HTTP 200 = grab, 403 = skip.
+
+        Skips releases that are already in the library (or a dupe of an owned
+        album) and releases whose genre is known and matches no watch rule.
+        """
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        name = (body.get("release") or body.get("torrentName") or request.query_params.get("release") or "").strip()
+        if not name:
+            return JSONResponse({"want": False, "reason": "no release name"}, status_code=400)
+        from ..scene import names as scene_names
+        if core.db.one("SELECT 1 FROM releases WHERE name=? COLLATE NOCASE AND location='library'", (name,)):
+            return JSONResponse({"want": False, "reason": "already in library"}, status_code=403)
+        key = scene_names.parse(name).album_key
+        owned_keys = {scene_names.parse(r["name"]).album_key for r in core.db.query(
+            "SELECT name FROM releases WHERE location='library' AND artist=? COLLATE NOCASE",
+            (scene_names.parse(name).artist,))}
+        if key in owned_keys:
+            return JSONResponse({"want": False, "reason": "dupe of an owned album"}, status_code=403)
+        genre = None
+        pre = core.pre.get(name)
+        if pre and pre.genre:
+            genre = pre.genre
+        elif core.settings.predatabase_key:
+            client = core.predatabase()
+            entry = client.lookup(name)
+            if entry and entry.has_nfo:
+                from ..scene import nfo
+                text = client.nfo(entry.ext_id)
+                hit = nfo.extract_genre(text) if text else None
+                genre = hit.genre if hit else None
+        rules = [r for r in core.rules() if r.enabled]
+        if not rules:
+            return {"want": True, "reason": "no watch rules", "genre": genre}
+        if genre is None:
+            ok = unknown != "reject"
+            return JSONResponse({"want": ok, "reason": "genre unknown", "genre": None}, status_code=200 if ok else 403)
+        matched = [r.name for r in rules if genres.matches(genre, r.genre, r.match_mode)]
+        if matched:
+            return {"want": True, "reason": f"matches {', '.join(matched)}", "genre": genre}
+        return JSONResponse({"want": False, "reason": "genre matches no watch rule", "genre": genre}, status_code=403)
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response(status_code=204)
+
+    return app
+
+
+def folder_problem(library: list[str], inbox: list[str], config_dir: Path, srr_folder: str = "") -> str | None:
+    """Folder settings that could make SceneShelf touch the wrong files."""
+    def real(path: str) -> Path:
+        return Path(os.path.realpath(path))
+
+    if not library:
+        return "Set at least one library folder."
+    config = real(str(config_dir))
+    for path in library + inbox:
+        if not path.startswith("/"):
+            return f"{path}: use the full path inside the container, e.g. /data/music."
+        if real(path) == Path("/"):
+            return "The whole disk (/) cannot be a library or download folder."
+        if real(path) == config or config in real(path).parents or real(path) in config.parents:
+            return f"{path} overlaps SceneShelf's own config folder."
+    for a in library:
+        for b in inbox:
+            ra, rb = real(a), real(b)
+            if ra == rb or ra in rb.parents or rb in ra.parents:
+                return f"The library ({a}) and the download folder ({b}) must not contain each other."
+    for i, a in enumerate(library):
+        for b in library[i + 1:]:
+            ra, rb = real(a), real(b)
+            if ra == rb or ra in rb.parents or rb in ra.parents:
+                return f"The library folders {a} and {b} contain each other."
+    if srr_folder.strip():
+        folder = srr_folder.strip()
+        if not folder.startswith("/"):
+            return f"{folder}: use the full path inside the container, e.g. /data/srr."
+        if real(folder) == Path("/"):
+            return "The whole disk (/) cannot be the SRR folder."
+        for path in library + inbox:
+            if real(path) == real(folder) or real(path) in real(folder).parents or real(folder) in real(path).parents:
+                return f"The SRR folder must not be inside or around {path}: a scan would take it for releases."
+    return None

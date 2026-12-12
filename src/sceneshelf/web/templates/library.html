@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon, status_pill %}
+{% block title %}Library{% endblock %}
+{% block heading %}Library{% endblock %}
+{% block sub %}{{ "{:,}".format(total) }} releases{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/check"><button class="btn" data-tip="Check every release that has not been checked yet">{{ icon('shield') }} Check new releases</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/check-all" data-confirm="Check every release?" data-confirm-text="On a large library this takes a while. CRC results are cached, so later checks are quick." data-confirm-ok="Check all"><button class="btn">{{ icon('shield') }} Check all</button></form>
+{% endblock %}
+{% block content %}
+{% set all = counts.values()|sum %}
+<div class="tabs">
+  <a href="?q={{ q|urlquote }}" class="{{ 'on' if not status }}">All<span class="n">{{ all }}</span></a>
+  <a href="?status=issues&q={{ q|urlquote }}" class="{{ 'on' if status == 'issues' }}">Issues<span class="n">{{ counts.get('attention', 0) + counts.get('error', 0) }}</span></a>
+  <a href="?status=repairable&q={{ q|urlquote }}" class="{{ 'on' if status == 'repairable' }}" data-tip="Releases SceneShelf can repair from an SRR">Repairable<span class="n">{{ repairable }}</span></a>
+  {% if duplicates or status == 'duplicates' %}<a href="?status=duplicates&q={{ q|urlquote }}" class="{{ 'on' if status == 'duplicates' }}" data-tip="Releases that are in your library more than once">Duplicates<span class="n">{{ duplicates }}</span></a>{% endif %}
+  {% if uploadable or status == 'upload' %}<a href="?status=upload&q={{ q|urlquote }}" class="{{ 'on' if status == 'upload' }}" data-tip="Intact releases with files srrdb lacks, or that srrdb does not know at all">For srrdb<span class="n">{{ uploadable }}</span></a>{% endif %}
+  {% for st in ['ok', 'repaired', 'unverified', 'new'] %}
+  <a href="?status={{ st }}&q={{ q|urlquote }}" class="{{ 'on' if status == st }}">{{ {'ok': 'OK', 'repaired': 'Repaired', 'unverified': 'Partly verified', 'new': 'Not checked'}[st] }}<span class="n">{{ counts.get(st, 0) }}</span></a>
+  {% endfor %}
+</div>
+<form class="row" method="get" style="margin-bottom:14px">
+  <input type="hidden" name="status" value="{{ status }}">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search release names…" style="max-width:380px">
+  <input type="search" name="genre" value="{{ genre }}" placeholder="Genre…" list="genre-list" autocomplete="off" style="max-width:220px">
+  <select name="sort" style="max-width:170px" onchange="this.form.submit()">
+    {% for key, label in [('name','Name'),('pre','Pre date'),('genre','Genre'),('checked','Last check')] %}
+    <option value="{{ key }}" {{ 'selected' if sort == key }}>Sort: {{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn">{{ icon('search') }} Filter</button>
+  <span class="spacer"></span>
+  {% set keep = '?status=' ~ status ~ '&q=' ~ q|urlquote ~ '&genre=' ~ genre|urlquote ~ '&sort=' ~ sort ~ '&page=' ~ page %}
+  <span class="view-switch" role="group" aria-label="View">
+    <a href="{{ keep }}&view=table" class="{{ 'on' if view == 'table' }}" data-tip="Table" aria-label="Table">{{ icon('list') }}</a>
+    <a href="{{ keep }}&view=covers" class="{{ 'on' if view == 'covers' }}" data-tip="Covers" aria-label="Covers">{{ icon('grid') }}</a>
+  </span>
+</form>
+{% if view == 'covers' %}
+{% if rows %}
+<div class="cover-grid">
+  {% for r in rows %}
+  <a class="cover-card" href="{{ base }}/release/{{ r.id }}">
+    <div class="cc-art">
+      <div class="cc-empty">{{ icon('music') }}</div>
+      <img src="{{ base }}/release/{{ r.id }}/thumb" alt="" loading="lazy" decoding="async" onerror="this.remove()">
+      <span class="cc-state">{{ status_pill(r.status, r.status_detail) }}</span>
+    </div>
+    <div class="cc-text">
+      <b>{{ r.title.replace('_', ' ') if r.title else r.name }}</b>
+      <span>{{ r.artist.replace('_', ' ') if r.artist else '–' }}</span>
+      <small>{{ r.year or '' }}{% if r.year and r.genre %}, {% endif %}{{ r.genre or '' }}</small>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><p class="empty">{% if status == 'duplicates' %}No duplicates: every release is in your library once.{% elif status or q or genre %}No release matches this filter.{% else %}No releases here. Set your library folder in the settings and scan.{% endif %}</p></div>
+{% endif %}
+{% else %}
+<div class="card table-wrap" style="padding:4px 8px">
+  <table class="data">
+    <thead><tr><th>Release</th><th>Genre</th><th class="nowrap">Pre</th><th>Status</th><th class="nowrap">Checked</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="name"><a href="{{ base }}/release/{{ r.id }}">{{ r.name|wrap }}</a></td>
+      <td>{% if r.genre %}<span class="chip genre" {% if r.genre_exact and r.genre_exact|lower != r.genre|lower %}data-tip="{{ r.genre_exact }}"{% endif %}>{{ r.genre }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="nowrap small">{{ r.pretime|time('%Y-%m-%d') }}</td>
+      <td class="nowrap">{{ status_pill(r.status, r.status_detail) }}</td>
+      <td class="nowrap small muted">{{ r.checked_at|ago }}</td>
+      <td class="nowrap"><button type="button" class="icon-btn nfo-open" data-nfo="{{ base }}/release/{{ r.id }}/nfo" data-title="{{ r.name }}" data-tip="Show the NFO" aria-label="Show the NFO">{{ icon('nfo') }}</button></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="empty">{% if status == 'duplicates' %}No duplicates: every release is in your library once.{% elif status or q or genre %}No release matches this filter.{% else %}No releases here. Set your library folder in the settings and scan.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% if pages > 1 %}
+<div class="pager">
+  {% if page > 1 %}<a class="btn small" href="?status={{ status }}&q={{ q|urlquote }}&genre={{ genre|urlquote }}&sort={{ sort }}&page={{ page - 1 }}">← Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn small" href="?status={{ status }}&q={{ q|urlquote }}&genre={{ genre|urlquote }}&sort={{ sort }}&page={{ page + 1 }}">Next →</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

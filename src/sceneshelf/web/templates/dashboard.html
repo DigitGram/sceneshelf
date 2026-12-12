@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon, status_pill %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/scan"><button class="btn">{{ icon('scan') }} Scan folders</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/check"><button class="btn">{{ icon('shield') }} Check new releases</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/inbox"><button class="btn primary">{{ icon('inbox') }} Import inbox</button></form>
+{% endblock %}
+{% block content %}
+{% if not stats.library_ok %}
+<div class="flash error" style="margin-bottom:14px"><b>The library folder is missing or empty.</b> Is the share mounted? Until it is back, SceneShelf moves and repairs nothing, and every release stays in its list.</div>
+{% endif %}
+{% if not settings.library_paths or stats.releases == 0 %}
+<div class="card" style="margin-bottom:18px">
+  <h2>Getting started</h2>
+  <ol class="small" style="margin:0;padding-left:18px;line-height:1.9">
+    <li>Check the <a href="{{ base }}/settings/library">folders</a> (library and inbox, as mounted into the container), then press <b>Scan folders</b>.</li>
+    <li>Optional: in return for a donation, <a href="https://predataba.se" target="_blank" rel="noopener">predataba.se</a> gives you an API key and dumps of its whole database. Import them under <a href="{{ base }}/predb/sources">PreDB → Sources &amp; import</a>. Without them, SceneShelf uses predb.net and nfodb.ru.</li>
+    <li>Create a watch rule such as “all MP3 Black Metal since 2014” on the <a href="{{ base }}/missing">Missing</a> page.</li>
+  </ol>
+</div>
+{% endif %}
+<div class="grid stats">
+  <div class="card stat"><div class="num"><a href="{{ base }}/library">{{ "{:,}".format(stats.releases) }}</a></div><div class="label">releases in the library</div></div>
+  <div class="card stat ok"><div class="num"><a href="{{ base }}/library?status=ok">{{ "{:,}".format(stats.ok) }}</a></div><div class="label">verified complete</div></div>
+  <div class="card stat {{ 'bad' if stats.attention else '' }}"><div class="num"><a href="{{ base }}/library?status=issues">{{ stats.attention }}</a></div><div class="label">need attention</div></div>
+  <div class="card stat"><div class="num"><a href="{{ base }}/library?status=unverified">{{ stats.unverified }}</a></div><div class="label" data-tip="No srrdb entry and no PreDB file list: only the SFV could be checked">only partly verified</div></div>
+  <div class="card stat warn"><div class="num"><a href="{{ base }}/missing">{{ "{:,}".format(stats.wanted) }}</a></div><div class="label">wanted releases</div></div>
+  <div class="card stat"><div class="num"><a href="{{ base }}/inbox">{{ stats.inbox }}</a></div><div class="label">waiting in the inbox</div></div>
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h2>Watch rules <span class="hint"><a href="{{ base }}/missing">manage</a></span></h2>
+    {% for report in reports %}
+    {% set pct = (report.coverage * 100)|round|int %}
+    <div style="margin-bottom:14px">
+      <div class="row"><a href="{{ base }}/missing/{{ report.rule.id }}"><b>{{ report.rule.name }}</b></a>
+        <span class="chip genre">{{ report.rule.genre }}</span><span class="spacer"></span>
+        <span class="small muted">{{ "{:,}".format(report.owned) }} of {{ "{:,}".format(report.total) }} ({{ pct }}%)</span></div>
+      <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin-top:6px"><span style="width:{{ pct }}%"></span></div>
+      <div class="small muted" style="margin-top:4px">{{ "{:,}".format(report.missing|length) }} missing.{% if report.unknown_genre %} {{ "{:,}".format(report.unknown_genre) }} releases in this range have no known genre yet.{% endif %}</div>
+    </div>
+    {% else %}
+    <p class="empty">No watch rules yet. <a href="{{ base }}/missing">Create one</a> to find missing releases.</p>
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h2>srrdb & pre data</h2>
+    {% set used = stats.srrdb_today %}
+    <div class="row small"><span>srrdb downloads today</span><span class="spacer"></span>
+      {% if stats.srrdb_limit %}<span class="chip attention" data-tip="Downloads continue tomorrow; checks keep working">limit reached</span>&nbsp;{% endif %}<b>{{ used }}{% if stats.srrdb_budget %} / {{ stats.srrdb_budget }}{% endif %}</b></div>
+    {% if stats.srrdb_budget %}{% set budget = stats.srrdb_budget %}
+    <div class="meter {{ 'bad' if used >= budget else 'warn' if used > budget * 0.7 else 'ok' }}" style="margin:6px 0 4px"><span style="width:{{ [used / budget * 100, 100]|min }}%"></span></div>{% endif %}
+    <p class="small muted" style="margin-top:4px">Checks use srrdb's free API. Only a repair downloads an SRR, and only once per release.</p>
+    <hr>
+    <dl class="kv small">
+      <dt>PreDB</dt><dd>{{ "{:,}".format(stats.pre) }} releases, {{ "{:,}".format(stats.pre_genre) }} with a genre</dd>
+      <dt>predataba.se</dt><dd>{% if settings.predatabase_key %}<span class="chip ok">API key set</span>{% else %}<span class="chip">no key</span> <a href="{{ base }}/settings/predb">add one</a>{% endif %}</dd>
+      <dt>Files srrdb lacks</dt><dd>{% if stats.uploads %}<a href="{{ base }}/library?status=upload">in {{ stats.uploads }} release{{ 's' if stats.uploads != 1 }}</a>{% else %}none{% endif %}</dd>
+      <dt>Not on srrdb</dt><dd>{% if stats.srr_uploads %}<a href="{{ base }}/library?status=upload">{{ stats.srr_uploads }} intact release{{ 's' if stats.srr_uploads != 1 }}</a>{% else %}none{% endif %}</dd>
+      {% if stats.duplicates %}<dt>Duplicates</dt><dd><a href="{{ base }}/library?status=duplicates">{{ stats.duplicates }} release{{ 's are' if stats.duplicates != 1 else ' is' }}</a> in your library more than once</dd>{% endif %}
+      <dt>Disk use</dt><dd data-tip="What SceneShelf itself stores; your music is not counted">database {{ stats.disk.database|size }}{% if stats.pre %} (most of it the PreDB){% endif %}, {{ "{:,}".format(stats.disk.srr_count) }} SRR file{{ 's' if stats.disk.srr_count != 1 }} {{ stats.disk.srr_bytes|size }}{% if stats.disk.thumb_bytes %}, cover previews {{ stats.disk.thumb_bytes|size }}{% endif %}{% if stats.disk.picture_bytes %}, band photos {{ stats.disk.picture_bytes|size }}{% endif %}</dd>
+      <dt>Trash</dt><dd>{% if stats.trash[0] %}{{ "{:,}".format(stats.trash[0]) }} files, {{ stats.trash[1]|size }} in <code>.sceneshelf-trash</code>. SceneShelf never empties it; delete it yourself once you are sure.{% else %}empty{% endif %}</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Needs attention <span class="hint"><a href="{{ base }}/library?status=issues">all</a></span></h2>
+    {% if stats.repairs %}
+    <div class="row repair-box">
+      <span><b>{{ stats.repairs }}</b> release{{ 's' if stats.repairs != 1 }} can be repaired from {{ 'their SRRs' if stats.repairs != 1 else 'its SRR' }}.
+        <a href="{{ base }}/library?status=repairable">Review them</a> first, or repair all at once. Replaced files are backed up.</span>
+      <form class="inline" method="post" action="{{ base }}/actions/repair-all" data-confirm="Repair {{ stats.repairs }} release{{ 's' if stats.repairs != 1 }}?" data-confirm-text="Damaged small files are replaced. Changed MP3 tags are restored from the SRS. Every result is checked against the SRR first. Your current files are kept in the backup or trash folder." data-confirm-ok="Repair all" data-confirm-kind="warn"><button class="btn primary small">{{ icon('repair') }} Repair all</button></form>
+    </div>
+    {% endif %}
+    {% if attention %}
+    <table class="data"><tbody>
+      {% for r in attention %}
+      <tr><td class="name"><a href="{{ base }}/release/{{ r.id }}">{{ r.name|wrap }}</a></td><td class="nowrap">{{ status_pill(r.status, r.status_detail) }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+    {% else %}<p class="empty">Nothing to fix.</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Recent activity <span class="hint"><a href="{{ base }}/activity">all</a></span></h2>
+    <ul class="events">
+      {% for e in events %}
+      <li><span class="t">{{ e.ts|ago }}</span><span class="lvl-{{ e.level }}">{{ e.message }}{% if e.release %} <span class="ev-release mono">{{ e.release }}</span>{% endif %}</span></li>
+      {% else %}<li class="empty">Nothing has happened yet.</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

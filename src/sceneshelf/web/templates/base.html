@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SceneShelf{% endblock %} – SceneShelf</title>
+  <link rel="stylesheet" href="{{ base }}/static/app.css?v={{ asset_key }}">
+  <link rel="icon" href="{{ base }}/static/logo.svg" type="image/svg+xml">
+</head>
+<body data-base="{{ base }}">
+{% from "_macros.html" import icon, chip %}
+{% block body %}
+<aside class="side">
+  <div class="brand">
+    <img src="{{ base }}/static/logo.svg" alt="" width="26" height="26">
+    <div>SceneShelf<small>music scene library</small></div>
+  </div>
+  {% set links = [('dashboard','/','Dashboard'),('library','/library','Library'),('inbox','/inbox','Inbox'),
+                  ('sorting','/sorting','Sorting'),('missing','/missing','Missing'),('predb','/predb','PreDB'),
+                  ('activity','/activity','Activity'),('settings','/settings','Settings')] %}
+  {% for key, href, label in links %}
+  <a class="nav {% if nav == key or (key == 'library' and nav == 'release') or (key == 'missing' and nav in ('rule','soulseek')) or (key == 'settings' and nav == 'settings_section') or (key == 'predb' and nav == 'predb_sources') %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>
+  {% endfor %}
+  <div class="jobs" id="jobs" aria-live="polite" aria-label="Running tasks">
+    {% for job in running_jobs %}
+    <div class="job"><div class="title">{{ job.title }}</div>
+      <div class="pct">{{ 'queued' if job.state == 'queued' else ((job.progress * 100)|round|int ~ '%') }}</div>
+      <div class="msg">{{ job.message or '' }}</div>
+      <div class="bar"><span style="width: {{ (job.progress * 100)|round|int }}%"></span></div></div>
+    {% endfor %}
+  </div>
+  <div class="userbox">
+    <span class="avatar" aria-hidden="true">{{ (username or 'S')[:1]|upper }}</span>
+    <span class="who"><b>{{ username or 'SceneShelf' }}</b><small>SceneShelf v{{ version }}</small></span>
+    <form method="post" action="{{ base }}/logout"><button type="submit" class="icon-btn" data-tip="Log out" aria-label="Log out">{{ icon('logout') }}</button></form>
+  </div>
+</aside>
+<main>
+  <form class="topbar" method="get" action="{{ base }}/library" role="search">
+    <label class="search-box">{{ icon('search') }}<input type="search" name="q" placeholder="Search your library: artist, album, group, genre" aria-label="Search your library"></label>
+    <a class="btn small" href="{{ base }}/predb" data-tip="Search every pre in your PreDB">{{ icon('predb') }} PreDB</a>
+  </form>
+  {% block top %}<div class="top">
+    <h1>{% block heading %}{% endblock %}</h1>
+    <span class="sub">{% block sub %}{% endblock %}</span>
+    <div class="actions">{% block actions %}{% endblock %}</div>
+  </div>{% endblock %}
+  {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+{% if nav in ('predb', 'library', 'missing') %}<datalist id="genre-list">{% for g in genre_choices() %}<option value="{{ g }}">{% endfor %}</datalist>{% endif %}
+<dialog id="confirm-dialog" class="confirm-dialog">
+  <form method="dialog">
+    <div class="confirm-icon" data-icon="info">{{ icon('info') }}</div>
+    <div class="confirm-icon" data-icon="warn">{{ icon('alert') }}</div>
+    <div class="confirm-main"><h3 id="confirm-title"></h3><div id="confirm-text"></div></div>
+    <div class="confirm-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok" id="confirm-ok">OK</button></div>
+  </form>
+</dialog>
+<dialog id="nfo-dialog" class="nfo-dialog">
+  <div class="nfo-head"><span class="nfo-badge">{{ icon('nfo') }}</span><b class="mono" id="nfo-title"></b><span class="spacer"></span>
+    <button type="button" class="btn small" data-close>{{ icon('x') }} Close</button></div>
+  <div id="nfo-body"></div>
+</dialog>
+{% endblock %}
+<script src="{{ base }}/static/app.js?v={{ asset_key }}"></script>
+</body>
+</html>

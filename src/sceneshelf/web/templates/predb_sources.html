@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon %}
+{% block title %}Sources & import – PreDB{% endblock %}
+{% block heading %}PreDB{% endblock %}
+{% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }}>{{ icon('refresh') }} Sync predataba.se now</button></form>
+{% endblock %}
+{% block content %}
+{% include "_predb_tabs.html" %}
+{% include "_donate.html" %}
+<div class="grid two" style="margin-bottom:14px">
+  <div class="card">
+    <h2>Import dumps</h2>
+    <p class="small muted">Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, and the file lists <code>files.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Only the sections {{ settings.predb_sections|join(', ') }} are kept.</p>
+    {% for d in dumps if d.kind %}
+    <form method="post" action="{{ base }}/predb/import" class="row" style="margin-bottom:8px">
+      <input type="hidden" name="kind" value="{{ d.kind }}"><input type="hidden" name="path" value="{{ d.path }}">
+      <span class="mono" style="flex:1">{{ d.name }} <span class="muted">({{ d.size|size }})</span></span>
+      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': '1. Import pre list', 'nfo': '2. Read genres from NFOs', 'files': '3. Read file lists'}[d.kind] }}</button>
+    </form>
+    {% else %}<p class="small">No dumps found in <code>{{ dump_dir }}</code> yet.</p>{% endfor %}
+    {% set unused = dumps|rejectattr('kind')|map(attribute='name')|list %}
+    {% if unused %}<p class="small muted">Not used by SceneShelf: {{ unused|join(', ') }}.</p>{% endif %}
+    <details class="small"><summary>Other location</summary>
+      <form method="post" action="{{ base }}/predb/import" class="row" style="margin-top:8px">
+        <select name="kind"><option value="predb">Pre list</option><option value="nfo">NFO pack</option><option value="files">File lists</option></select>
+        <input type="text" name="path" placeholder="/data/dumps/predb.sql" style="flex:1" required>
+        <button class="btn">{{ icon('download') }} Import</button>
+      </form>
+    </details>
+    <p class="small muted">The NFO packs are large (nfosdb about 15 GB packed, nfodb about 3 GB) and are read once, in the background. nfodb holds the newer NFOs, so read both. <code>files.sql</code> lists every file of a release with its exact size: with it, SceneShelf checks releases completely without asking srrdb. Subgenres stay exact: “Atmospheric Black Metal” is not squashed into “Metal”.</p>
+  </div>
+  <div class="card">
+    <h2>What is in it</h2>
+    <dl class="kv small">
+      {% for s in by_source %}<dt>{{ s.source }}</dt><dd>{{ "{:,}".format(s.n) }}</dd>{% endfor %}
+    </dl>
+    <hr>
+    <dl class="kv small"><dt>Releases with a file list</dt><dd>{{ "{:,}".format(stats.file_lists) }}</dd></dl>
+    <hr>
+    <div class="small muted" style="margin-bottom:6px">Genre known from</div>
+    <dl class="kv small">
+      {% for g in by_genre_source %}<dt>{{ {'nfo': 'NFO', 'nfodbru': 'nfodb.ru', 'predb': 'the pre list\'s genre tag', 'id3': 'ID3 tag', 'none': 'unknown'}.get(g.g, g.g) }}</dt><dd>{{ "{:,}".format(g.n) }}</dd>{% endfor %}
+    </dl>
+  </div>
+</div>
+
+{% endblock %}

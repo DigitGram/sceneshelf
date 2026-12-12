@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon %}
+{% block title %}{{ report.rule.name }}{% endblock %}
+{% block heading %}{{ report.rule.name }}{% endblock %}
+{% block sub %}<span class="chip genre">{{ report.rule.genre }}</span> {{ report.rule.sections|join(', ') }}{% endblock %}
+{% block actions %}
+<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">Export as text</a>
+<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">Export as CSV</a>
+{% endblock %}
+{% block content %}
+<div class="card table-wrap" style="margin-bottom:14px">
+  <h2>Coverage by month <span class="hint">you own {{ "{:,}".format(report.owned) }} of {{ "{:,}".format(report.total) }}; the numbers count missing releases, click one to list them</span></h2>
+  {% if years %}
+  <table class="heat">
+    <thead><tr><th></th>{% for m in ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'] %}<th>{{ m }}</th>{% endfor %}<th>Year</th></tr></thead>
+    <tbody>
+    {% for y in years|reverse %}
+    {% set ns = namespace(t=0, o=0) %}
+    <tr><th class="y">{{ y }}</th>
+      {% for m in range(1, 13) %}
+      {% set key = y ~ '-' ~ '%02d'|format(m) %}
+      {% set cell = report.by_month.get(key) %}
+      {% if cell %}
+        {% set ns.t = ns.t + cell[0] %}{% set ns.o = ns.o + cell[1] %}
+        {% set ratio = cell[1] / cell[0] %}
+        {% set cls = 'c4' if ratio >= 1 else 'c3' if ratio >= 0.8 else 'c2' if ratio >= 0.5 else 'c1' if ratio >= 0.25 else 'c0' %}
+        <td class="{{ cls }}" data-tip="{{ key }}: you own {{ cell[1] }} of {{ cell[0] }}"><a href="?month={{ key }}">{{ '✓' if ratio >= 1 else cell[0] - cell[1] }}</a></td>
+      {% else %}<td></td>{% endif %}
+      {% endfor %}
+      <td class="{{ 'c4' if ns.t and ns.o >= ns.t else '' }}" data-tip="You own {{ ns.o }} of {{ ns.t }}">{{ ((ns.o / ns.t * 100)|round|int ~ '%') if ns.t else '' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="legend">
+    {% for cls, label in [('c0', 'under 25%'), ('c1', '25–50%'), ('c2', '50–80%'), ('c3', '80–99%'), ('c4', 'complete')] %}
+    <span><i class="heat-{{ cls }}"></i>{{ label }}</span>
+    {% endfor %}
+    {% if report.unknown_genre %}<span>{{ "{:,}".format(report.unknown_genre) }} releases in this range have no known genre and are not counted. Genres come from a predataba.se key or, without one, from nfodb.ru (see Settings → Pre Data).</span>{% endif %}
+  </div>
+  {% else %}<p class="empty">No releases match yet. Add pre data under <a href="{{ base }}/predb/sources">PreDB → Sources &amp; import</a>, or refresh the wanted list to read genres from nfodb.ru.</p>{% endif %}
+</div>
+
+<div class="card table-wrap">
+  <h2>Missing {% if month %}in {{ month }} <a class="small" href="?">(show all)</a>{% endif %} <span class="hint">{{ "{:,}".format(item_count) }}{% if item_count > items|length %}, showing the first {{ "{:,}".format(items|length) }}; export the list to see all{% endif %}</span></h2>
+  {% if items %}
+  <table class="data">
+    <thead><tr><th class="nowrap">Pre</th><th>Release</th><th>Genre</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {% for m in items %}
+    {% set st = states.get(m.name|lower) %}
+    <tr>
+      <td class="nowrap small">{{ m.pretime|time('%Y-%m-%d') }}</td>
+      <td class="name">{{ m.name|wrap }}{% if m.nuked %} <span class="chip error">nuked</span>{% endif %}</td>
+      <td><span class="chip genre">{{ m.genre }}</span></td>
+      <td>{% if st %}{{ chip(st.state) }}{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="nowrap">
+        {% if usenet %}<form class="inline" method="post" action="{{ base }}/wanted/usenet"><input type="hidden" name="name" value="{{ m.name }}"><button class="btn small">{{ icon('download') }} Usenet</button></form>{% endif %}
+        {% if slskd %}<a class="btn small" href="{{ base }}/soulseek?name={{ m.name|urlquote }}">Soulseek</a>{% endif %}
+        <form class="inline" method="post" action="{{ base }}/wanted/ignore"><input type="hidden" name="name" value="{{ m.name }}"><button class="btn small">{{ icon('x') }} Ignore</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">Nothing missing here.</p>{% endif %}
+</div>
+{% endblock %}

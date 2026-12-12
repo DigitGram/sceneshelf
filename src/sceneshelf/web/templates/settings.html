@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% set current = (settings_sections|selectattr(0, 'equalto', section)|first) if section else None %}
+{% block title %}{{ current[1] ~ ' – ' if current }}Settings{% endblock %}
+{% block heading %}Settings{% endblock %}
+{% block sub %}changes apply at once, no restart needed{% endblock %}
+{% block actions %}{% endblock %}
+
+{% macro row(key, label, help='') -%}
+<div class="form-group"><label class="form-label" for="f-{{ key }}">{{ label }}</label>
+  <div class="form-input">{{ caller() }}{% if help %}<small class="help">{{ help|safe }}</small>{% endif %}</div></div>
+{%- endmacro %}
+{% macro text(key, label, help='', placeholder='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><input type="text" id="f-{{ key }}" name="{{ key }}" value="{{ s[key] }}" placeholder="{{ placeholder }}">{% endcall %}
+{%- endmacro %}
+{% macro number(key, label, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><input type="number" id="f-{{ key }}" name="{{ key }}" value="{{ s[key] }}" min="0" class="short">{% endcall %}
+{%- endmacro %}
+{% macro check(key, label, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><label class="switch"><input type="checkbox" id="f-{{ key }}" name="{{ key }}" value="1" {{ 'checked' if s[key] }}><span></span></label>{% endcall %}
+{%- endmacro %}
+{% macro select(key, label, options, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1">
+  <select id="f-{{ key }}" name="{{ key }}">{% for value, text in options %}<option value="{{ value }}" {{ 'selected' if s[key] == value }}>{{ text }}</option>{% endfor %}</select>{% endcall %}
+{%- endmacro %}
+{% macro secretf(key, label, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1">
+  <div class="row nowrap"><input type="password" id="f-{{ key }}" name="{{ key }}" value="" autocomplete="new-password" placeholder="{{ 'stored; leave empty to keep it' if secret[key] else '' }}">
+  {% if secret[key] %}<span class="secret-state">● stored</span>{% endif %}</div>{% endcall %}
+{%- endmacro %}
+{% macro lines(key, label, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><textarea id="f-{{ key }}" name="{{ key }}" rows="2">{{ s[key]|join('\n') }}</textarea>{% endcall %}
+{%- endmacro %}
+{# An ordered choice: drag the pills (or use the arrow keys) to change the order, click one to switch it off. #}
+{% macro order(key, label, options, help='') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><input type="hidden" name="{{ key }}" value="{{ s[key]|join(',') }}" data-pills-value>
+  <div class="pills ordered" id="f-{{ key }}" data-pills="order" role="group" aria-label="{{ label }}">
+  {%- set known = options|map(attribute=0)|list %}
+  {%- for value in s[key] if value in known %}{% set text = (options|selectattr(0, 'equalto', value)|first)[1] %}
+    <button type="button" class="pill on" data-value="{{ value }}"><span class="pill-n"></span>{{ text }}</button>
+  {%- endfor %}
+  {%- for value, text in options if value not in s[key] %}
+    <button type="button" class="pill" data-value="{{ value }}"><span class="pill-n"></span>{{ text }}</button>
+  {%- endfor %}
+  </div>{% endcall %}
+{%- endmacro %}
+{# A set of choices: click the pills to pick; more can be added by name. #}
+{% macro choose(key, label, options, help='', placeholder='add …') -%}
+{% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><input type="hidden" name="{{ key }}" value="{{ s[key]|join(',') }}" data-pills-value>
+  <div class="pills" id="f-{{ key }}" data-pills="set" aria-label="{{ label }}">
+  {%- for value in (options + s[key])|unique|list %}
+    <button type="button" class="pill {{ 'on' if value in s[key] }}" data-value="{{ value }}" aria-pressed="{{ 'true' if value in s[key] else 'false' }}">{{ value }}</button>
+  {%- endfor %}
+    <input type="text" class="pill-add" placeholder="{{ placeholder }}" aria-label="Add to {{ label }}" size="8">
+  </div>{% endcall %}
+{%- endmacro %}
+{% macro test(service, label='Test') -%}
+<div class="form-group"><span class="form-label"></span><div class="form-input"><button class="btn" form="test-{{ service }}">{{ icon('play') }} {{ label }}</button></div></div>
+{%- endmacro %}
+
+{% block content %}
+<nav class="stabs" aria-label="Settings">
+  {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
+</nav>
+{% if current %}
+<button class="btn primary save-float" form="settings-form">{{ icon('check') }} Save changes</button>
+{% for service in ['folders', 'srrdb', 'predatabase', 'torrent', 'usenet', 'indexers', 'slskd'] %}
+<form id="test-{{ service }}" method="post" action="{{ base }}/settings/test/{{ service }}"></form>
+{% endfor %}
+<form id="settings-form" class="settings" method="post" action="{{ base }}/settings">
+
+{% if section == 'library' %}
+<fieldset><legend>Folders</legend>
+  {{ lines('library_paths', 'Library folders', 'One per line, as mounted in the container. New releases are sorted into the <b>first</b> one.') }}
+  {{ lines('inbox_paths', 'Inbox folders', 'Where finished downloads land, for example the download folder of your torrent client or SABnzbd.') }}
+  {{ test('folders', 'Check folders') }}
+</fieldset>
+<fieldset><legend>Importing</legend>
+  {{ check('inbox_watch', 'Watch the inbox', 'Import new folders automatically.') }}
+  {{ number('inbox_settle_seconds', 'Wait until quiet', 'Seconds without changes before a folder counts as finished.') }}
+  {{ check('inbox_require_complete', 'Only complete releases', 'Import only releases whose audio files check out. Incomplete downloads stay in the inbox.') }}
+  {{ select('transfer_mode', 'Transfer to the library', [('auto','Automatic (recommended)'),('hardlink','Hardlink'),('client','Let the torrent client move it'),('move','Move'),('copy','Copy')], 'Automatic: a hardlink when inbox and library are on the same volume (seeding goes on, no extra space). If not, the torrent client moves the torrent, or SceneShelf copies the folder. For hardlinks mount one common parent (e.g. <code>/data</code>) into the container: two separate mounts count as different volumes.') }}
+</fieldset>
+
+{% elif section == 'sorting' %}
+<fieldset><legend>Folder template</legend>
+  {{ text('sort_template', 'Folder template', '<code>{year}</code>/<code>{month}</code> are the pre date, <code>{rel_year}</code>/<code>{rel_month}</code> the official release date. Try templates with a live preview on the <a href="' ~ base ~ '/sorting">Sorting</a> page.') }}
+  {{ text('sort_unknown_date', 'When the date is unknown', 'Used when a release lacks the date the template needs.') }}
+  {{ text('sort_unknown_genre', 'When the genre is unknown', 'Folder name used for <code>{genre}</code> until a genre is known. <code>{genre}</code> is always one of the 192 ID3 genres (“Black Metal” for “Atmospheric Black Metal”); <code>{genre_full}</code> is the genre exactly as the NFO states it.') }}
+  {{ text('genre_slash', 'Replace “/” in genres with', 'A “/” would start a new folder: with <code>-</code>, “Black/Death Metal” becomes “Black-Death Metal”.') }}
+</fieldset>
+<fieldset><legend>Unwanted releases</legend>
+  {{ check('unwanted_enabled', 'Sort them elsewhere', 'Releases that match no watch rule go to their own template.') }}
+  {{ text('unwanted_template', 'Folder template for those', 'Same tokens as above.') }}
+</fieldset>
+<fieldset><legend>Genres</legend>
+  {% call row('genre_aliases', 'Genre spellings', 'One per line: <code>spelling = canonical genre</code>.') %}<input type="hidden" name="has_genre_aliases" value="1">
+    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="bm = black metal">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
+{% endfor %}</textarea>{% endcall %}
+</fieldset>
+
+{% elif section == 'health' %}
+<fieldset><legend>Checks</legend>
+  {{ check('verify_audio', 'Verify audio by CRC', 'The first run reads every file once; results are cached.') }}
+  {{ number('check_interval_hours', 'Check new releases every', 'Hours. 0 turns scheduled checks off.') }}
+  {{ select('unknown_files', 'Files that are not part of a release', [('report','Only report them'),('backup','Move them to the trash folder')], 'Leftovers such as <code>.url</code> or <code>.txt</code> files from a download. Nothing is ever deleted: the trash folder can be emptied by you, not by SceneShelf.') }}
+</fieldset>
+<fieldset><legend>Repair</legend>
+  {{ check('auto_repair', 'Repair automatically', 'Off: repairs wait for your OK on the dashboard and the release page. On: they run right after a check. Either way SceneShelf only replaces small files (NFO, SFV, M3U, JPG) that are provably cut off or damaged, each with a backup, and restores changed MP3 tags from the SRS only when the result matches the original CRC exactly; the changed file goes to the trash folder. Files that differ only cosmetically stay as they are, so a release stays identical to the copies others share.') }}
+  {{ select('jpeg_policy', 'When two valid covers differ', [('prefer_larger','Keep the larger file'),('keep_local','Keep the local file'),('prefer_reference','Take srrdb\'s file')], 'Both pictures are complete, they are just not the same file. A cut-off cover is always repaired.') }}
+</fieldset>
+<fieldset><legend>SRR files</legend>
+  {{ select('srr_store', 'Keep srrdb\'s SRR files', [('cache','In a folder of their own'),('release','Inside the release folder'),('off','Do not keep them')], 'srrdb\'s SRR is only downloaded when a repair needs it, about 1 MB per release. Kept, it saves a download the next time. <b>Inside the release folder</b> it is saved as <code>&lt;release&gt;.srr</code> next to the music, the way many collectors keep it; releases still in the download folder are left alone.') }}
+  {{ text('srr_folder', 'Folder for SRR files', 'Empty: SceneShelf\'s config folder (<code>/config/srr</code>). Or a folder of your own such as <code>/data/srr</code>, outside the library and download folders. SceneShelf\'s own SRRs always go here: they are not part of the scene release. Files already saved stay where they are and are still found.', '/config/srr') }}
+  {{ check('srr_create_own', 'Create SRRs for releases srrdb lacks', 'Like pyReScene: the small files plus one SRS per MP3 track with its tags, about 1 MB per release (mostly the cover). Only for verified releases srrdb does not have, so SceneShelf can still repair them later.') }}
+  {{ check('srr_own_for_srrdb', 'Also for releases srrdb has', 'Saves the srrdb download for a later repair, but costs about 1 MB per release: some 10 GB for 10,000 releases. Off is right for most libraries.') }}
+</fieldset>
+<fieldset><legend>srrdb.com</legend>
+  {{ text('srrdb_username', 'Username', 'Optional. An account raises srrdb\'s daily download limit and is needed for uploads.') }}
+  {{ secretf('srrdb_password', 'Password') }}
+  {{ number('srrdb_daily_budget', 'Own download limit per day', '0: download until srrdb reports its daily limit (about 1,000 a day, 2,000 with an account), then continue the next day. Set a number to keep some downloads for yourself. Lookups never count.') }}
+  {{ check('srrdb_recheck', 'Compare with srrdb regularly', 'srrdb often gets covers, playlists or whole releases months after the pre. Once a day SceneShelf looks up the releases whose last lookup is older than the time below, and checks a release again when srrdb has something new. Lookups are free; only repairs count against the daily limit.') }}
+  {{ number('srrdb_cache_days', 'Look up again after', 'Days.') }}
+  {{ check('srrdb_uploads', 'Offer uploads', 'Adds an upload button to intact releases: for files srrdb lacks, or for the whole SRR when srrdb does not know the release. Needs an account. Nothing is uploaded without your click, and no music ever.') }}
+  {{ test('srrdb', 'Test login') }}
+</fieldset>
+
+{% elif section == 'predb' %}
+<fieldset><legend>predataba.se</legend>
+  {{ secretf('predatabase_key', 'API key', 'You get one in return for a <a href="https://predataba.se" target="_blank" rel="noopener">donation</a>. With a key SceneShelf fetches new pres, everything your watch rules cover back to their start date, and genres from the NFOs.') }}
+  {{ test('predatabase', 'Test key') }}
+</fieldset>
+<fieldset><legend>nfodb.ru</legend>
+  {{ check('nfodbru_enabled', 'Use nfodb.ru', 'A free NFO archive (2001 to July 2022) with a genre for every release. While you have no predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks. Its dates are the day an NFO was listed, so they are never used to sort your library.') }}
+</fieldset>
+<fieldset><legend>Genres</legend>
+  {{ check('genre_from_pre_field', 'Also use the pre list\'s genre tags', 'Off: genres come only from NFOs, so “Atmospheric Black Metal” stays exact. On: releases without an NFO get the pre list\'s own tags, which are loose (“Tribalhouse/Electroacoustic”) or only the main genre. NFO genres always win. Turning it on takes effect at the next import of predb.sql.') }}
+</fieldset>
+<fieldset><legend>Sync</legend>
+  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('predbnet', 'predb.net')], 'Asked from left to right when a release needs a pre time. Drag to reorder (or use the arrow keys), click to switch a source off. predataba.se needs a key; predb.net is free.') }}
+  {{ choose('predb_sections', 'Sections to keep', ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], 'Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.', 'add section') }}
+  {{ number('predb_sync_hours', 'Sync every', 'Hours. Needs a predataba.se key.') }}
+  {{ number('predb_nfo_per_run', 'NFOs to read per sync', 'Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.') }}
+</fieldset>
+
+{% elif section == 'clients' %}
+<fieldset><legend>Torrent client</legend>
+  {{ select('torrent_client', 'Client', [('none','None'),('qbittorrent','qBittorrent'),('transmission','Transmission')], 'Needed to move seeding torrents across volumes, and to avoid repairing files a torrent still seeds. The client must see the same paths as SceneShelf.') }}
+  {{ text('qbittorrent_url', 'qBittorrent URL', '', 'http://qbittorrent:8080') }}
+  {{ text('qbittorrent_username', 'qBittorrent username') }}
+  {{ secretf('qbittorrent_password', 'qBittorrent password') }}
+  {{ text('transmission_url', 'Transmission URL', '', 'http://transmission:9091') }}
+  {{ text('transmission_username', 'Transmission username') }}
+  {{ secretf('transmission_password', 'Transmission password') }}
+  {{ test('torrent') }}
+</fieldset>
+<fieldset><legend>Usenet</legend>
+  {{ select('usenet_client', 'Downloader', [('none','None'),('sabnzbd','SABnzbd'),('nzbget','NZBGet')], 'Downloads missing releases your indexers find. Finished downloads should land in an inbox folder.') }}
+  {{ text('sabnzbd_url', 'SABnzbd URL', '', 'http://sabnzbd:8080') }}
+  {{ secretf('sabnzbd_api_key', 'SABnzbd API key') }}
+  {{ text('sabnzbd_category', 'SABnzbd category', 'Optional. Lets SABnzbd put music into its own folder.') }}
+  {{ text('nzbget_url', 'NZBGet URL', '', 'http://nzbget:6789') }}
+  {{ text('nzbget_username', 'NZBGet username') }}
+  {{ secretf('nzbget_password', 'NZBGet password') }}
+  {{ text('nzbget_category', 'NZBGet category', 'Optional. Lets NZBGet put music into its own folder.') }}
+  {{ test('usenet') }}
+</fieldset>
+<fieldset><legend>Soulseek (slskd)</legend>
+  {{ text('slskd_url', 'slskd URL', '', 'http://slskd:5030') }}
+  {{ secretf('slskd_api_key', 'slskd API key', 'Set one under <code>web.authentication.api_keys</code> in slskd\'s config. Soulseek search results are shown for you to pick; nothing downloads on its own.') }}
+  <p class="small muted">Using <b>Nicotine+</b>? It has no interface other programs can use, so SceneShelf cannot search with it. Add its download folder as an inbox folder instead: whatever you download there is checked and sorted in automatically.</p>
+  {{ test('slskd') }}
+</fieldset>
+
+{% elif section == 'indexers' %}
+<fieldset><legend>Indexers</legend>
+  <p class="small muted">Where SceneShelf searches for missing releases. Any Newznab indexer works. <b>NZBHydra2</b> or <b>Prowlarr</b> bundle all your indexers into one, so you only add that. Only exact name matches are ever grabbed.</p>
+  <input type="hidden" name="has_newznab" value="1">
+  <input type="hidden" name="newznab" id="f-newznab" value="">
+  <div class="indexers" id="indexers">
+    {% for ix in s.newznab %}
+    <div class="indexer" data-has-key="{{ '1' if ix.api_key else '' }}">
+      <label><span>Name</span><input type="text" data-k="name" value="{{ ix.name }}"></label>
+      <label class="wide"><span>URL</span><input type="text" data-k="url" value="{{ ix.url }}"></label>
+      <label><span>API key</span><input type="password" data-k="api_key" value="" autocomplete="new-password" placeholder="{{ 'stored; leave empty to keep it' if ix.api_key else '' }}"></label>
+      <label><span>Categories</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}" {{ 'selected' if ix.categories == v }}>{{ t }}</option>{% endfor %}{% if ix.categories and ix.categories not in indexer_categories|map(attribute=0) %}<option value="{{ ix.categories }}" selected>{{ ix.categories }}</option>{% endif %}</select></label>
+      <button type="button" class="icon-btn" data-remove data-tip="Remove this indexer" aria-label="Remove this indexer">{{ icon('trash') }}</button>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="muted small" id="indexers-empty" {{ 'hidden' if s.newznab }}>No indexer yet.</p>
+  <div class="row">
+    <button type="button" class="btn small" data-add-indexer="NZBHydra2" data-url="http://nzbhydra2:5076">{{ icon('plus') }} NZBHydra2</button>
+    <button type="button" class="btn small" data-add-indexer="Prowlarr" data-url="http://prowlarr:9696/1">{{ icon('plus') }} Prowlarr</button>
+    <button type="button" class="btn small" data-add-indexer="" data-url="https://">{{ icon('plus') }} Other Newznab indexer</button>
+  </div>
+  <small class="help">NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key. Save before testing.</small>
+  {{ test('indexers', 'Test indexers') }}
+  <template id="indexer-row">
+    <div class="indexer" data-has-key="">
+      <label><span>Name</span><input type="text" data-k="name"></label>
+      <label class="wide"><span>URL</span><input type="text" data-k="url"></label>
+      <label><span>API key</span><input type="password" data-k="api_key" autocomplete="new-password"></label>
+      <label><span>Categories</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}">{{ t }}</option>{% endfor %}</select></label>
+      <button type="button" class="icon-btn" data-remove data-tip="Remove this indexer" aria-label="Remove this indexer">{{ icon('trash') }}</button>
+    </div>
+  </template>
+</fieldset>
+<fieldset><legend>Missing releases</legend>
+  {{ number('grab_daily_limit', 'Automatic downloads per day', 'The most releases that watch rules may download on their own in one day.') }}
+  {{ number('missing_interval_hours', 'Refresh the wanted list every', 'Hours. Compares your watch rules with the PreDB and your library.') }}
+</fieldset>
+
+{% elif section == 'general' %}
+<fieldset><legend>Release page</legend>
+  {{ check('artist_info', 'Show band info', 'A card with the band\'s photo, origin, genres, a short Wikipedia text and links (Metal Archives, Bandcamp, Discogs …). It comes from MusicBrainz, Wikipedia and Deezer, needs no account and is stored for 30 days. SceneShelf fetches the photos itself, so your browser never contacts these sites.') }}
+</fieldset>
+<fieldset><legend>Dates</legend>
+  {{ text('timezone', 'Time zone', 'IANA name such as Europe/Berlin. Used to show times and for the year and month in folder names: a pre at 00:30 on 1 January in Berlin was still 31 December in UTC. Pre times are stored in UTC.') }}
+</fieldset>
+<fieldset><legend>Security</legend>
+  {% call row('new_password', 'New password for ' ~ s.auth_username) %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="leave empty to keep the current one">{% endcall %}
+  {{ check('auth_disabled_for_local', 'No login from the local network', 'Only if nothing outside your LAN can reach SceneShelf.') }}
+</fieldset>
+{% endif %}
+</form>
+
+{% if section == 'general' %}
+<fieldset id="api"><legend>API & autobrr</legend>
+  <div class="form-group"><span class="form-label">API key</span><div class="form-input"><div class="row nowrap"><code>{{ api_key }}</code>
+    <form class="inline" method="post" action="{{ base }}/settings/new-api-key" data-confirm="Create a new API key?" data-confirm-text="The old key stops working at once. Update autobrr and your other tools afterwards." data-confirm-ok="Create key" data-confirm-kind="warn"><button class="btn small">{{ icon('refresh') }} New key</button></form></div></div></div>
+  <div class="form-group"><span class="form-label">autobrr</span><div class="form-input"><small class="help">Filters → External → Webhook: <code>POST {{ base or 'http://sceneshelf:7979' }}/api/v1/autobrr/check?apikey=…</code> with body <code>{"release": "{{ '{{ .TorrentName }}' }}"}</code>, expected status 200. SceneShelf answers 403 for releases you already own (also other releases of the same album) and for genres that match none of your watch rules. Add <code>&unknown=reject</code> to skip releases whose genre is still unknown.</small></div></div>
+</fieldset>
+{% endif %}
+{% endif %}
+{% endblock %}

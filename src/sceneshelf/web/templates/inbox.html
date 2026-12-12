@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon %}
+{% block title %}Inbox{% endblock %}
+{% block heading %}Inbox{% endblock %}
+{% block sub %}{{ settings.inbox_paths|join(', ') }}{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/inbox"><button class="btn primary">{{ icon('inbox') }} Import now</button></form>
+{% endblock %}
+{% block content %}
+<div class="card" style="margin-bottom:14px">
+  <p class="small" style="margin:0">
+    {% if settings.inbox_watch %}<span class="chip ok">watching</span> New folders are imported once they have been quiet for {{ settings.inbox_settle_seconds }} s{% if settings.inbox_require_complete %} and their audio files check out{% endif %}.
+    {% else %}<span class="chip">not watching</span> Turn on watching in the settings, or import by hand.{% endif %}
+    Transfer mode: <b>{{ settings.transfer_mode }}</b>{% if settings.transfer_mode == 'auto' %} (a hardlink when inbox and library are on the same volume; if not, the torrent client moves the torrent, or SceneShelf copies the folder){% endif %}.
+  </p>
+</div>
+<div class="card table-wrap" style="padding:4px 8px">
+  <table class="data">
+    <thead><tr><th>Folder</th><th>Genre</th><th>Pre</th><th>Status</th><th>Seen</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="name"><a href="{{ base }}/release/{{ r.id }}">{{ r.name|wrap }}</a></td>
+      <td>{% if r.genre %}<span class="chip genre">{{ r.genre }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td class="nowrap small">{{ r.pretime|time('%Y-%m-%d') }}</td>
+      <td class="nowrap">{{ chip('waiting' if r.status == 'new' else r.status, r.status) }} <span class="small muted">{{ r.status_detail or '' }}</span></td>
+      <td class="nowrap small muted">{{ r.seen_at|ago }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="empty">The inbox is empty.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

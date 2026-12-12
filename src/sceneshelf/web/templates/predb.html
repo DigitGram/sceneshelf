@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}PreDB{% endblock %}
+{% block heading %}PreDB{% endblock %}
+{% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }} {% if not settings.predatabase_key %}data-tip="Needs a predataba.se API key"{% endif %}>{{ icon('refresh') }} Sync now</button></form>
+{% endblock %}
+{% block content %}
+{% include "_predb_tabs.html" %}
+{% include "_donate.html" %}
+
+<form method="get" class="card filters" action="{{ base }}/predb">
+  <div class="filter-main">
+    <label class="search-box">{{ icon('search') }}
+      <input type="search" name="q" value="{{ f.q }}" placeholder="Artist, title, group … e.g. mgla excuse" autofocus></label>
+    <button class="btn primary">Search</button>
+    {% if f.active %}<a class="btn" href="{{ base }}/predb">Clear</a>{% endif %}
+  </div>
+  <div class="filter-grid">
+    <label><span>Genre</span><input type="text" name="genre" value="{{ f.genre }}" list="genre-list" placeholder="any" autocomplete="off"></label>
+    <label><span>Section</span><select name="section"><option value="">all</option>
+      {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{{ sec }}{{ ' and subsections' if '-' not in sec }}</option>{% endfor %}</select></label>
+    <label><span>Group</span><input type="text" name="group" value="{{ f.group }}" placeholder="any"></label>
+    <label><span>Month</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
+    <label><span>From</span><input type="date" name="from" value="{{ '' if month else f.date_from }}"></label>
+    <label><span>To</span><input type="date" name="to" value="{{ '' if month else f.date_to }}"></label>
+    <label><span>Nukes</span><select name="nuked">
+      <option value="">all</option><option value="no" {{ 'selected' if f.nuked == 'no' }}>hide nuked</option><option value="yes" {{ 'selected' if f.nuked == 'yes' }}>only nuked</option></select></label>
+    <label><span>In your library</span><select name="have">
+      <option value="">all</option><option value="no" {{ 'selected' if f.have == 'no' }}>missing</option><option value="yes" {{ 'selected' if f.have == 'yes' }}>owned</option></select></label>
+  </div>
+  {% if facets.popular %}
+  <div class="genre-chips"><span class="chips-label">Popular</span>
+    {% for g in facets.popular %}<a class="chip genre {{ 'on' if f.genre|lower == g|lower }}" href="?genre={{ g|urlquote }}">{{ g }}</a>{% endfor %}
+  </div>
+  {% endif %}
+</form>
+
+{% if not index_ready %}
+<div class="note info">{{ icon('info') }}<span>The search index is still being built in the background. Name searches work, but slowly, until it is ready.</span></div>
+{% endif %}
+
+{% if days %}
+<div class="card pre-list">
+  {% for day in days %}
+  <div class="day-head">{{ icon('calendar') }} {{ day.label }}</div>
+  <table class="data pre">
+    <tbody>
+    {% for r in day.rows %}
+    <tr class="{{ 'nuked' if r.nuked }} {{ 'owned' if r.owned_id }}">
+      <td class="clock">{% if r.source == 'nfodbru' %}<span class="approx" data-tip="From nfodb.ru: the day the NFO was listed, not the exact pre time. Some of its names differ from the scene name.">day</span>{% else %}{{ r.clock }}{% endif %}</td>
+      <td class="sec"><a class="chip sec" href="?section={{ r.section|urlquote }}">{{ r.section or '–' }}</a></td>
+      <td class="name"><button type="button" class="link nfo-open" data-nfo="{{ base }}/predb/nfo/{{ r.id }}">{{ r.name|wrap }}</button>
+        {% if r.nuked %}<span class="chip error" {% if r.reason %}data-tip="{{ r.reason }}"{% endif %}>{{ 'deleted' if r.reason == 'deleted' else 'nuked' }}{% if r.reason and r.reason != 'deleted' %}: {{ r.reason|truncate(40) }}{% endif %}</span>{% endif %}</td>
+      <td class="genre">{% if r.genre %}<a class="chip genre" href="?genre={{ r.genre|urlquote }}">{{ r.genre }}</a>{% endif %}</td>
+      <td class="meta">{% if r.size %}{{ r.size }} MB{% endif %}{% if r.size and r.files %}, {% endif %}{% if r.files %}{{ r.files }} files{% endif %}</td>
+      <td class="state">{% if r.owned_id %}<a class="have" href="{{ base }}/release/{{ r.owned_id }}" data-tip="In your library" aria-label="In your library">{{ icon('check') }}</a>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+</div>
+<div class="row pager">
+  {% if page > 1 %}<a class="btn" href="?{{ params|urlencode }}&page={{ page - 1 }}">← Newer</a>{% endif %}
+  <span class="spacer"></span><span class="muted small">Page {{ page }}</span><span class="spacer"></span>
+  {% if has_more %}<a class="btn" href="?{{ params|urlencode }}&page={{ page + 1 }}">Older →</a>{% endif %}
+</div>
+{% else %}
+<div class="card"><p class="empty">{% if f.active %}Nothing matches these filters.{% elif not stats.pre %}The PreDB is empty. Import a dump or add a source under <a href="{{ base }}/predb/sources">Sources & import</a>.{% else %}Nothing here yet.{% endif %}</p></div>
+{% endif %}
+
+{% endblock %}

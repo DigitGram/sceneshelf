@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip, icon %}
+{% block title %}Missing releases{% endblock %}
+{% block heading %}Missing releases{% endblock %}
+{% block actions %}
+<form class="inline" method="post" action="{{ base }}/actions/missing"><button class="btn">{{ icon('refresh') }} Refresh wanted list</button></form>
+{% endblock %}
+{% block content %}
+<div class="grid two" style="margin-bottom:14px">
+  {% for report in reports %}
+  {% set pct = (report.coverage * 100)|round(1) %}
+  <div class="card">
+    <h2><a href="{{ base }}/missing/{{ report.rule.id }}">{{ report.rule.name }}</a>
+      {% if not report.rule.enabled %}<span class="chip">paused</span>{% endif %}
+      <span class="hint">{{ report.rule.sections|join(', ') }}, {{ report.rule.date_from or 'any time' }} to {{ report.rule.date_to or 'today' }}</span></h2>
+    <div class="row"><span class="chip genre">{{ report.rule.genre }}</span><span class="small muted">{{ {'contains': 'all words', 'exact': 'exact genre', 'regex': 'regular expression'}.get(report.rule.match_mode, report.rule.match_mode) }}</span>
+      <span class="spacer"></span><b>{{ pct }}%</b></div>
+    <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin:8px 0"><span style="width:{{ pct }}%"></span></div>
+    <p class="small muted" style="margin:0 0 10px">You own {{ "{:,}".format(report.owned) }} of {{ "{:,}".format(report.total) }}; <b>{{ "{:,}".format(report.missing|length) }} are missing</b>.
+      {% if report.unknown_genre %}{{ "{:,}".format(report.unknown_genre) }} releases in this range have no known genre yet.{% endif %}
+      Automatic download: {{ {'off': 'off', 'usenet': 'Usenet', 'slskd': 'Soulseek'}.get(report.rule.auto_grab, report.rule.auto_grab) }}.</p>
+    <div class="row">
+      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}">Open</a>
+      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">Export as text</a>
+      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">Export as CSV</a>
+      <details style="margin-left:auto"><summary class="btn small">Edit</summary>
+        {% with rule = report.rule %}{% include "_rule_form.html" %}{% endwith %}
+        <form method="post" action="{{ base }}/rules/{{ report.rule.id }}/delete" data-confirm="Delete this watch rule?" data-confirm-text="Its releases stay on the wanted list." data-confirm-ok="Delete rule" data-confirm-kind="danger"><button class="btn small danger">{{ icon('trash') }} Delete rule</button></form>
+      </details>
+    </div>
+  </div>
+  {% endfor %}
+  <div class="card">
+    <h2>New watch rule</h2>
+    {% with rule = None %}{% include "_rule_form.html" %}{% endwith %}
+  </div>
+</div>
+
+<div class="card table-wrap">
+  <h2>Wanted list <span class="hint">{{ wanted|length }} open</span></h2>
+  {% if wanted %}
+  <table class="data">
+    <thead><tr><th>Release</th><th>Rule</th><th>State</th><th>Tries</th><th>Note</th><th></th></tr></thead>
+    <tbody>
+    {% for w in wanted %}
+    <tr>
+      <td class="name">{{ w.name|wrap }}</td><td class="small">{{ w.rule or '–' }}</td>
+      <td>{{ chip(w.state) }}</td><td>{{ w.attempts }}</td><td class="small muted">{{ w.note or '' }}</td>
+      <td class="nowrap">
+        {% if usenet %}<form class="inline" method="post" action="{{ base }}/wanted/usenet"><input type="hidden" name="name" value="{{ w.name }}"><button class="btn small">{{ icon('download') }} Usenet</button></form>{% endif %}
+        {% if slskd %}<a class="btn small" href="{{ base }}/soulseek?name={{ w.name|urlquote }}">Soulseek</a>{% endif %}
+        <form class="inline" method="post" action="{{ base }}/wanted/ignore"><input type="hidden" name="name" value="{{ w.name }}"><button class="btn small">{{ icon('x') }} Ignore</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">Nothing wanted right now.</p>{% endif %}
+  {% if not usenet and not slskd %}<p class="small muted">To download releases from here, set up an indexer (NZBHydra2, Prowlarr or any Newznab indexer) with SABnzbd or NZBGet, or slskd for Soulseek. Public torrent sites are deliberately not supported.</p>{% endif %}
+</div>
+{% endblock %}

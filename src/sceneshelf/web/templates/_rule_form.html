@@ -1,0 +1,25 @@
+{% from "_macros.html" import icon %}
+<form method="post" action="{{ base }}/rules" style="margin-top:10px">
+  <input type="hidden" name="rule_id" value="{{ rule.id if rule else 0 }}">
+  <div class="fields">
+    <label class="field"><span>Name</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>
+    <label class="field"><span>Genre</span><input type="text" name="genre" required value="{{ rule.genre if rule else '' }}" placeholder="Black Metal" list="genre-list" autocomplete="off"></label>
+    <label class="field"><span>Matching</span><select name="match_mode">
+      {% for key, label in [('contains', 'contains all words (Raw Black Metal, Black/Death Metal)'), ('exact', 'exact genre only'), ('regex', 'regular expression')] %}
+      <option value="{{ key }}" {{ 'selected' if rule and rule.match_mode == key }}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label class="field"><span>Sections</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>Comma-separated, e.g. MP3,FLAC. MP3 includes MP3-WEB, MP3-VINYL and so on.</small></label>
+    <label class="field"><span>From</span><input type="date" name="date_from" value="{{ rule.date_from or '' if rule else '' }}"></label>
+    <label class="field"><span>To</span><input type="date" name="date_to" value="{{ rule.date_to or '' if rule else '' }}"></label>
+  </div>
+  <label class="field"><span>Exclude</span><input type="text" name="exclude" value="{{ rule.exclude|join(', ') if rule else '' }}" placeholder="_vinyl-, -bootleg-, re:-(DE|FR)-">
+    <small>Comma-separated parts of release names; prefix with <code>re:</code> for a regular expression.</small></label>
+  <label class="check"><input type="checkbox" name="skip_dupes" value="1" {{ 'checked' if not rule or rule.skip_dupes }}><span>Count other releases of an owned album as owned<small>Mgla-Age_Of_Excuse-WEB-2019-A counts when you have …-2019-B.</small></span></label>
+  <label class="check"><input type="checkbox" name="include_nuked" value="1" {{ 'checked' if rule and rule.include_nuked }}><span>Include nuked releases</span></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if not rule or rule.enabled }}><span>Active</span></label>
+  <label class="field"><span>Fetch missing releases automatically</span><select name="auto_grab">
+    <option value="off" {{ 'selected' if not rule or rule.auto_grab == 'off' }}>No, only list them</option>
+    <option value="usenet" {{ 'selected' if rule and rule.auto_grab == 'usenet' }}>Yes, via Usenet (exact name matches only)</option>
+  </select><small>Soulseek results are offered for manual choice only.</small></label>
+  <button class="btn primary">{{ icon('check') }} Save rule</button>
+</form>

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Soulseek{% endblock %}
+{% block heading %}Soulseek{% endblock %}
+{% block sub %}<span class="mono">{{ name }}</span>{% endblock %}
+{% block content %}
+<div class="card table-wrap">
+  <h2>Best matching folders <span class="hint">scored by artist, title, group and track count</span></h2>
+  {% if candidates %}
+  <table class="data">
+    <thead><tr><th>User</th><th>Folder</th><th class="right">Files</th><th class="right">Size</th><th class="right">Score</th><th></th></tr></thead>
+    <tbody>
+    {% for c in candidates %}
+    <tr>
+      <td class="nowrap">{{ c.username }}{% if c.free_slot %} <span class="chip ok">free slot</span>{% endif %}</td>
+      <td class="name">{{ c.folder|wrap }}</td>
+      <td class="right">{{ c.files|length }}</td>
+      <td class="right nowrap">{{ c.size|size }}</td>
+      <td class="right">{{ '%.1f'|format(c.score) }}</td>
+      <td><form method="post" action="{{ base }}/soulseek/download"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="btn small primary">{{ icon('download') }} Download</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Soulseek folders are not always scene releases: look at the folder before you download it. SceneShelf does not treat them as verified.</p>
+  {% else %}<p class="empty">No results.</p>{% endif %}
+</div>
+{% endblock %}
