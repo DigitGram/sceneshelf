@@ -685,3 +685,15 @@ table.data td.name, code, .mono { font-size: 14px; }
 .foreign-list .foreign-folders { list-style: none; margin: 10px 0 14px; padding: 0; max-height: 260px; overflow: auto; }
 .foreign-list .foreign-folders li { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .foreign-list .foreign-folders code { margin-left: 6px; }
+
+/* Dashboard: each number in the colour of its icon; a zero stays quiet */
+.stat.t-indigo .num a { color: #a5b4fc; } .stat.t-green .num a { color: #4ade80; }
+.stat.t-red .num a { color: #f87171; } .stat.t-blue .num a { color: #60a5fa; }
+.stat.t-amber .num a { color: #fbbf24; } .stat.t-violet .num a { color: #c084fc; }
+.stat.zero .num a { color: var(--muted); }
+@media (prefers-color-scheme: light) {
+  .stat.t-indigo .num a { color: #4f46e5; } .stat.t-green .num a { color: #15803d; }
+  .stat.t-red .num a { color: #dc2626; } .stat.t-blue .num a { color: #2563eb; }
+  .stat.t-amber .num a { color: #b45309; } .stat.t-violet .num a { color: #7e22ce; }
+  .stat.zero .num a { color: var(--muted); }
+}

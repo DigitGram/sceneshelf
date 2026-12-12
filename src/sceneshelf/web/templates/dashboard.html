@@ -22,12 +22,12 @@
 </div>
 {% endif %}
 <div class="grid stats">
-  <div class="card stat"><span class="stat-icon c-indigo">{{ icon('library') }}</span><div class="num"><a href="{{ base }}/library">{{ "{:,}".format(stats.releases) }}</a></div><div class="label">releases in the library</div></div>
-  <div class="card stat ok"><span class="stat-icon c-green">{{ icon('check') }}</span><div class="num"><a href="{{ base }}/library?status=ok">{{ "{:,}".format(stats.ok) }}</a></div><div class="label">verified complete</div></div>
-  <div class="card stat {{ 'bad' if stats.attention else '' }}"><span class="stat-icon c-red">{{ icon('alert') }}</span><div class="num"><a href="{{ base }}/library?status=issues">{{ stats.attention }}</a></div><div class="label">need attention</div></div>
-  <div class="card stat"><span class="stat-icon c-blue">{{ icon('info') }}</span><div class="num"><a href="{{ base }}/library?status=unverified">{{ stats.unverified }}</a></div><div class="label" data-tip="No srrdb entry and no PreDB file list: only the SFV could be checked">only partly verified</div></div>
-  <div class="card stat warn"><span class="stat-icon c-amber">{{ icon('download') }}</span><div class="num"><a href="{{ base }}/missing">{{ "{:,}".format(stats.wanted) }}</a></div><div class="label">wanted releases</div></div>
-  <div class="card stat"><span class="stat-icon c-violet">{{ icon('inbox') }}</span><div class="num"><a href="{{ base }}/inbox">{{ stats.inbox }}</a></div><div class="label">waiting in the inbox</div></div>
+  <div class="card stat t-indigo {{ 'zero' if not stats.releases }}"><span class="stat-icon c-indigo">{{ icon('library') }}</span><div class="num"><a href="{{ base }}/library">{{ "{:,}".format(stats.releases) }}</a></div><div class="label">releases in the library</div></div>
+  <div class="card stat t-green {{ 'zero' if not stats.ok }}"><span class="stat-icon c-green">{{ icon('check') }}</span><div class="num"><a href="{{ base }}/library?status=ok">{{ "{:,}".format(stats.ok) }}</a></div><div class="label">verified complete</div></div>
+  <div class="card stat t-red {{ 'zero' if not stats.attention }}"><span class="stat-icon c-red">{{ icon('alert') }}</span><div class="num"><a href="{{ base }}/library?status=issues">{{ stats.attention }}</a></div><div class="label">need attention</div></div>
+  <div class="card stat t-blue {{ 'zero' if not stats.unverified }}"><span class="stat-icon c-blue">{{ icon('info') }}</span><div class="num"><a href="{{ base }}/library?status=unverified">{{ stats.unverified }}</a></div><div class="label" data-tip="No srrdb entry and no PreDB file list: only the SFV could be checked">only partly verified</div></div>
+  <div class="card stat t-amber {{ 'zero' if not stats.wanted }}"><span class="stat-icon c-amber">{{ icon('download') }}</span><div class="num"><a href="{{ base }}/missing">{{ "{:,}".format(stats.wanted) }}</a></div><div class="label">wanted releases</div></div>
+  <div class="card stat t-violet {{ 'zero' if not stats.inbox }}"><span class="stat-icon c-violet">{{ icon('inbox') }}</span><div class="num"><a href="{{ base }}/inbox">{{ stats.inbox }}</a></div><div class="label">waiting in the inbox</div></div>
 </div>
 
 <div class="grid two">
