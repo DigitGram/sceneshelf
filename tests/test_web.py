@@ -522,3 +522,58 @@ def test_parts_loaded_into_a_page_leave_its_message(client):
     rid = client.core.db.scalar("SELECT id FROM releases")
     client.get(f"/release/{rid}/nfo")  # a part, as a page loads it after itself
     assert "Request added" in client.get("/requests").text
+
+
+def test_predb_backup_keeps_two_and_a_restore_only_adds(client):
+    import zipfile
+    from sceneshelf import backup
+    core = client.core
+    core.db.execute("UPDATE pre SET ext_id='dump:77' WHERE name=?", (NAME,))
+    core.db.execute("INSERT INTO pre_nuke(id, predb_id, status, reason, network, ctime) VALUES(1, 77, 1, 'bad', 'N', 5)")
+    core.db.execute("INSERT INTO pre_file(predb_id, name, size) VALUES(77, '01-track.mp3', 1234)")
+    core.state_set("predatabase_latest.MP3", 1700000000)
+    page = client.get("/settings/backup").text
+    assert "PreDB backups" in page and "No PreDB backups yet" in page
+    r = client.post("/predb-backups/create", follow_redirects=True)
+    assert "PreDB backup started" in r.text  # a job; tests run it by hand
+    first = core.create_predb_backup()
+    assert first.startswith("predb-backup-1.zip: 2 pres")
+    with zipfile.ZipFile(core.env.db_backup_dir / "predb-backup-1.zip") as zf:
+        info = backup.predb_manifest(zf)
+    assert info["tables"] == {"pre": 2, "pre_nuke": 1, "pre_file": 1}
+    assert info["state"] == {"predatabase_latest.MP3": "1700000000"}
+    assert "session_secret" not in str(info)  # install state stays out
+    os_time = (core.env.db_backup_dir / "predb-backup-1.zip").stat().st_mtime
+    import os
+    os.utime(core.env.db_backup_dir / "predb-backup-1.zip", (os_time - 100, os_time - 100))
+    assert core.create_predb_backup().startswith("predb-backup-2.zip")
+    os.utime(core.env.db_backup_dir / "predb-backup-2.zip", (os_time - 50, os_time - 50))
+    assert core.create_predb_backup().startswith("predb-backup-1.zip")  # the older slot is replaced
+    assert sorted(b["name"] for b in core.predb_backups()) == ["predb-backup-1.zip", "predb-backup-2.zip"]
+    assert not list(core.env.db_backup_dir.glob("*.part"))
+
+    # Things go wrong after the backup: a pre is lost, a genre gone, a cursor reset; a new pre arrives.
+    core.db.execute("DELETE FROM pre WHERE name='Other-Missing_Album-WEB-2023-GRP'")
+    core.db.execute("UPDATE pre SET genre=NULL, genre_source=NULL WHERE name=?", (NAME,))
+    core.db.execute("DELETE FROM pre_file")
+    core.db.execute("DELETE FROM settings WHERE key='_state.predatabase_latest.MP3'")
+    core.pre.upsert([("New-Pre-WEB-2026-GRP", "MP3", "GRP", 1790000000, 1, 1, 0, None, None, None)], "test")
+    page = client.get("/settings/backup").text
+    assert "predb-backup-1.zip" in page and "Restore the PreDB from" in page
+    r = client.post("/predb-backups/predb-backup-1.zip/restore", follow_redirects=True)
+    assert "Restoring the PreDB from predb-backup-1.zip" in r.text
+    message = core.restore_predb_backup(core.env.db_backup_dir / "predb-backup-1.zip")
+    assert message.startswith("1 pres, 0 nuke entries and 1 file list entries added")
+    assert core.db.scalar("SELECT COUNT(*) FROM pre") == 3  # the new pre stays
+    assert core.db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Black Metal"
+    assert core.state_get("predatabase_latest.MP3") == 1700000000
+    assert core.state_get("files.releases") == 1
+
+    # Upload: only a PreDB backup is kept, under a name of its own.
+    data = (core.env.db_backup_dir / "predb-backup-2.zip").read_bytes()
+    r = client.post("/predb-backups/upload", files={"file": ("x.zip", b"not a zip")}, follow_redirects=True)
+    assert "not a SceneShelf PreDB backup" in r.text
+    r = client.post("/predb-backups/upload", files={"file": ("mine.zip", data)}, follow_redirects=True)
+    assert "Saved as predb-upload-" in r.text
+    assert {b["kind"] for b in core.predb_backups()} == {"Backup", "Uploaded"}
+    assert client.get("/predb-backups/..%2Fsceneshelf.db").status_code == 404

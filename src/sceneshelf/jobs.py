@@ -51,9 +51,13 @@ class Job:
 
 # Long imports and syncs get their own worker, so inbox imports, checks and sorting never wait behind
 # a dump that takes an hour.
-BULK_KINDS = {"predb-import", "nfo-import", "files-import", "nuke-import", "predb-sync", "search-index"}
+BULK_KINDS = {"predb-import", "nfo-import", "files-import", "nuke-import", "predb-sync", "search-index",
+              "predb-backup", "predb-restore"}
 # Small lookups for the Discover page: a lane of their own, so they never wait behind an hour-long import.
 WEB_KINDS = {"discover", "covers", "requests"}
+# Long, slowly paced crawls (m2v.ru at one page every 3 s): their own lane, so a gap check over
+# years never holds up an import, and an import never holds up the crawl.
+SLOW_KINDS = {"m2v-sync", "m2v-check"}
 
 
 class JobRunner:

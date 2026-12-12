@@ -13,7 +13,7 @@
   <div class="card">
     <h2>Import dumps</h2>
     <p class="small muted">Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Only the sections {{ settings.predb_sections|join(', ') }} are kept.</p>
-    <form class="dump-upload" method="post" action="{{ base }}/predb/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 1024 ** 3 }}">
+    <form class="dump-upload" method="post" action="{{ base }}/predb/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 1024 ** 3 }}" data-upload-too-large="is larger than 1 GB. Put it into the dumps folder instead.">
       <label class="btn primary">{{ icon('upload') }} Upload a dump <input type="file" name="file" accept=".sql,.gz" required></label>
       <span class="small muted upload-state">Up to 1 GB, plain or <code>.gz</code>. SceneShelf recognises what it is and starts the import.</span>
       <progress max="100" value="0" hidden></progress>

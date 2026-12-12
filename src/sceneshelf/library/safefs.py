@@ -14,6 +14,8 @@ The rules, enforced here and checked by ``tests/test_safety.py``:
   verified backup copy of the old one exists.
 * The only ``unlink`` removes the hardlink probe file this module created a
   moment earlier.
+* SceneShelf's own files in /config (uploaded dumps, PreDB backups) are written
+  here too: under a temporary name first, so a cut-off write never looks complete.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ import time
 import uuid
 import zlib
 from pathlib import Path
-from typing import Callable
+from typing import BinaryIO, Callable
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +72,25 @@ def save_new_file(source, target: Path) -> int:
     if target.exists():  # someone else was quicker: keep theirs, ours stays as the .part file
         raise FileExistsError(f"{target.name} is already there")
     os.rename(part, target)
+    return size
+
+
+def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
+    """Write one of SceneShelf's own files in /config (a PreDB backup slot) in full, then swap it in.
+
+    Only for SceneShelf's own rotating backups, never for files in a library or inbox.
+    ``write`` fills ``<target>.part``; the old file stays untouched until the new one
+    is complete and synced, so a failed or stopped backup never costs the last good one.
+    The fixed ``.part`` name means a failed attempt leaves one stale file, not one per try.
+    Returns the size of the new file.
+    """
+    part = target.with_name(target.name + ".part")
+    with open(part, "wb") as handle:
+        write(handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+        size = handle.tell()
+    os.replace(part, target)
     return size
 
 

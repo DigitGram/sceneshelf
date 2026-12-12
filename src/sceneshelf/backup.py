@@ -1,9 +1,14 @@
 """Backups of SceneShelf's own data: settings, library state, rules, wanted list and history.
 
 A backup is a small ZIP with a SQLite file and a manifest. The PreDB is left out:
-it is most of the database and comes back with a new import or sync. So are the
+it is most of the database and has a backup of its own (below). So are the
 Discover caches and the job list. SRR files live next to the database in /config
 and are not part of it either.
+
+A PreDB backup is a ZIP of JSON-lines parts, 20,000 rows each, written one after the
+other so that a PreDB of several gigabytes never has to fit into memory. Restoring it adds
+what is missing and never removes a pre: a PreDB built over months in free mode
+must survive a broken disk or a bad import.
 
 This module only builds and reads bytes; ``core.py`` writes the files.
 """
@@ -16,6 +21,7 @@ import sqlite3
 import time
 import zipfile
 from pathlib import Path
+from typing import IO, Callable
 
 from . import APP_NAME, __version__
 from .db import Database
@@ -132,3 +138,133 @@ def restore(db: Database, backup: sqlite3.Connection) -> dict[str, int]:
                 conn.executemany(f'INSERT INTO "{table}" ({names}) VALUES ({",".join("?" * len(cols))})', rows)
                 restored[table] += len(rows)
     return restored
+
+
+# -- the PreDB --------------------------------------------------------------------------
+PREDB_TABLES = ("pre", "pre_nuke", "pre_file")
+# Install state that belongs to the PreDB: sync cursors and import progress. Without them a
+# restored PreDB would fetch everything again, or think a sync had already run.
+PREDB_STATE = ("predatabase_", "files.", "nfodbru.", "predbnet.", "m2v.", "last_predb_sync")
+PREDB_BATCH = 20000
+Progress = Callable[[float, str], None]
+
+
+def write_predb(db_path: Path, handle: IO[bytes], progress: Progress | None = None) -> dict:
+    """Stream the PreDB into ``handle`` as a ZIP, read in one snapshot. Returns the manifest."""
+    src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
+    counts: dict[str, int] = {}
+    columns: dict[str, list[str]] = {}
+    try:
+        src.execute("BEGIN")
+        schema = src.execute("PRAGMA user_version").fetchone()[0]
+        totals = {t: src.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in PREDB_TABLES}
+        everything = max(1, sum(totals.values()))
+        state = {key[len(STATE_PREFIX):]: value for key, value in src.execute("SELECT key, value FROM settings")
+                 if key.startswith(STATE_PREFIX) and key[len(STATE_PREFIX):].startswith(PREDB_STATE)}
+        done = 0
+        with zipfile.ZipFile(handle, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for table in PREDB_TABLES:
+                cursor = src.execute(f'SELECT * FROM "{table}"')
+                columns[table] = [d[0] for d in cursor.description]
+                counts[table] = 0
+                part = 0
+                while rows := cursor.fetchmany(PREDB_BATCH):
+                    part += 1
+                    zf.writestr(f"{table}/{part:06d}.jsonl", "".join(
+                        json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows))
+                    counts[table] += len(rows)
+                    done += len(rows)
+                    if progress:
+                        progress(done / everything, f"{done:,} of {everything:,} rows written")
+            info = {"app": APP_NAME, "kind": "predb", "version": __version__, "schema": schema,
+                    "created": int(time.time()), "tables": counts, "columns": columns, "state": state}
+            zf.writestr(MANIFEST, json.dumps(info, indent=1))
+        src.execute("COMMIT")
+    finally:
+        src.close()
+    return info
+
+
+def predb_manifest(zf: zipfile.ZipFile) -> dict:
+    try:
+        info = json.loads(zf.read(MANIFEST))
+    except (KeyError, ValueError) as exc:
+        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+    if not isinstance(info, dict) or info.get("app") != APP_NAME or info.get("kind") != "predb":
+        raise BackupError("this is not a SceneShelf PreDB backup")
+    return info
+
+
+def read_predb_manifest(path: Path) -> dict:
+    """The manifest of a PreDB backup file; reads only the ZIP's directory and the manifest."""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return predb_manifest(zf)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+
+
+# A pre from the backup that the PreDB lacks is added; a known one only gets what it lacks:
+# a genre where it has none or only a search placeholder, a pre time, an external id. Every
+# expression on the right reads the row as it was, so the genre and its source change together.
+_FILL_PRE = (
+    "UPDATE pre SET "
+    "genre=CASE WHEN (genre IS NULL OR genre_source='search') AND :genre IS NOT NULL THEN :genre ELSE genre END, "
+    "genre_source=CASE WHEN (genre IS NULL OR genre_source='search') AND :genre IS NOT NULL THEN :genre_source "
+    "ELSE genre_source END, "
+    "pretime=COALESCE(NULLIF(pretime, 0), :pretime), ext_id=COALESCE(ext_id, :ext_id), "
+    "nfo_tried=MAX(nfo_tried, :nfo_tried) "
+    "WHERE name=:name AND (((genre IS NULL OR genre_source='search') AND :genre IS NOT NULL) "
+    "OR (NULLIF(pretime, 0) IS NULL AND :pretime IS NOT NULL) OR (ext_id IS NULL AND :ext_id IS NOT NULL) "
+    "OR nfo_tried < :nfo_tried)")
+_FILLED = ("genre", "genre_source", "pretime", "ext_id", "nfo_tried")
+
+
+def merge_predb(db: Database, path: Path, current_schema: int, progress: Progress | None = None) -> dict[str, int]:
+    """Add a PreDB backup's rows to the PreDB. Returns how many rows each table gained."""
+    try:
+        zf = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+    with zf:
+        info = predb_manifest(zf)
+        if info.get("schema", 0) > current_schema:
+            raise BackupError(f"this backup comes from a newer SceneShelf ({info.get('version')}); update first")
+        everything = max(1, sum(info.get("tables", {}).values()))
+        conn = db.connect()
+        gained: dict[str, int] = {}
+        done = 0
+        for table in PREDB_TABLES:
+            parts = sorted(n for n in zf.namelist() if n.startswith(f"{table}/") and n.endswith(".jsonl"))
+            if not parts:
+                continue
+            mine = {r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')}
+            theirs = info["columns"][table]
+            # pre.id is this install's own row number (and the search index's); a restored pre gets a new one.
+            keep = [i for i, c in enumerate(theirs) if c in mine and not (table == "pre" and c == "id")]
+            names = ",".join(f'"{theirs[i]}"' for i in keep)
+            insert = f'INSERT OR IGNORE INTO "{table}" ({names}) VALUES ({",".join("?" * len(keep))})'
+            position = {c: i for i, c in enumerate(theirs)}
+            gained[table] = 0
+            for name in parts:
+                rows = [json.loads(line) for line in zf.read(name).decode("utf-8").splitlines() if line]
+                with db.tx() as tx:
+                    # Counted inside the transaction: other jobs may add pres at the same time.
+                    changes = tx.total_changes
+                    tx.executemany(insert, [[row[i] for i in keep] for row in rows])
+                    gained[table] += tx.total_changes - changes
+                    if table == "pre":
+                        tx.executemany(_FILL_PRE, [
+                            {"name": row[position["name"]],
+                             **{c: row[position[c]] if c in position else None for c in _FILLED},
+                             "nfo_tried": row[position["nfo_tried"]] if "nfo_tried" in position else 0}
+                            for row in rows])
+                done += len(rows)
+                if progress:
+                    progress(done / everything, f"{done:,} of {everything:,} rows read")
+        # Cursors only where this install has none: a newer cursor here must not be set back.
+        with db.tx() as tx:
+            tx.executemany("INSERT OR IGNORE INTO settings(key, value) VALUES(?,?)",
+                           [(STATE_PREFIX + key, value) for key, value in info.get("state", {}).items()
+                            if key.startswith(PREDB_STATE)])
+    return gained

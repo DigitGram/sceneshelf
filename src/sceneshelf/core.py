@@ -23,7 +23,7 @@ from . import backup as backups
 from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
 from .library.health import CheckResult, HealthChecker
-from .library.safefs import SafeFS, SafetyError
+from .library.safefs import SafeFS, SafetyError, replace_own_file
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from .predb.store import PreResolver, PreStore
@@ -717,6 +717,59 @@ class SceneShelf:
         self.jobs.submit("scan", "Scan folders", self.scan)  # match the restored list with the disk
         return f"Restored the backup from {when} ({restored.get('releases', 0):,} releases). " \
                f"The state before it is saved as {saved}."
+
+    # The PreDB is backed up on its own: it is large, and building it can take months in free mode.
+    # Two slots, each new backup replaces the older one; uploaded backups keep their own names.
+    PREDB_SLOTS = ("predb-backup-1.zip", "predb-backup-2.zip")
+    PREDB_BACKUP_NAME = re.compile(r"predb-[\w-]+\.zip")
+
+    def create_predb_backup(self, job: Job | None = None) -> str:
+        if not self.db.scalar("SELECT 1 FROM pre LIMIT 1"):
+            return "skipped: the PreDB is empty"
+        slots = [self.env.db_backup_dir / name for name in self.PREDB_SLOTS]
+        target = min(slots, key=lambda p: p.stat().st_mtime if p.exists() else -1.0)
+        info: dict = {}
+
+        def write(handle) -> None:
+            info.update(backups.write_predb(self.db.path, handle, job.progress if job else None))
+
+        size = replace_own_file(target, write)
+        pres = info["tables"].get("pre", 0)
+        message = f"{target.name}: {pres:,} pres, {size / 1e6:,.0f} MB"
+        self.event("info", "backup", f"PreDB backup {message}")
+        return message
+
+    def predb_backups(self) -> list[dict]:
+        out = []
+        for path in self.env.db_backup_dir.glob("predb-*.zip"):
+            entry = {"name": path.name, "size": path.stat().st_size, "created": int(path.stat().st_mtime),
+                     "pres": None, "kind": "Uploaded" if path.name not in self.PREDB_SLOTS else "Backup"}
+            try:
+                info = backups.read_predb_manifest(path)
+                entry["created"], entry["pres"] = info["created"], info["tables"].get("pre")
+            except backups.BackupError:
+                entry["kind"] = "Unreadable"
+            out.append(entry)
+        return sorted(out, key=lambda e: e["created"], reverse=True)
+
+    def predb_backup_path(self, name: str) -> Path | None:
+        if not self.PREDB_BACKUP_NAME.fullmatch(name):
+            return None
+        path = self.env.db_backup_dir / name
+        return path if path.is_file() else None
+
+    def restore_predb_backup(self, path: Path, job: Job | None = None) -> str:
+        """Add a PreDB backup's pres, nukes and file lists to the PreDB; nothing is removed."""
+        schema = int(self.db.scalar("PRAGMA user_version"))
+        gained = backups.merge_predb(self.db, path, schema, job.progress if job else None)
+        if gained.get("pre_file"):
+            self.state_set("files.releases", int(self.db.scalar(
+                "SELECT COUNT(*) FROM (SELECT DISTINCT predb_id FROM pre_file)") or 0))
+        message = (f"{gained.get('pre', 0):,} pres, {gained.get('pre_nuke', 0):,} nuke entries and "
+                   f"{gained.get('pre_file', 0):,} file list entries added from {path.name}")
+        self.event("info", "backup", message)
+        self.ensure_search_index()  # a ready index took the new rows in through its triggers
+        return message
 
     def undo(self, batch: str) -> list[str]:
         problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)

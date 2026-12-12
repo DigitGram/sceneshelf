@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -976,7 +977,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "settings.html", section=section, s=core.settings,
                       secret=core.settings_store.public(), api_key=core.settings.api_key,
                       indexer_categories=INDEXER_CATEGORIES,
-                      backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir)
+                      backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir,
+                      predb_backups=core.predb_backups() if section == "backup" else [])
 
     # -- backups ------------------------------------------------------------------------
     @app.post("/backups/create")
@@ -1015,6 +1017,72 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, "Nothing restored: the file is far too large for a SceneShelf backup.", "error")
             return back(request)
         return restore(request, data)
+
+    # -- PreDB backups ---------------------------------------------------------------------
+    PREDB_UPLOAD_MAX = 16 * 1024 ** 3
+
+    @app.post("/predb-backups/create")
+    def predb_backup_create(request: Request):
+        if core.jobs.submit("predb-backup", "Back up the PreDB", core.create_predb_backup) is None:
+            flash(request, "A PreDB backup is already on its way.")
+        else:
+            flash(request, "PreDB backup started. A large PreDB takes a few minutes; progress is shown in the sidebar.")
+        return back(request)
+
+    @app.get("/predb-backups/{name}")
+    def predb_backup_download(name: str):
+        path = core.predb_backup_path(name)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type="application/zip", filename=name)
+
+    def start_predb_restore(path: Path) -> None:
+        core.jobs.submit("predb-restore", f"Restore the PreDB from {path.name}",
+                         lambda job: core.restore_predb_backup(path, job), key=path.name)
+
+    @app.post("/predb-backups/{name}/restore")
+    def predb_backup_restore(request: Request, name: str):
+        path = core.predb_backup_path(name)
+        if path is None:
+            raise HTTPException(404)
+        start_predb_restore(path)
+        flash(request, f"Restoring the PreDB from {name}. Its pres are added to yours; nothing is removed.")
+        return back(request)
+
+    @app.post("/predb-backups/upload")
+    async def predb_backup_upload(request: Request):
+        """Save an uploaded PreDB backup next to the others and restore it (see /predb/upload for X-Upload)."""
+        def done():
+            return Response(status_code=204) if request.headers.get("x-upload") else back(request)
+
+        if int(request.headers.get("content-length") or 0) > PREDB_UPLOAD_MAX + 64 * 1024:
+            flash(request, "This file is larger than 16 GB. Copy it into the backup folder instead.", "error")
+            return done()
+        form = await request.form(max_files=1, max_fields=2)
+        upload = form.get("file")
+        if not isinstance(upload, StarletteUploadFile) or not upload.filename:
+            flash(request, "Choose a PreDB backup first.", "error")
+            return done()
+        try:  # the manifest sits at the end of the ZIP, so check the whole upload before it is kept
+            info = await run_in_threadpool(lambda: backups.predb_manifest(zipfile.ZipFile(upload.file)))
+        except (backups.BackupError, zipfile.BadZipFile, OSError):
+            flash(request, f"{Path(upload.filename).name} is not a SceneShelf PreDB backup. Nothing was saved.",
+                  "error")
+            return done()
+        await upload.seek(0)
+        made = time.strftime("%Y%m%d-%H%M%S", time.gmtime(info.get("created") or time.time()))
+        target = core.env.db_backup_dir / f"predb-upload-{made}.zip"
+        try:
+            await run_in_threadpool(save_new_file, upload.file, target)
+        except FileExistsError:
+            flash(request, f"This backup is already there as {target.name}; restore it from the list.", "error")
+            return done()
+        except OSError as exc:
+            flash(request, f"The backup could not be saved: {exc}", "error")
+            return done()
+        start_predb_restore(target)
+        flash(request, f"Saved as {target.name}. Its pres are being added to your PreDB.")
+        return done()
 
     @app.post("/settings")
     async def settings_save(request: Request):

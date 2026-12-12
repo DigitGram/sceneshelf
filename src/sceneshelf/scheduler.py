@@ -76,6 +76,9 @@ class Scheduler:
         if s.backup_daily and self._due("backup", 24):
             self._mark("backup")
             app.jobs.submit("backup", "Back up SceneShelf's data", lambda job: app.create_backup("daily", job))
+        if s.backup_predb_weekly and self._due("predb-backup", 7 * 24):
+            self._mark("predb-backup")
+            app.jobs.submit("predb-backup", "Back up the PreDB", app.create_predb_backup)
         if self._due("housekeeping", 24):
             self._mark("housekeeping")
             app.jobs.submit("housekeeping", "Tidy up SceneShelf's own data", app.housekeeping)

@@ -299,7 +299,7 @@ document.querySelectorAll("[data-load]").forEach(async (box) => {
   } catch { box.remove(); }
 });
 
-// PreDB → Sources: upload a dump with a progress bar, then reload to show what happened.
+// PreDB → Sources and Settings → Backup: upload a large file with a progress bar, then reload to show what happened.
 document.querySelectorAll("form[data-upload]").forEach((form) => {
   const input = form.querySelector("input[type=file]");
   const state = form.querySelector(".upload-state");
@@ -308,7 +308,7 @@ document.querySelectorAll("form[data-upload]").forEach((form) => {
     const file = input.files[0];
     if (!file) return;
     if (file.size > Number(form.dataset.uploadMax)) {
-      state.textContent = `${file.name} is larger than 1 GB. Put it into the dumps folder instead.`;
+      state.textContent = `${file.name} ${form.dataset.uploadTooLarge || "is too large."}`;
       input.value = "";
       return;
     }

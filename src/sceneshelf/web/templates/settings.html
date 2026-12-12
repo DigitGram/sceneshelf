@@ -213,7 +213,8 @@
 
 {% elif section == 'backup' %}
 <fieldset><legend>Automatic backup</legend>
-  {{ check('backup_daily', 'Back up every day', 'One backup per weekday, so the last seven days are always there. A backup holds your settings, the library state, findings, rules, the wanted list and the history. The PreDB is left out: it is most of the database and comes back with a new import or sync. Backups are kept in <code>' ~ backup_dir ~ '</code>.') }}
+  {{ check('backup_daily', 'Back up every day', 'One backup per weekday, so the last seven days are always there. A backup holds your settings, the library state, findings, rules, the wanted list and the history. The PreDB has a backup of its own, below. Backups are kept in <code>' ~ backup_dir ~ '</code>.') }}
+  {{ check('backup_predb_weekly', 'Back up the PreDB every week', 'The pres with their genres, the nuke history, the file lists and where each sync stopped. It is large, so it is written once a week and only the last two are kept. Building a PreDB without a predataba.se key takes a long time; this backup keeps that work.') }}
 </fieldset>
 {% elif section == 'general' %}
 <fieldset><legend>Information from the web</legend>
@@ -258,6 +259,36 @@
   </table>
   {% else %}<p class="empty">No backups yet.</p>{% endif %}
   <p class="small muted">A backup contains your API keys and the login, so keep downloaded copies private. SRR files are not in it: back up the whole <code>/config</code> folder for those.</p>
+</fieldset>
+<fieldset class="backups"><legend>PreDB backups</legend>
+  <div class="row backup-actions">
+    <form class="inline" method="post" action="{{ base }}/predb-backups/create"><button class="btn">{{ icon('download') }} Back up the PreDB now</button></form>
+    <form class="inline dump-upload" method="post" action="{{ base }}/predb-backups/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 16 * 1024 ** 3 }}" data-upload-too-large="is larger than 16 GB. Copy it into the backup folder instead.">
+      <label class="btn">{{ icon('upload') }} Restore from a file <input type="file" name="file" accept=".zip,application/zip" required></label>
+      <span class="small muted upload-state"></span>
+      <progress max="100" value="0" hidden></progress>
+    </form>
+  </div>
+  {% if predb_backups %}
+  <table class="data">
+    <thead><tr><th>Backup</th><th>Made</th><th class="right">Pres</th><th class="right">Size</th><th></th></tr></thead>
+    <tbody>
+    {% for b in predb_backups %}
+    <tr>
+      <td><span class="mono small">{{ b.name }}</span>{% if b.kind != 'Backup' %} <span class="chip">{{ b.kind }}</span>{% endif %}</td>
+      <td class="nowrap" data-tip="{{ b.created|time('%Y-%m-%d %H:%M') }}">{{ b.created|ago }}</td>
+      <td class="right">{{ "{:,}".format(b.pres) if b.pres is not none else '' }}</td>
+      <td class="right nowrap">{{ b.size|size }}</td>
+      <td class="nowrap right">
+        <a class="btn small" href="{{ base }}/predb-backups/{{ b.name }}" download data-tip="Download this backup">{{ icon('download') }}</a>
+        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/predb-backups/{{ b.name }}/restore" data-confirm="Restore the PreDB from {{ b.created|time('%Y-%m-%d %H:%M') }}?" data-confirm-text="The backup's pres, genres, nukes and file lists are added to your PreDB. Nothing in your PreDB is removed or set back, so this is safe to run at any time." data-confirm-ok="Restore"><button class="btn small">Restore</button></form>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">No PreDB backups yet.</p>{% endif %}
+  <p class="small muted">A restore adds what your PreDB lacks and never removes anything. Uploaded backups stay in the backup folder; delete them there when you no longer need them.</p>
 </fieldset>
 {% endif %}
 {% if section == 'general' %}

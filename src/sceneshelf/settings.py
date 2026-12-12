@@ -78,6 +78,7 @@ class Settings:
     artist_info: bool = True  # band info on the release page from MusicBrainz, Wikipedia and Deezer
     discover: bool = True  # the Discover page: upcoming releases (MusicBrainz) and charts (Deezer)
     backup_daily: bool = True  # one backup per weekday, so the last seven days are always there
+    backup_predb_weekly: bool = True  # the PreDB once a week, the last two kept
     unwanted_enabled: bool = False
     unwanted_template: str = "_Unwanted/{release}"
 
