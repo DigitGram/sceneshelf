@@ -649,6 +649,30 @@ table.data td.name, code, .mono { font-size: 14px; }
 .shelf .empty { margin: 0; padding: 18px; border: 1px dashed var(--line); border-radius: var(--radius); text-align: left; }
 .flash svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
 
+/* ===== Phones and narrow windows (last, so it wins over the theme layers above) ===== */
+@media (max-width: 860px) {
+  body { grid-template-columns: minmax(0, 1fr); font-size: 15px; }
+  .side { position: sticky; top: 0; z-index: 50; height: auto; flex-direction: row; flex-wrap: nowrap; align-items: center;
+    gap: 4px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side .brand { width: auto; padding: 0 8px 0 2px; flex: none; }
+  .side .brand small, .side .brand div { display: none; }
+  .side a.nav { flex: none; padding: 7px 11px; font-size: 14px; gap: 7px; }
+  .side a.nav svg { width: 17px; height: 17px; }
+  .side .jobs, .userbox { display: none; }
+  .topbar { position: static; }
+  .topbar .search-box { flex: 1 1 auto; }
+  .top h1 { font-size: 24px; }
+  .top .sub { flex-basis: 100%; }
+  .shelf-row { grid-auto-columns: 140px; gap: 12px; }
+  .cc-want { top: calc(140px - 42px); }
+  .shelf-head { flex-wrap: wrap; row-gap: 2px; }
+  .shelf-head .hint { flex-basis: 100%; order: 3; }
+  .shelf-nav { display: none; }
+  .cover-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 12px; }
+  .stabs { flex-wrap: nowrap; overflow-x: auto; }
+  .stabs a { flex: none; }
+  .fields.three { grid-template-columns: 1fr; }
+}
 
 /* Discover: a cover that does not exist yet gets a colour of its own instead of a grey box */
 .cc-empty.art { place-content: initial; display: flex; flex-direction: column; justify-content: space-between; padding: 14px;
