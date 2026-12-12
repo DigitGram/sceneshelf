@@ -1,0 +1,244 @@
+"""Sort releases into the library by template, and undo it if needed.
+
+Templates use ``{tokens}``; the first library path is the root. Example::
+
+    {genre}/{year}/{month}/{release}        ->  Black Metal/2023/06/Some-Release-2023-GRP
+    {year}/{month}/{day}/{genre}/{release}  ->  2023/06/08/Black Metal/Some-Release-2023-GRP
+
+Tokens: release, artist, title, group, year, month, day, date, genre (main genre
+from the ID3 list, folder-safe), genre_full (exact genre), family (Metal, Rock, ...),
+initial, source.
+Date tokens use the pre time in the configured time zone. A release without a
+pre time goes to ``sort_unknown_date`` instead.
+
+Every operation is written to the journal under a batch id, so a whole run can
+be undone.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import string
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from ..db import Database
+from .safefs import SafeFS, SafetyError
+from ..integrations.torrent import TorrentClient
+from ..scene import dates, genres, names
+
+DATE_TOKENS = {"year", "month", "day", "date"}  # pre time
+RELEASED_TOKENS = {"rel_year", "rel_month", "rel_day", "rel_date"}  # official release date
+TOKENS = {"release", "artist", "title", "group", "genre", "genre_full", "family", "initial", "source"} | DATE_TOKENS \
+    | RELEASED_TOKENS
+
+
+class TemplateError(ValueError):
+    pass
+
+
+def template_tokens(template: str) -> set[str]:
+    found = {field for _, field, _, _ in string.Formatter().parse(template) if field}
+    unknown = found - TOKENS
+    if unknown:
+        raise TemplateError(f"unknown token(s): {', '.join(sorted(unknown))}")
+    return found
+
+
+def _safe(value: str) -> str:
+    value = re.sub(r'[<>:"\\|?*\x00-\x1f]', "", value).replace("/", "-").strip(" .")
+    return value or "_"
+
+
+@dataclass(slots=True)
+class Plan:
+    release_id: int | None
+    name: str
+    src: Path
+    dst: Path
+    reason: str = ""
+
+    @property
+    def changes(self) -> bool:
+        return self.src != self.dst
+
+
+def render(template: str, name: str, genre: str | None, pretime: int | None, tz: str,
+           unknown_genre: str, slash: str = "-", release_date: str | None = None,
+           genre_exact: str | None = None) -> str:
+    """``genre`` is the main genre (ID3 list), ``genre_exact`` the genre as the NFO states it."""
+    exact = genre_exact or genre
+    tokens = template_tokens(template)
+    parsed = names.parse(name)
+    values = {
+        "release": name,
+        "artist": _safe(parsed.artist or "Unknown"),
+        "title": _safe(parsed.title or name),
+        "group": _safe(parsed.group or "NOGRP"),
+        "genre": genres.folder_safe(genres.primary(genre), slash) if genre else _safe(unknown_genre),
+        "genre_full": genres.folder_safe(exact, slash) if exact else _safe(unknown_genre),
+        "family": genres.family(exact) if exact else _safe(unknown_genre),
+        "initial": parsed.initial,
+        "source": parsed.source or "UNKNOWN",
+    }
+    if tokens & DATE_TOKENS:
+        if not pretime:
+            raise TemplateError("no pre time")
+        moment = datetime.fromtimestamp(pretime, timezone.utc).astimezone(ZoneInfo(tz))
+        values.update(year=f"{moment:%Y}", month=f"{moment:%m}", day=f"{moment:%d}", date=f"{moment:%Y-%m-%d}")
+    if needed := tokens & RELEASED_TOKENS:
+        released = dates.ReleaseDate.parse_stored(release_date)
+        if released is None:
+            raise TemplateError("no release date")
+        if needed & {"rel_month", "rel_day", "rel_date"} and released.month is None:
+            raise TemplateError(f"release date {released} has no month")
+        if needed & {"rel_day", "rel_date"} and released.day is None:
+            raise TemplateError(f"release date {released} has no day")
+        values.update(rel_year=f"{released.year:04d}", rel_month=f"{released.month or 0:02d}",
+                      rel_day=f"{released.day or 0:02d}", rel_date=str(released))
+    rendered = template.format(**values)
+    parts = [p for p in rendered.replace("\\", "/").split("/") if p not in ("", ".", "..")]
+    return "/".join(parts)
+
+
+def sortable_name(name: str) -> bool:
+    """Only scene release folders are moved: no spaces, artist, year and group present."""
+    return " " not in name and names.is_music_name(name)
+
+
+def plan_for(root: Path, src: Path, template: str, unknown_date_template: str, genre: str | None,
+             pretime: int | None, tz: str, unknown_genre: str, slash: str, release_id: int | None = None,
+             release_date: str | None = None, genre_exact: str | None = None) -> Plan:
+    name = src.name
+    try:
+        rel = render(template, name, genre, pretime, tz, unknown_genre, slash, release_date, genre_exact)
+        reason = ""
+    except TemplateError as exc:
+        rel = render(unknown_date_template, name, genre, None, tz, unknown_genre, slash, genre_exact=genre_exact)
+        reason = str(exc)
+    if not rel.endswith(name):
+        rel = f"{rel}/{name}"
+    parts = Path(rel).parts
+    if Path(rel).is_absolute() or ".." in parts or parts[-1] != name:
+        return Plan(release_id, name, src, src, f"kept: template gives an unsafe path ({rel})")
+    return Plan(release_id, name, src, root / rel, reason)
+
+
+# -- transfers -------------------------------------------------------------------
+
+class TransferError(RuntimeError):
+    pass
+
+
+def can_hardlink(src_dir: Path, dst_dir: Path) -> bool:
+    """Really try it: separate bind mounts of one disk still fail with EXDEV."""
+    return SafeFS([str(dst_dir.parent)], [str(src_dir.parent)]).probe_hardlink(src_dir, dst_dir)
+
+
+class Mover:
+    """Carries out sorting plans. Every file operation goes through ``SafeFS``."""
+
+    def __init__(self, db: Database, fs: SafeFS, client: TorrentClient | None = None,
+                 backup_dir: Path | None = None):
+        self.db = db
+        self.fs = fs
+        self.client = client
+        self.backup_dir = backup_dir
+
+    def _journal(self, batch: str, op: str, src: Path, dst: Path, backup: str | None = None) -> None:
+        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                        (batch, op, str(src), str(dst), backup, int(time.time())))
+
+    def transfer(self, plan: Plan, mode: str, batch: str, from_inbox: bool) -> str:
+        """Carry out one plan. Returns the operation actually used."""
+        src, dst = plan.src, plan.dst
+        if os.path.lexists(dst):
+            raise TransferError(f"target exists: {dst}")
+        if self.fs.root_of(dst, self.fs.library) is None:
+            raise TransferError(f"target is not inside the library: {dst}")
+        op = self._choose(mode, src, dst, from_inbox)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if op == "hardlink":
+                self.fs.link_tree(src, dst)
+            elif op == "client":
+                torrent = self.client.find(str(src)) if self.client else None
+                if torrent is None:
+                    raise TransferError("torrent client does not know this folder")
+                if torrent.name != dst.name:
+                    raise TransferError("torrent name differs from the folder name; cannot move via client")
+                self.client.move(torrent, str(dst.parent))
+            elif op == "copy":
+                self.fs.copy_tree(src, dst)
+            else:
+                self.fs.rename(src, dst)
+                op = "move"
+        except (OSError, SafetyError) as exc:
+            self.fs.remove_empty_dirs(dst.parent)
+            raise TransferError(str(exc)) from exc
+        self._journal(batch, op, src, dst)
+        if op == "move":
+            self.fs.remove_empty_dirs(src.parent)
+        return op
+
+    def _choose(self, mode: str, src: Path, dst: Path, from_inbox: bool) -> str:
+        if not from_inbox:
+            # Reorganising the library: a plain rename, unless the client still seeds it.
+            if self.client and self.client.find(str(src)):
+                return "client"
+            return "move"
+        if mode != "auto":
+            return mode
+        if self.fs.probe_hardlink(src.parent, dst.parent):
+            return "hardlink"
+        if self.client and self.client.find(str(src)):
+            return "client"
+        return "copy"  # never break seeding silently
+
+    def undo(self, batch: str) -> list[str]:
+        problems = []
+        rows = self.db.query("SELECT * FROM journal WHERE batch=? AND undone=0 ORDER BY id DESC", (batch,))
+        for row in rows:
+            src, dst = Path(row["src"]), Path(row["dst"])
+            try:
+                if row["op"] == "move":
+                    self.fs.rename(dst, src)
+                elif row["op"] in ("hardlink", "copy"):
+                    if not src.exists():
+                        raise TransferError(f"the original {src} is gone; keeping {dst}")
+                    self.fs.to_trash(dst)  # the original is still there; the trash keeps this one too
+                elif row["op"] == "client" and self.client:
+                    torrent = self.client.find(str(dst))
+                    if torrent is None:
+                        raise TransferError("torrent not found in client")
+                    self.client.move(torrent, str(src.parent))
+                elif row["op"] == "retag":
+                    # the changed track is in the trash: swap it back, the restored one goes to the trash
+                    if not src.exists():
+                        raise TransferError(f"the changed track {src} is no longer in the trash")
+                    self.fs.to_trash(dst)
+                    self.fs.from_trash(src, dst)
+                elif row["op"] == "trash":  # a duplicate copy: put it back where it was
+                    self.fs.from_trash(dst, src)
+                elif row["op"] == "replace":
+                    if row["backup"]:
+                        if self.backup_dir is None:
+                            raise TransferError("no backup folder configured")
+                        self.fs.replace_small_file(dst.parent, dst.name, Path(row["backup"]).read_bytes(),
+                                                   self.backup_dir)
+                    else:  # the file had been missing and was restored
+                        self.fs.to_trash(dst)
+                self.db.execute("UPDATE journal SET undone=1 WHERE id=?", (row["id"],))
+                self.fs.remove_empty_dirs(dst.parent)
+            except (OSError, TransferError, SafetyError) as exc:
+                problems.append(f"{dst.name}: {exc}")
+        return problems
+
+
+def new_batch() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
