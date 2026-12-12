@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import re
@@ -31,6 +32,7 @@ from .sources.nfodbru import NfodbRu
 from .sources.predatabase import PreDatabase
 from .sources.predbnet import PredbNet
 from .sources.artistinfo import ArtistLookup
+from .sources.discover import Discover
 from .sources.srrdb import Srrdb, SrrdbUnavailable
 
 log = logging.getLogger(__name__)
@@ -47,6 +49,8 @@ class SceneShelf:
         self.jobs = JobRunner(self.db)
         self.pre = PreStore(self.db)
         self._inbox_lock = threading.Lock()
+        self._cover_lock = threading.Lock()
+        self._cover_queue: list[tuple[str, str]] = []
 
     # -- plumbing ----------------------------------------------------------------
     @property
@@ -87,6 +91,41 @@ class SceneShelf:
             self.env.picture_dir.mkdir(parents=True, exist_ok=True)
             (self.env.picture_dir / name).write_bytes(data)
         return ArtistLookup(self.db, save)
+
+    def discover(self) -> Discover:
+        return Discover(self.db, lambda data: release_info.thumbnail(io.BytesIO(data)))
+
+    def queue_cover_lookup(self, artist: str, title: str) -> None:
+        """Covers only Apple's iTunes search may have: collected here, fetched one by one in the background."""
+        with self._cover_lock:
+            if (artist, title) not in self._cover_queue and len(self._cover_queue) < 200:
+                self._cover_queue.append((artist, title))
+        self.jobs.submit("covers", "Fetch missing covers", self._fetch_queued_covers)
+
+    def _fetch_queued_covers(self, job: Job) -> str:
+        source, found, done = self.discover(), 0, 0
+        while True:
+            with self._cover_lock:
+                if not self._cover_queue:
+                    break
+                artist, title = self._cover_queue.pop(0)
+                left = len(self._cover_queue)
+            job.raise_if_cancelled()
+            found += source.itunes_cover(artist, title)
+            done += 1
+            job.progress(done / (done + left), f"{artist} – {title}")
+        return f"{found} of {done} covers found"
+
+    def refresh_discover(self, job: Job | None = None) -> str:
+        def progress(done: int, total: int) -> None:
+            if job:
+                job.progress(done / max(1, total), f"{done:,} of {total:,} release groups")
+        source = self.discover()
+        count = source.refresh_upcoming(progress)
+        if source.skipped:
+            return (f"{count:,} upcoming releases; MusicBrainz was too busy for {source.skipped} of the time "
+                    "ranges, they follow with the next run")
+        return f"{count:,} upcoming releases"
 
     def predatabase(self) -> PreDatabase:
         return PreDatabase(self.settings.predatabase_key)
@@ -148,7 +187,8 @@ class SceneShelf:
         return {"database": size(db) + size(db.with_name(db.name + "-wal")),
                 "srr_count": len(srrs), "srr_bytes": sum(size(p) for p in srrs),
                 "own_count": sum(1 for p in srrs if p.name.endswith(".sceneshelf.srr")),
-                "picture_bytes": sum(size(p) for p in pictures), "thumb_bytes": sum(size(p) for p in thumbs)}
+                "picture_bytes": sum(size(p) for p in pictures), "thumb_bytes": sum(size(p) for p in thumbs),
+                "discover_bytes": self.db.scalar("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM discover_cover") or 0}
 
     def nfo_copies(self, name: str):
         """NFO copies from sources without a daily limit: nfodb.ru first, then predataba.se.
@@ -489,6 +529,7 @@ class SceneShelf:
                                   (now - 90 * 86400,)).rowcount
             jobs = conn.execute("DELETE FROM jobs WHERE state NOT IN ('queued','running') AND "
                                 "COALESCE(finished_at, created_at) < ?", (now - 30 * 86400,)).rowcount
+            conn.execute("DELETE FROM discover_cover WHERE fetched_at < ?", (now - 30 * 86400,))  # stay a few MB
         # CRCs of files whose release is gone (removed, or moved outside SceneShelf)
         folders = {row["path"] for row in self.db.query("SELECT path FROM releases")}
         stale = []

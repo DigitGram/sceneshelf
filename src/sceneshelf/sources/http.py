@@ -21,6 +21,7 @@ PACE = {
     "api.deezer.com": 0.3,
     "www.wikidata.org": 0.3,
     "en.wikipedia.org": 0.3,
+    "itunes.apple.com": 3.1,  # Apple allows about 20 searches a minute
 }
 
 

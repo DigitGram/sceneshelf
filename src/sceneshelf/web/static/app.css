@@ -619,3 +619,40 @@ table.data td.name, code, .mono { font-size: 14px; }
 .cc-text b { font-size: 15px; }
 .cc-text span { font-size: 14px; }
 
+/* ===== Discover: genre pills and sideways shelves of covers ===== */
+.genre-pills { display: flex; gap: 8px; flex-wrap: wrap; margin: -4px 0 22px; }
+.genre-pills a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 15px; border-radius: 99px; font-weight: 650;
+  font-size: 14.5px; color: var(--text); background: color-mix(in srgb, var(--panel) 85%, transparent); border: 1px solid var(--line); }
+.genre-pills a svg { width: 15px; height: 15px; }
+.genre-pills a:hover { border-color: var(--accent); text-decoration: none; }
+.genre-pills a.on { background: var(--grad); border-color: transparent; color: #fff; box-shadow: var(--glow); }
+.shelf { margin-bottom: 30px; }
+.shelf-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+.shelf-head h2 { margin: 0; font-size: 22px; font-weight: 750; letter-spacing: -.2px; }
+.shelf-head h2 .n { font-size: 13px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.shelf-head .hint { color: var(--muted); font-size: 14px; }
+.shelf-nav { margin-left: auto; display: flex; gap: 6px; }
+.shelf-nav .icon-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
+  color: var(--text); font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-content: center; padding: 0 0 3px; }
+.shelf-nav .icon-btn:hover { border-color: var(--accent); }
+.shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: 172px; gap: 16px; overflow-x: auto; padding: 4px 2px 12px;
+  scroll-snap-type: x proximity; scrollbar-width: thin; }
+.shelf-row .cover-card { scroll-snap-align: start; position: relative; }
+.shelf-row .cc-art { display: block; color: inherit; }
+.shelf-row .cc-art:hover { transform: translateY(-3px); border-color: var(--accent); text-decoration: none; }
+.cc-src.date { background: rgb(15 23 42 / .82); backdrop-filter: blur(6px); }
+.cc-src.rank { background: var(--grad); }
+.cc-dot.yours { background: #db2777; }
+.cc-want { position: absolute; left: 8px; right: 8px; top: calc(172px - 42px); opacity: 0; transition: opacity .15s; margin: 0; }
+.cc-want .btn { width: 100%; justify-content: center; background: rgb(15 23 42 / .85); backdrop-filter: blur(6px); }
+.cover-card:hover .cc-want, .cc-want:focus-within { opacity: 1; }
+.shelf .empty { margin: 0; padding: 18px; border: 1px dashed var(--line); border-radius: var(--radius); text-align: left; }
+.flash svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+
+
+/* Discover: a cover that does not exist yet gets a colour of its own instead of a grey box */
+.cc-empty.art { place-content: initial; display: flex; flex-direction: column; justify-content: space-between; padding: 14px;
+  background: radial-gradient(120% 90% at 0% 0%, hsl(var(--h) 70% 55% / .9), transparent 60%),
+              linear-gradient(135deg, hsl(var(--h) 55% 28%), hsl(calc(var(--h) + 60) 50% 16%)); color: #fff; }
+.cc-empty.art b { font-size: 46px; line-height: 1; font-weight: 800; opacity: .9; margin-top: 18px; }
+.cc-empty.art span { font-size: 12.5px; font-weight: 650; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

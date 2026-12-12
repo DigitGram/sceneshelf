@@ -283,6 +283,14 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
   window.addEventListener("scroll", hide, true);
 })();
 
+// Discover: the arrows beside a shelf scroll it by a screenful of covers.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-scroll]");
+  if (!button) return;
+  const row = button.closest(".shelf").querySelector(".shelf-row");
+  row.scrollBy({ left: Number(button.dataset.scroll) * row.clientWidth * 0.9, behavior: "smooth" });
+});
+
 // Band card on the release page: loaded after the page, since it may ask MusicBrainz first.
 document.querySelectorAll("[data-load]").forEach(async (box) => {
   try {

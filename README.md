@@ -38,6 +38,7 @@
 - **Exact genres and tidy folders.** Genres come from the NFO, so “Atmospheric Black Metal” stays exactly that and can be searched for. For folders and filters each release also gets a main genre from the ID3 list (here “Black Metal”), so a fanciful NFO genre never creates a folder of its own.
 - **Your own PreDB.** Browse every music pre day by day, like a pre site: search by name in milliseconds, filter by genre, section, group, date, nukes and what you already own, and read the NFO of any release with one click.
 - **Band info.** The release page shows the tracklist, the cover and a card about the band: photo, origin, genres, a short Wikipedia text and links to Metal Archives, Bandcamp, Discogs and more, from MusicBrainz, Wikipedia and Deezer.
+- **Discover.** Covers of what is coming out in your genres over the next months, new albums by bands you already have, the latest pres your library lacks and the current charts. Upcoming albums come from MusicBrainz, charts from Deezer; a click puts a pre on the wanted list.
 - **Find missing releases.** Watch rules such as “all MP3 Black Metal since 2014” list every release you do not have yet, month by month, and can send them to SABnzbd, NZBGet or Soulseek (slskd).
 
 SceneShelf does not search public torrent sites.

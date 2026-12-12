@@ -67,6 +67,9 @@ class Scheduler:
         if self._due("missing", s.missing_interval_hours):
             self._mark("missing")
             app.jobs.submit("missing", "Refresh wanted list", app.refresh_missing)
+        if s.discover and self._due("discover", 24):
+            self._mark("discover")
+            app.jobs.submit("discover", "Look up upcoming releases", app.refresh_discover)
         if self._due("housekeeping", 24):
             self._mark("housekeeping")
             app.jobs.submit("housekeeping", "Tidy up SceneShelf's own data", app.housekeeping)

@@ -52,12 +52,14 @@ class Job:
 # Long imports and syncs get their own worker, so inbox imports, checks and sorting never wait behind
 # a dump that takes an hour.
 BULK_KINDS = {"predb-import", "nfo-import", "files-import", "predb-sync", "search-index"}
+# Small lookups for the Discover page: a lane of their own, so they never wait behind an hour-long import.
+WEB_KINDS = {"discover", "covers"}
 
 
 class JobRunner:
     def __init__(self, db: Database):
         self.db = db
-        self._queues: dict[str, queue.Queue[Job]] = {"main": queue.Queue(), "bulk": queue.Queue()}
+        self._queues: dict[str, queue.Queue[Job]] = {"main": queue.Queue(), "bulk": queue.Queue(), "web": queue.Queue()}
         self._active: dict[str, Job] = {}  # kind+key -> job, to avoid duplicates
         self._lock = threading.Lock()
         self._threads = [threading.Thread(target=self._loop, args=(q,), name=f"sceneshelf-{lane}", daemon=True)
@@ -85,7 +87,7 @@ class JobRunner:
                                    json.dumps(args) if args is not None else None))
             job = Job(int(cur.lastrowid), kind, title, func, self.db)
             self._active[dedupe] = job
-        self._queues["bulk" if kind in BULK_KINDS else "main"].put(job)
+        self._queues["bulk" if kind in BULK_KINDS else "web" if kind in WEB_KINDS else "main"].put(job)
         return job.id
 
     def cancel(self, job_id: int) -> bool:

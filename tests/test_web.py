@@ -195,3 +195,138 @@ def test_cover_grid_with_small_cached_previews(client):
     client.get("/release/1/thumb")
     assert len(list(client.core.env.thumb_dir.glob("*.jpg"))) == 1  # reused, not made again
     assert 'class="data"' in client.get("/library?view=table").text
+
+
+def test_discover_page_shows_upcoming_scene_and_wanted(client):
+    import json
+    core = client.core
+    artist = core.db.scalar("SELECT artist FROM releases WHERE id=1").replace("_", " ")
+    core.db.execute("UPDATE releases SET genre='Black Metal'")
+    upcoming = [
+        {"artist": artist, "title": "Next Winter", "date": "2027-02-05", "genre": "Black Metal", "kind": "Album",
+         "link": "https://musicbrainz.org/release-group/x", "mbid": "", "cover": "", "name": "", "yours": False},
+        {"artist": "Somebody Else", "title": "Far Away", "date": "2027-03", "genre": "Black Metal", "kind": "EP",
+         "link": "https://musicbrainz.org/release-group/y", "mbid": "", "cover": "", "name": "", "yours": False},
+        {"artist": "Club Act", "title": "Beats", "date": "2027-01-10", "genre": "House", "kind": "Album",
+         "link": "", "mbid": "", "cover": "", "name": "", "yours": False}]
+    core.db.execute("INSERT INTO discover_cache(key, payload, fetched_at) VALUES('upcoming', ?, 1)", (json.dumps(upcoming),))
+    page = client.get("/discover").text
+    yours, rest = page.split("Coming soon from your artists")[1].split("New in the scene")
+    assert "Next Winter" in yours and "Feb 5" in yours
+    assert "Missing Album" in rest and "Far Away" in rest and "Mar 2027" in rest
+    assert "Beats" not in page  # house is not one of this library's genres
+    assert 'href="/discover?genre=Black%20Metal"' in page
+    assert "Beats" in client.get("/discover?genre=House").text
+    client.post("/wanted/add", data={"name": "Other-Missing_Album-WEB-2023-GRP"})
+    assert core.db.scalar("SELECT state FROM wanted WHERE name='Other-Missing_Album-WEB-2023-GRP'") == "wanted"
+    # covers are fetched only from the sources SceneShelf knows, never from an address in the URL
+    assert client.get("/discover/cover?a=x&t=y&u=http://169.254.169.254/latest").status_code == 404
+    assert client.get("/discover/cover?a=x&t=y&m=../../etc").status_code == 404
+    core.settings_store.save({"discover": False})
+    assert "turned off" in client.get("/discover").text
+
+
+def test_upcoming_releases_split_into_windows_musicbrainz_can_answer(db):
+    import datetime
+    import httpx
+    from sceneshelf.sources.discover import Discover
+    db.execute("INSERT INTO pre(name, section, pretime, genre, source) VALUES"
+               "('Frost_Band-Old_Album-WEB-2020-GRP', 'MP3', 1, 'Atmospheric Black Metal', 't')")
+    asked = []
+
+    def handler(request):
+        query = request.url.params["query"]
+        first, last = query.split("[")[1].split("]")[0].split(" TO ")
+        days = (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days
+        asked.append(days)
+        if days > 20:
+            return httpx.Response(200, json={"count": 900, "release-groups": []})
+        groups = [{"id": f"g-{first}", "title": "Cold", "first-release-date": first, "primary-type": "Album",
+                   "artist-credit": [{"name": "Frost Band"}]},
+                  {"id": f"v-{first}", "title": "Sampler", "first-release-date": first,
+                   "artist-credit": [{"name": "Various Artists"}]}]
+        return httpx.Response(200, json={"count": 2, "release-groups": groups})
+
+    source = Discover(db, lambda data: data, httpx.Client(transport=httpx.MockTransport(handler)))
+    count = source.refresh_upcoming()
+    items = source.upcoming()
+    assert count == len(items) == sum(1 for days in asked if days <= 20) > 4  # one album per window
+    assert {i.artist for i in items} == {"Frost Band"}  # no "Various Artists"
+    assert items[0].genre == "Black Metal"  # from the scene's NFO of the band's earlier album
+    assert [i.date for i in items] == sorted(i.date for i in items)
+
+
+def test_a_busy_musicbrainz_keeps_yesterdays_entries(db, monkeypatch):
+    import datetime
+    import json
+    import httpx
+    from sceneshelf.sources import discover as disc
+    monkeypatch.setattr(disc.time, "sleep", lambda seconds: None)
+    later = (datetime.date.today() + datetime.timedelta(days=100)).isoformat()
+    kept = {"artist": "Old Band", "title": "Still Coming", "date": later, "genre": "Doom Metal", "kind": "Album",
+            "link": "", "mbid": "old", "cover": "", "name": "", "yours": False}
+    db.execute("INSERT INTO discover_cache(key, payload, fetched_at) VALUES('upcoming', ?, 1)", (json.dumps([kept]),))
+
+    def handler(request):
+        first = request.url.params["query"].split("[")[1].split(" TO ")[0]
+        days = (datetime.date.fromisoformat(first) - datetime.date.today()).days
+        if days > 60:
+            return httpx.Response(503)  # MusicBrainz is busy for the later months
+        if request.url.params["query"].split(" TO ")[1].split("]")[0] > later[:7]:
+            return httpx.Response(200, json={"count": 900, "release-groups": []})
+        return httpx.Response(200, json={"count": 1, "release-groups": [
+            {"id": f"n-{first}", "title": "New", "first-release-date": first, "artist-credit": [{"name": "New Band"}]}]})
+
+    source = disc.Discover(db, lambda data: data, httpx.Client(transport=httpx.MockTransport(handler)))
+    source.refresh_upcoming()
+    titles = {i.title for i in source.upcoming()}
+    assert source.skipped and "New" in titles and "Still Coming" in titles
+
+
+def test_missing_covers_come_from_itunes_in_the_background(db):
+    import httpx
+    from sceneshelf.sources.discover import Discover
+    from .conftest import make_jpeg
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        if request.url.host == "api.deezer.com":
+            return httpx.Response(200, json={"data": []})
+        if request.url.host == "itunes.apple.com" and request.url.path == "/search":
+            return httpx.Response(200, json={"results": [
+                {"artistName": "Other Band", "collectionName": "Pay Back", "artworkUrl100": "https://img/x/100x100bb.jpg"},
+                {"artistName": "Biopsy", "collectionName": "Pay Back - Single",
+                 "artworkUrl100": "https://is1-ssl.mzstatic.com/a/100x100bb.jpg"}]})
+        if request.url.path == "/a/300x300bb.jpg":
+            return httpx.Response(200, content=make_jpeg(), headers={"content-type": "image/jpeg"})
+        return httpx.Response(404)
+
+    source = Discover(db, lambda data: b"thumb:" + data[:4], httpx.Client(transport=httpx.MockTransport(handler)))
+    queued = []
+    later = lambda artist, title: queued.append((artist, title))
+    # a page view never waits for Apple's slow pace: the cover is queued, nothing is stored yet
+    assert source.cover("Biopsy", "Payback", later=later) is None
+    assert queued == [("Biopsy", "Payback")] and "itunes.apple.com" not in seen
+    assert db.scalar("SELECT COUNT(*) FROM discover_cover") == 0
+    # the background job finds it ("Pay Back - Single" is the same album), and the page then gets it from the database
+    assert source.itunes_cover("Biopsy", "Payback")
+    assert source.cover("Biopsy", "Payback", later=later).startswith(b"thumb:") and len(queued) == 1
+
+
+def test_new_in_scene_shows_each_album_once_with_a_clean_title(db):
+    import time
+    from sceneshelf.sources.discover import new_in_scene
+    now = int(time.time())
+    rows = [("Gwot_Lik-Blood_Sweat_Tears_and_Magic-16BIT-WEB-FLAC-2026-ENTiTLED", "FLAC", now - 60),
+            ("Gwot_Lik-Blood_Sweat_Tears_and_Magic-24BIT-WEB-FLAC-2026-ENTiTLED", "FLAC", now - 50),
+            ("Gwot_Lik-Blood_Sweat_Tears_and_Magic-WEB-2026-ENTiTLED", "MP3", now - 40),
+            ("Eye_of_Solitude__Marche_Funebre-Collapse__Darkness-SPLIT_EP-16BIT-WEB-FLAC-2018-MOONBLOOD", "FLAC", now - 30),
+            ("Club_Act-Beats-WEB-2026-GRP", "MP3", now - 20),
+            ("Future_Band-Glitch-WEB-2038-GRP", "MP3", now + 10 * 365 * 86400)]  # a broken pre time
+    for name, section, pretime in rows:
+        genre = "House" if name.startswith("Club") else "Black Metal"
+        db.execute("INSERT INTO pre(name, section, pretime, genre, source) VALUES(?,?,?,?, 't')", (name, section, pretime, genre))
+    items = new_in_scene(db, ["Black Metal"])
+    assert [(i.artist, i.title) for i in items] == [("Eye of Solitude Marche Funebre", "Collapse Darkness"),
+                                                    ("Gwot Lik", "Blood Sweat Tears and Magic")]

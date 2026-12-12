@@ -212,7 +212,8 @@
 </fieldset>
 
 {% elif section == 'general' %}
-<fieldset><legend>Release page</legend>
+<fieldset><legend>Information from the web</legend>
+  {{ check('discover', 'Show the Discover page', 'Upcoming albums from MusicBrainz (looked up once a day), the newest pres from your PreDB and the Deezer charts for your genres. Covers come from the Cover Art Archive, Deezer and Apple\'s iTunes search. Covers are kept as small previews in the database for 30 days.') }}
   {{ check('artist_info', 'Show band info', 'A card with the band\'s photo, origin, genres, a short Wikipedia text and links (Metal Archives, Bandcamp, Discogs …). It comes from MusicBrainz, Wikipedia and Deezer, needs no account and is stored for 30 days. SceneShelf fetches the photos itself, so your browser never contacts these sites.') }}
 </fieldset>
 <fieldset><legend>Dates</legend>

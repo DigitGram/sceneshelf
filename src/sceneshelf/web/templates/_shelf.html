@@ -1,0 +1,34 @@
+{% from "_macros.html" import icon %}
+<section class="shelf" id="shelf-{{ shelf.key }}">
+  <div class="shelf-head">
+    <h2>{{ shelf.title }}{% if shelf.items %} <span class="n">{{ shelf.items|length }}</span>{% endif %}</h2>
+    <span class="hint">{{ shelf.hint }}</span>
+    {% if shelf.items|length > 5 %}<span class="shelf-nav">
+      <button type="button" class="icon-btn" data-scroll="-1" aria-label="Scroll back">&#8249;</button>
+      <button type="button" class="icon-btn" data-scroll="1" aria-label="Scroll on">&#8250;</button></span>{% endif %}
+  </div>
+  {% if shelf.items %}
+  <div class="shelf-row">
+    {% for i in shelf.items %}
+    {% set href = base ~ '/predb?q=' ~ (i.name|urlquote) if i.name else i.link %}
+    <div class="cover-card">
+      <a class="cc-art" href="{{ href }}" {% if not i.name %}target="_blank" rel="noopener"{% endif %}>
+        {% set hue = i.artist|hue %}
+        <div class="cc-empty art" style="--h: {{ hue }}"><b>{{ i.artist[:1]|upper }}</b><span>{{ i.artist }}</span></div>
+        <img src="{{ base }}/discover/cover?a={{ i.artist|urlquote }}&amp;t={{ i.title|urlquote }}{% if i.mbid %}&amp;m={{ i.mbid }}{% endif %}{% if i.cover %}&amp;u={{ i.cover|urlquote }}{% endif %}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
+        {% if shelf.key == 'chart' %}<span class="cc-src rank">#{{ loop.index }}</span>
+        {% elif i.name %}{% if i.kind %}<span class="cc-src src-{{ i.kind|lower }}">{{ i.kind }}</span>{% endif %}
+        {% elif i.date %}<span class="cc-src date">{{ i.date|short_date }}</span>{% endif %}
+        {% if i.yours and shelf.key != 'yours' %}<span class="cc-dot yours" data-tip="An artist in your library">{{ icon('heart') }}</span>{% endif %}
+      </a>
+      {% if i.name %}<form method="post" action="{{ base }}/wanted/add" class="cc-want"><input type="hidden" name="name" value="{{ i.name }}"><button class="btn small" data-tip="Add {{ i.name }} to the wanted list">{{ icon('plus') }} Want</button></form>{% endif %}
+      <div class="cc-text">
+        <b title="{{ i.title }}">{{ i.title }}</b>
+        <span>{{ i.artist }}</span>
+        <small>{% if i.name %}{{ i.date|short_date }}{% if i.genre %}, {% endif %}{% elif i.kind and shelf.key != 'chart' %}{{ i.kind }}{% if i.genre %}, {% endif %}{% endif %}{{ i.genre }}</small>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}<p class="empty">{{ shelf.empty }}</p>{% endif %}
+</section>

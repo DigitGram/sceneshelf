@@ -31,6 +31,7 @@ from ..predb import browse
 from ..predb.missing import export_csv, export_text
 from ..scene import genres, names
 from ..sources import artistinfo
+from ..sources import discover as disc
 from ..sources import dumps as dump_files
 from ..settings import FIELD_TYPES, SECRET_FIELDS
 from . import auth
@@ -70,6 +71,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             zone = timezone.utc
         return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone).strftime(fmt)
 
+    def short_date(value: str) -> str:
+        """"2027-01-23" -> "Jan 23", "2027-01" -> "Jan 2027", "2027" -> "2027"."""
+        parts = (value or "").split("-")
+        try:
+            if len(parts) == 3:
+                return f"{calendar.month_abbr[int(parts[1])]} {int(parts[2])}"
+            if len(parts) == 2:
+                return f"{calendar.month_abbr[int(parts[1])]} {parts[0]}"
+        except (ValueError, IndexError):
+            pass
+        return value or ""
+
     def fmt_duration(seconds):
         seconds = int(seconds or 0)
         if not seconds:
@@ -98,7 +111,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         text = str(escape(value))
         return Markup(re.sub(r"([-_./])", r"\1<wbr>", text))
 
-    templates.env.filters.update(source=lambda name: names.parse(name).source, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
+    templates.env.filters.update(hue=lambda text: int(hashlib.md5(str(text).encode()).hexdigest()[:4], 16) % 360,
+                                 source=lambda name: names.parse(name).source, short_date=short_date, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
                                  wrap=breakable)
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
@@ -209,6 +223,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "missing": ("missing", "Refresh wanted list", core.refresh_missing),
             "predb-sync": ("predb-sync", "Sync predataba.se", core.sync_predb),
             "repair-all": ("repair", "Repair releases", core.repair_all),
+            "discover": ("discover", "Look up upcoming releases", core.refresh_discover),
         }
         if action not in titles:
             raise HTTPException(404)
@@ -520,6 +535,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, f"Searching the indexers for {name}.")
         elif action == "reset":
             core.db.execute("UPDATE wanted SET state='wanted', attempts=0, updated_at=? WHERE name=?", (now, name))
+        elif action == "add":
+            core.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
+                            (name, "wanted", "added on Discover", now))
+            flash(request, f"Added {name} to the wanted list.")
         else:
             raise HTTPException(404)
         return back(request)
@@ -654,6 +673,73 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         info = core.artist_lookup().get(row["artist"], row["genre"])
         return render(request, "_artist.html", info=info, artist=row["artist"].replace("_", " "),
                       links=info.links if info else artistinfo.search_links(row["artist"], row["genre"]))
+
+    # -- discover ---------------------------------------------------------------------
+    def library_genres(limit: int = 8) -> list[str]:
+        rows = core.db.query("SELECT genre, COUNT(*) n FROM releases WHERE location='library' AND genre IS NOT NULL "
+                             "AND genre != 'Other' GROUP BY genre ORDER BY n DESC LIMIT ?", (limit,))
+        return [r["genre"] for r in rows]
+
+    @app.get("/discover", response_class=HTMLResponse)
+    def discover_page(request: Request, genre: str = ""):
+        if not core.settings.discover:
+            return render(request, "discover.html", off=True, shelves=[], top=[], genre="", chart=None, waiting=False,
+                          age=None)
+        top = library_genres()
+        genre = genre if genre in top or genres.main(genre) == genre else ""
+        wanted = [genre] if genre else top
+        source = core.discover()
+        upcoming = source.upcoming()
+        waiting = not upcoming and source.upcoming_age() is None
+        if waiting and time.time() - int(core.state_get("last_run.discover", 0)) > 3600:
+            core.state_set("last_run.discover", int(time.time()))  # at most once an hour, even if it fails
+            core.jobs.submit("discover", "Look up upcoming releases", core.refresh_discover)
+        artists = {artistinfo.fold(r["artist"]) for r in core.db.query(
+            "SELECT DISTINCT artist FROM releases WHERE location='library' AND artist IS NOT NULL")}
+        for item in upcoming:
+            item.yours = artistinfo.fold(item.artist) in artists
+        yours = [i for i in upcoming if i.yours and (not genre or i.genre == genre)]
+        rest = [i for i in upcoming if not i.yours and (i.genre in wanted if wanted else i.genre)]
+        label = genre or "your genres"
+        for days in (30, 90, 365):  # while a fresh sync still reads the genres, look further back
+            scene = disc.new_in_scene(core.db, wanted, days=days)
+            if len(scene) >= 12:
+                break
+        shelves = [
+            disc.Shelf("yours", "Coming soon from your artists", "new albums by bands in your library",
+                       yours[:40], "None of your artists has a release date in the next four months yet."),
+            disc.Shelf("scene", "New in the scene", f"the latest pres in {label} that your library lacks",
+                       scene,
+                       "Nothing new in your PreDB for this genre. Is the PreDB up to date?"),
+            disc.Shelf("soon", f"Coming soon in {label}", "the next four months, from MusicBrainz",
+                       rest[:40], "MusicBrainz knows no upcoming albums in this genre yet."),
+        ]
+        chart = disc.deezer_genre(genre or (top[0] if top else ""))
+        return render(request, "discover.html", off=False, shelves=shelves, top=top, genre=genre, chart=chart,
+                      waiting=waiting or core.jobs.busy("discover"), found=len(upcoming), age=source.upcoming_age())
+
+    @app.get("/discover/chart/{genre_id}", response_class=HTMLResponse)
+    def discover_chart(request: Request, genre_id: int, label: str = ""):
+        if not core.settings.discover:
+            raise HTTPException(404)
+        items = core.discover().chart(genre_id)
+        if not items:
+            raise HTTPException(404)
+        shelf = disc.Shelf("chart", f"Popular now: {label}" if label else "Popular now", "the Deezer chart", items[:30])
+        return render(request, "_shelf.html", shelf=shelf)
+
+    @app.get("/discover/cover")
+    def discover_cover(a: str, t: str, m: str = "", u: str = ""):
+        if not core.settings.discover:
+            raise HTTPException(404)
+        if m and not re.fullmatch(r"[0-9a-f-]{36}", m):
+            raise HTTPException(404)
+        if u and not re.fullmatch(r"https://[a-z0-9-]+\.dzcdn\.net/[\w./-]+", u):
+            raise HTTPException(404)  # only Deezer's image servers, never an address from elsewhere
+        data = core.discover().cover(a[:200], t[:200], m, u, later=core.queue_cover_lookup)
+        if not data:
+            raise HTTPException(404)
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=604800"})
 
     @app.get("/artist-picture/{name}")
     def artist_picture(name: str):

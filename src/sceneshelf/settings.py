@@ -71,6 +71,7 @@ class Settings:
     genre_aliases: dict[str, str] = field(default_factory=dict)
     timezone: str = os.environ.get("TZ", "UTC")
     artist_info: bool = True  # band info on the release page from MusicBrainz, Wikipedia and Deezer
+    discover: bool = True  # the Discover page: upcoming releases (MusicBrainz) and charts (Deezer)
     unwanted_enabled: bool = False
     unwanted_template: str = "_Unwanted/{release}"
 

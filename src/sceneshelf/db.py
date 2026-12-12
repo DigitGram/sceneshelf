@@ -159,6 +159,11 @@ SCHEMA = [
     ALTER TABLE releases ADD COLUMN genre_exact TEXT;
     UPDATE releases SET genre_exact = genre;
     """,
+    # 9: the Discover page: cached lists (MusicBrainz, Deezer) and small cover previews
+    """
+    CREATE TABLE discover_cache (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+    CREATE TABLE discover_cover (key TEXT PRIMARY KEY, data BLOB, fetched_at INTEGER NOT NULL);
+    """,
 ]
 
 
