@@ -1,0 +1,219 @@
+<p align="center">
+  <img src="src/sceneshelf/web/static/logo.svg" width="96" height="96" alt="SceneShelf logo">
+</p>
+
+<h1 align="center">SceneShelf</h1>
+
+<p align="center">
+  Keep a music scene library <b>complete, verified and sorted</b>, with every release exactly as it was released.<br>
+  A self-hosted web app in one Docker container.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <a href="#install"><b>Install</b></a> |
+  <a href="#your-files-are-safe">Safety</a> |
+  <a href="#pre-data-and-predatabase">Pre data</a> |
+  <a href="#missing-releases">Missing releases</a> |
+  <a href="#sorting">Sorting</a> |
+  <a href="#autobrr">autobrr</a> |
+  <a href="#api">API</a>
+</p>
+
+## What it does
+
+- **Health checks against srrdb.** Every release is compared with its [srrdb](https://www.srrdb.com) file list: missing tracks, wrong sizes, bad CRCs, truncated NFOs, cut-off or zero-filled JPGs.
+- **Careful repairs, with your OK.** A file is only replaced when its *content* is wrong, never because of a different hash alone. An SFV written by another tool, an NFO with other line endings or an M3U with other comments stays as it is, so every release stays identical to the copies others share. Repairs wait for a click unless you switch on automatic repairs, never touch files in the download folder, and keep every replaced file.
+- **Restore changed MP3 tags.** When a player or tagger has rewritten the tags of a track, the audio is still intact. SceneShelf spots that through the track's SRS (stored in the SRR) and puts the original tags back, bit for bit, checked against the original CRC.
+- **Works within the srrdb daily limit.** Checks use srrdb's file lists, which cost nothing. An SRR is only downloaded when a file really needs repairing, and only once per release. For releases srrdb does not know, SceneShelf saves its own snapshot (`<release>.sceneshelf.srr`, built like [pyReScene](https://github.com/srrDB/pyrescene) builds music SRRs, with one SRS per MP3 track), so later damage still shows up and can be repaired.
+- **Checks without srrdb, too.** With predataba.se's `files.sql`, SceneShelf knows every file of a release with its exact size, so releases srrdb does not know are checked for missing and cut-off files as well.
+- **Finds duplicates.** A release that is in your library twice is listed under **Library → Duplicates**. SceneShelf suggests the copy to keep (the healthier, more complete one) and moves the other to the trash folder on your click; it never touches the last copy, and **Sorting → History** can put it back.
+- **Stays up to date with srrdb.** Covers, playlists and whole releases often reach srrdb months later. Once a day SceneShelf looks up releases again and re-checks those where srrdb has something new (can be switched off).
+- **Upload what srrdb lacks.** With an srrdb account, files srrdb is missing can be uploaded with one click, and so can the SRR of an intact release srrdb does not know at all. No music is ever uploaded.
+- **Inbox import.** New folders in your download folder, from torrents, Usenet or Soulseek, are picked up automatically, checked and sorted into the library. Torrents are hardlinked, so they keep seeding.
+- **Sorting by pre date or release date, and genre.** Any folder layout, such as `{genre}/{year}/{month}/{release}`, with a preview before anything moves and an undo for every batch. The official release date (street date) is read from the NFO or the tags, separate from the pre date.
+- **Exact genres and tidy folders.** Genres come from the NFO, so “Atmospheric Black Metal” stays exactly that and can be searched for. For folders and filters each release also gets a main genre from the ID3 list (here “Black Metal”), so a fanciful NFO genre never creates a folder of its own.
+- **Your own PreDB.** Browse every music pre day by day, like a pre site: search by name in milliseconds, filter by genre, section, group, date, nukes and what you already own, and read the NFO of any release with one click.
+- **Band info.** The release page shows the tracklist, the cover and a card about the band: photo, origin, genres, a short Wikipedia text and links to Metal Archives, Bandcamp, Discogs and more, from MusicBrainz, Wikipedia and Deezer.
+- **Find missing releases.** Watch rules such as “all MP3 Black Metal since 2014” list every release you do not have yet, month by month, and can send them to SABnzbd, NZBGet or Soulseek (slskd).
+
+SceneShelf does not search public torrent sites.
+
+## Install
+
+SceneShelf runs as one container. Hardlinks only work inside **one mount**, so put your downloads and your music below a common folder and mount that folder:
+
+```
+/volume1/data
+├── downloads   ← torrent client and Usenet downloads (the inbox)
+└── music       ← your library
+```
+
+`compose.yaml`:
+
+```yaml
+services:
+  sceneshelf:
+    image: ghcr.io/digitgram/sceneshelf:latest
+    container_name: sceneshelf
+    restart: unless-stopped
+    ports:
+      - "7979:7979"
+    environment:
+      PUID: "1026"        # id -u of the user that owns your music
+      PGID: "100"         # id -g
+      TZ: Europe/Berlin
+    volumes:
+      - ./config:/config
+      - /volume1/data:/data
+```
+
+Start it with `docker compose up -d` and open `http://<host>:7979`. The first visit asks for a username and password. Then set the folders in **Settings → Library & Inbox** (as seen inside the container, e.g. `/data/music` and `/data/downloads`) and press **Scan folders**.
+
+Two separate mounts such as `/volume1/data/music:/music` and `/volume1/data/downloads:/downloads` look the same but cannot share hardlinks, even on the same disk. **Check folders** on the same settings page tells you whether hardlinks work.
+
+The download folder is only needed for the automatic import. Without one, SceneShelf checks, repairs and sorts the library alone.
+
+### An existing library
+
+If your music is already sorted, for example as `Genre/YYYY/MM/Release` by pre date, the default template `{genre}/{year}/{month}/{release}` matches it, and the Sorting page shows nothing to move. A first **Scan folders** only reads: it moves nothing. Try any other template on the Sorting page first; it shows every planned move before anything happens.
+
+If the download folder is on a network share where file events do not arrive, set `SCENESHELF_FORCE_POLLING=1`.
+
+### Torrent clients
+
+Moving a release that is still seeding would break the torrent. With qBittorrent or Transmission set up, SceneShelf asks the client to move the data instead, so seeding goes on from the new place. The client must see the same paths as SceneShelf (`/data/...`).
+
+The transfer mode is a setting:
+
+| Mode | What happens |
+|------|--------------|
+| `auto` (default) | Hardlink from the inbox when possible, otherwise move through the torrent client, otherwise copy. Inside the library: plain rename, or through the client if the folder is seeding. |
+| `hardlink` | Always hardlink. |
+| `client` | Always let the torrent client move it. |
+| `copy`, `move` | Plain file operations. |
+
+## Your files are safe
+
+A music library takes years to build. SceneShelf is written so that a bug cannot wipe it:
+
+- **Nothing is ever deleted.** No code path deletes a file of your library or downloads; the only folders SceneShelf removes are ones a move has left empty. Whatever SceneShelf takes away (unknown files, a changed track after a tag repair, a failed copy) is moved into a `.sceneshelf-trash` folder at the top of the same library or download folder. SceneShelf never empties it; the dashboard shows how much is in it.
+- **Moves are renames.** Within one volume a rename is instant and atomic. SceneShelf never overwrites an existing file or folder, never moves anything across volumes by copy-and-delete, and never moves a folder into itself.
+- **Repairs are small and proven.** Only small files (NFO, SFV, M3U, JPG) are replaced, each after a verified backup. Audio is never replaced, with one exception: restoring changed MP3 tags from the SRS, which writes a new file next to the track, checks it against the original CRC, and only then swaps it in; the changed track goes to the trash folder.
+- **A missing NAS is not an empty library.** If a library folder is not mounted or empty, SceneShelf drops nothing from its database, moves nothing, and shows a warning. If a large part of the releases (over a fifth) vanishes at once, the scan keeps them and waits for you.
+- **Every run can be undone.** Each sorting run and each repair is recorded and has an **Undo** button.
+- **Guarded by tests.** One module does all file changes, and a test fails the build if any other code even contains a delete call.
+
+Still keep backups. On a Synology NAS, Btrfs snapshots of the music share (Snapshot Replication) cost almost no space and protect against everything, including mistakes outside SceneShelf.
+
+## Pre data and predataba.se
+
+Sorting by date and finding missing releases need pre data: when a release came out, and its genre.
+
+> **Support [predataba.se](https://predataba.se).** It is run by volunteers, and for a small donation you get an API key and dumps of its whole database. SceneShelf makes full use of both:
+>
+> - **`predb.sql`**: every music pre in one file. Your watch rules see years of releases right after the import, instead of after thousands of API calls.
+> - **`nfosdb.sql` and `nfodb.sql`**: the NFOs (nfodb holds the newer ones), so genres come straight from the release info, subgenres included.
+> - **`files.sql`**: every file of a release with its exact size, so SceneShelf can check releases srrdb does not know. It adds about 700 MB to the database.
+> - **API key**: keeps the list current every few hours, with exact pre times and NFO genres for new releases, and fills in everything your watch rules cover.
+
+To import the dumps, put them into `config/dumps/` (plain or `.gz`) and open **PreDB → Sources & import**. SceneShelf finds them there. Import the pre list first, then the NFO packs and the file lists. Each is read once, in the background, and an interrupted import continues where it stopped; everything else keeps working meanwhile.
+
+Without a donation SceneShelf still works: [predb.net](https://predb.net) gives pre times, and genres come from the NFOs in your own releases and from [nfodb.ru](https://nfodb.ru), a free NFO archive covering 2001 to July 2022. For each genre your watch rules ask for, SceneShelf reads nfodb.ru once, at the pace its robots.txt asks for. Its dates are the day an NFO was listed, not the exact pre time, and some names lack the group, so they fill the PreDB and your watch rules but never decide where a release is sorted.
+
+## Missing releases
+
+A watch rule describes what you collect: a genre, sections, and a date range. SceneShelf compares it with the pre database and shows:
+
+- a coverage map, one cell per month, with the number of releases you still miss,
+- the list of missing releases, as text or CSV export,
+- buttons to search Usenet (through your indexers) or Soulseek.
+
+Genre matching is word-based: the rule “Black Metal” also finds “Atmospheric Black Metal” and “Black/Death Metal”. A release you already own in another version (another group, WEB instead of CD) counts as owned. Rules can grab missing releases from Usenet on their own, within a daily limit you set. The download lands in your inbox folder, and SceneShelf checks it and sorts it into the library.
+
+**Indexers.** Any Newznab indexer works (**Settings → Indexers**). If you use **NZBHydra2** or **Prowlarr**, add just that one: it searches all your indexers at once. Only releases whose name matches exactly are grabbed.
+
+**Soulseek.** With [slskd](https://github.com/slskd/slskd), SceneShelf searches Soulseek and shows the results for you to pick. Nicotine+ cannot be controlled by other programs, but you can make its download folder an inbox folder: whatever you download there is checked and sorted in automatically.
+
+## Sorting
+
+The folder layout is a template. Available fields:
+
+| Field | Example |
+|-------|---------|
+| `{release}` | `Artist-Album-WEB-2016-GRP` |
+| `{artist}`, `{title}`, `{group}`, `{source}` | `Artist`, `Album`, `GRP`, `WEB` |
+| `{genre}` | main genre, always one of the 192 [ID3 genres](https://en.wikipedia.org/wiki/List_of_ID3v1_genres): `Black Metal` for “Atmospheric Black Metal” |
+| `{genre_full}` | the genre exactly as the NFO states it: `Atmospheric Black Metal, Doom Metal` |
+| `{family}` | broad family: `Metal` |
+| `{initial}` | `A` |
+| `{year}`, `{month}`, `{day}`, `{date}` | the **pre date**, in your time zone |
+| `{rel_year}`, `{rel_month}`, `{rel_day}`, `{rel_date}` | the **official release date**, from the NFO (street date, release date) or the tags |
+
+Examples: `{genre}/{year}/{month}/{release}`, `{genre}/{rel_year}/{rel_month}/{release}`, `{year}/{month}/{day}/{genre}/{release}`, `{family}/{initial}/{artist}/{release}`.
+
+The pre date is when a release appeared in the scene; the release date is when the album came out. When a release lacks the date a template needs (or the release date is only known to the year), it goes to the “date unknown” template instead, `_Unsorted/No date/{release}` by default.
+
+The Sorting page shows every planned move before anything happens, and lists past runs, each with an **Undo** button.
+
+## autobrr
+
+SceneShelf can act as an external filter in [autobrr](https://autobrr.com), so you only grab what you are missing.
+
+In the filter, under **External**, add a webhook:
+
+- **Endpoint:** `http://sceneshelf:7979/api/v1/autobrr/check?apikey=<your API key>`
+- **Method:** `POST`
+- **Data:** `{"release": "{{ .TorrentName }}"}`
+- **Expected HTTP status:** `200`
+
+SceneShelf answers `403` for releases you already own (also in another version) and for releases whose genre matches none of your watch rules. Releases with an unknown genre are accepted; add `&unknown=reject` to skip them instead. The API key is under **Settings → General**, in **API & autobrr**.
+
+## API
+
+All endpoints need the API key, as an `X-Api-Key` header or an `apikey` parameter.
+
+| Endpoint | |
+|----------|---|
+| `GET /api/v1/health` | Liveness, no key needed. |
+| `GET /api/v1/status` | Counts and running jobs. |
+| `GET /api/v1/release/<name>` | Library state, pre time and genre of a release. |
+| `POST /api/v1/autobrr/check` | See [autobrr](#autobrr). |
+
+## srrdb
+
+srrdb is a free service with a daily download limit. SceneShelf reads file lists through its API, downloads an SRR only to repair a file, and keeps downloading until srrdb reports its daily limit; the remaining repairs follow the next day. If you want to keep some downloads for yourself, set your own daily limit. SceneShelf never scrapes srrdb's web pages.
+
+With an srrdb account (**Settings → Health & Repair**) you can upload SRR files and add files that srrdb lacks. SceneShelf only offers this for intact releases, and only files that belong to the release: with the PreDB file list imported, a file must match a released file in name and size. **Library → For srrdb** lists every release that has something to share.
+
+## Configuration
+
+Everything is set in the web interface and stored in `config/sceneshelf.db`. Environment variables:
+
+| Variable | Default | |
+|----------|---------|---|
+| `PUID`, `PGID` | `1000` | User and group the app runs as. |
+| `TZ` | `UTC` | Time zone for dates in folder names. |
+| `UMASK` | `002` | Permission mask for new files and folders. |
+| `SCENESHELF_PORT` | `7979` | Port of the web interface. |
+| `SCENESHELF_BASE_URL` | | Path prefix behind a reverse proxy, e.g. `/sceneshelf`. |
+| `SCENESHELF_FORCE_POLLING` | | `1` to watch the inbox by polling. |
+| `SCENESHELF_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/python scripts/dev_seed.py      # a small fake library in ./dev
+SCENESHELF_CONFIG=dev/config .venv/bin/python -m sceneshelf
+.venv/bin/python -m pytest
+```
+
+## License
+
+[GPL-3.0-or-later](LICENSE).
+
+The SRS format for music comes from [pyReScene](https://github.com/srrDB/pyrescene) (MIT license); SceneShelf writes and reads it with its own code.
