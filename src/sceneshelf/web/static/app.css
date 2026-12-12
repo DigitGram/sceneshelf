@@ -112,13 +112,15 @@ input[type=text], input[type=password], input[type=number], input[type=date], in
 }
 textarea { font-family: var(--mono); font-size: 13.5px; min-height: 70px; }
 input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
-label.field { display: grid; gap: 4px; margin-bottom: 12px; }
+label.field { display: grid; gap: 4px; margin-bottom: 12px; align-content: start; }
 label.field > span { font-weight: 550; font-size: 14px; }
 label.field > small, .help { color: var(--muted); font-size: 13px; }
 label.check { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px; cursor: pointer; }
 label.check input { margin-top: 3px; }
 label.check small { display: block; color: var(--muted); font-size: 13px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
+.fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 900px) { .fields.three { grid-template-columns: 1fr; } }
 fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 6px; margin: 0 0 16px; }
 legend { padding: 0 6px; font-weight: 650; }
 .secret-state { font-size: 13px; color: var(--ok); }

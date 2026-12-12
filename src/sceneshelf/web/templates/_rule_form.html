@@ -1,14 +1,14 @@
 {% from "_macros.html" import icon %}
 <form method="post" action="{{ base }}/rules" style="margin-top:10px">
   <input type="hidden" name="rule_id" value="{{ rule.id if rule else 0 }}">
-  <div class="fields">
+  <div class="fields three">
     <label class="field"><span>Name</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>
     <label class="field"><span>Genre</span><input type="text" name="genre" required value="{{ rule.genre if rule else '' }}" placeholder="Black Metal" list="genre-list" autocomplete="off"></label>
     <label class="field"><span>Matching</span><select name="match_mode">
       {% for key, label in [('contains', 'contains all words (Raw Black Metal, Black/Death Metal)'), ('exact', 'exact genre only'), ('regex', 'regular expression')] %}
       <option value="{{ key }}" {{ 'selected' if rule and rule.match_mode == key }}>{{ label }}</option>{% endfor %}
     </select></label>
-    <label class="field"><span>Sections</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>Comma-separated, e.g. MP3,FLAC. MP3 includes MP3-WEB, MP3-VINYL and so on.</small></label>
+    <label class="field"><span>Sections</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>Comma-separated, e.g. MP3,FLAC.<br>MP3 includes MP3-WEB, MP3-VINYL and so on.</small></label>
     <label class="field"><span>From</span><input type="date" name="date_from" value="{{ rule.date_from or '' if rule else '' }}"></label>
     <label class="field"><span>To</span><input type="date" name="date_to" value="{{ rule.date_to or '' if rule else '' }}"></label>
   </div>
