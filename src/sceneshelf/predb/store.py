@@ -26,6 +26,23 @@ GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, Non
 # the pre browser and watch rules, but never sort a release into a folder.
 APPROXIMATE = {"nfodbru", "m2v"}
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
+# predb.net's times for 2013 to 2023 are off by whole hours, up to four either way (time zone
+# mix-ups in its old imports); before and after they match the dump to the second. Such a time
+# sorts a release only when the folder would be the same anywhere within that margin, and any
+# exact source replaces it.
+PREDBNET_SHAKY = (1356998400, 1704067200)  # 2013-01-01 to 2024-01-01 UTC
+SHAKY_HOURS = 5
+# An existing pre time that an incoming one (source ?11) replaces.
+_REPLACEABLE = (f"((pre.source IN {_APPROX} AND ?11 NOT IN {_APPROX}) OR "
+                f"(pre.source='predbnet' AND pre.pretime >= {PREDBNET_SHAKY[0]} AND pre.pretime < {PREDBNET_SHAKY[1]} "
+                f"AND ?11 NOT IN {_APPROX} AND ?11 <> 'predbnet'))")
+
+
+def uncertain_hours(source: str | None, pretime: int | None) -> int:
+    """How many hours a pre time from this source may be off; 0 for an exact one."""
+    if source == "predbnet" and pretime and PREDBNET_SHAKY[0] <= pretime < PREDBNET_SHAKY[1]:
+        return SHAKY_HOURS
+    return 0
 Progress = Callable[[float, str], None]
 
 
@@ -49,9 +66,9 @@ class PreStore:
             "source, ext_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
             "?11,?10) "
             "ON CONFLICT(name) DO UPDATE SET "
-            f"pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR (pre.source IN {_APPROX} AND "
-            f"?11 NOT IN {_APPROX} AND excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
-            f"source=CASE WHEN pre.source IN {_APPROX} AND ?11 NOT IN {_APPROX} AND excluded.pretime IS NOT NULL "
+            f"pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR ({_REPLACEABLE} AND "
+            "excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
+            f"source=CASE WHEN {_REPLACEABLE} AND excluded.pretime IS NOT NULL "
             "THEN excluded.source ELSE pre.source END, "
             "section=COALESCE(pre.section, excluded.section), grp=COALESCE(pre.grp, excluded.grp), "
             "size=COALESCE(excluded.size, pre.size), files=COALESCE(excluded.files, pre.files), "
@@ -407,15 +424,21 @@ class PreResolver:
         self.predbnet = predbnet
 
     def resolve(self, name: str) -> PreInfo | None:
+        """The first exact pre time; a time that is only good to a few hours only when no source has better."""
+        fallback: PreInfo | None = None
         for source in self.order:
+            if source == "predbnet" and fallback and fallback.source == "predbnet":
+                continue  # already known from an earlier lookup: asking again gives the same time
             try:
                 info = self._try(source, name)
             except Exception as exc:  # one broken source must not stop the others
                 log.warning("pre lookup via %s failed for %s: %s", source, name, exc)
                 continue
-            if info:
+            if info and uncertain_hours(info.source, info.pretime):
+                fallback = fallback or info
+            elif info:
                 return info
-        return None
+        return fallback
 
     def _try(self, source: str, name: str) -> PreInfo | None:
         if source == "local":

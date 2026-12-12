@@ -26,7 +26,7 @@ from .library.health import CheckResult, HealthChecker
 from .library.safefs import SafeFS, SafetyError, replace_own_file
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
-from .predb.store import PreResolver, PreStore
+from .predb.store import PreResolver, PreStore, uncertain_hours
 from .scene import genres, srs
 from .scene import names as names_mod
 from .scene import nfo as nfo_mod
@@ -269,9 +269,10 @@ class SceneShelf:
                 self.db.execute("UPDATE releases SET genre=?, genre_exact=?, genre_source=? WHERE id=?",
                                 (genres.main(found[0]), found[0], found[1], release_id))
         pretime = row["pretime"]
-        if not pretime:
+        # A time only good to a few hours is looked up again: a dump or key added since gives the exact one.
+        if not pretime or uncertain_hours(row["pretime_source"], pretime):
             info = self.resolver().resolve(row["name"])
-            if info:
+            if info and (info.pretime, info.source) != (pretime, row["pretime_source"]):
                 pretime = info.pretime
                 self.db.execute("UPDATE releases SET pretime=?, pretime_source=? WHERE id=?",
                                 (info.pretime, info.source, release_id))
@@ -490,7 +491,8 @@ class SceneShelf:
                 use = s.unwanted_template
             plans.append(organize.plan_for(Path(root or default_root), src, use, s.sort_unknown_date, row["genre"],
                                            row["pretime"], s.timezone, s.sort_unknown_genre, s.genre_slash, row["id"],
-                                           release_date=row["release_date"], genre_exact=exact))
+                                           release_date=row["release_date"], genre_exact=exact,
+                                           margin_hours=uncertain_hours(row["pretime_source"], row["pretime"])))
         return plans
 
     def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False) -> str:

@@ -595,3 +595,13 @@ def test_predb_page_names_releases_without_a_genre_and_starts_a_gap_check(client
     assert "Comparing 2 days with m2v.ru" in r.text
     assert core.db.one("SELECT title, args FROM jobs WHERE kind='m2v-check'")["title"] == \
         "Compare 2015-03-10 to 2015-03-11 with m2v.ru"
+
+
+def test_shaky_predbnet_times_are_marked(client):
+    core = client.core
+    core.pre.upsert([("Shaky-Time-WEB-2016-GRP", "MP3", "GRP", 1459463400, 1, 1, 0, None, None, None),
+                     ("Exact-Time-WEB-2025-GRP", "MP3", "GRP", 1735700000, 1, 1, 0, None, None, None)], "predbnet")
+    page = client.get("/predb", params={"from": "2016-03-31", "to": "2016-03-31"}).text
+    assert "can be off by up to four hours" in page
+    page = client.get("/predb", params={"from": "2025-01-01", "to": "2025-01-01"}).text
+    assert "Exact-Time" in page.replace("<wbr>", "") and "can be off by up to four hours" not in page

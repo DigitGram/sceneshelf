@@ -818,3 +818,53 @@ def test_m2v_follow_up_stops_at_its_nfo_budget_and_goes_on_later(tmp_path, monke
     core.sync_m2v(Job())
     assert core.db.scalar("SELECT COUNT(*) FROM pre WHERE genre IS NOT NULL") == 2
     assert core.state_get("m2v.synced_to") == (today - timedelta(days=2)).isoformat()  # the last days stay open
+
+
+def test_predbnet_times_of_2013_to_2023_sort_only_when_the_folder_is_certain(tmp_path):
+    from sceneshelf.predb.store import uncertain_hours
+    end_of_march = 1459463400  # 2016-03-31 22:30 UTC: within four hours of April
+    mid_march = 1458043200  # 2016-03-15 12:00 UTC
+    assert uncertain_hours("predbnet", end_of_march) == 5
+    assert uncertain_hours("predbnet", 1735689600) == 0  # 2025: exact again
+    assert uncertain_hours("dump", end_of_march) == 0
+    plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{month}/{release}", "_Unsorted/{release}", None,
+                             end_of_march, "UTC", "_Unknown", "-", margin_hours=5)
+    assert plan.dst == tmp_path / "_Unsorted" / NAME and "too close" in plan.reason
+    plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{month}/{release}", "_Unsorted/{release}", None,
+                             mid_march, "UTC", "_Unknown", "-", margin_hours=5)
+    assert plan.dst == tmp_path / "2016" / "03" / NAME
+    # Only the tokens in the template count: a year folder is certain on the last day of March.
+    plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{release}", "_Unsorted/{release}", None,
+                             end_of_march, "UTC", "_Unknown", "-", margin_hours=5)
+    assert plan.dst == tmp_path / "2016" / NAME
+
+
+def test_an_exact_source_replaces_a_shaky_predbnet_time(db):
+    from sceneshelf.predb.store import PreResolver, PreStore
+    store = PreStore(db)
+    old, new = "Old-Album-WEB-2016-GRP", "New-Album-WEB-2025-GRP"
+    store.upsert([(old, None, None, 1459463400, None, None, 0, None, None, None),
+                  (new, None, None, 1735700000, None, None, 0, None, None, None)], "predbnet")
+
+    class Key:
+        has_key = True
+        calls: list[str] = []
+
+        def lookup(self, name):
+            self.calls.append(name)
+            return None
+
+    class Net:
+        def pretime(self, name):
+            raise AssertionError("predb.net was asked again")
+
+    key = Key()
+    resolver = PreResolver(store, ["local", "predatabase", "predbnet"], key, Net())
+    # No better source has it: the shaky time stays, and predb.net is not asked a second time.
+    assert resolver.resolve(old).pretime == 1459463400 and key.calls == [old]
+    assert resolver.resolve(new).pretime == 1735700000 and key.calls == [old]  # 2025 is exact
+    store.upsert([(old, "MP3", "GRP", 1459470600, None, None, 0, None, None, "dump:1"),
+                  (new, "MP3", "GRP", 1735703600, None, None, 0, None, None, "dump:2")], "dump")
+    assert (store.get(old).pretime, store.get(old).source) == (1459470600, "dump")
+    assert (store.get(new).pretime, store.get(new).source) == (1735700000, "predbnet")
+    assert resolver.resolve(old).source == "dump"

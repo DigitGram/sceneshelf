@@ -176,7 +176,7 @@
         <dt>Genre</dt><dd>{% if r.genre %}{{ r.genre }} <span class="muted small">{{ 'main genre' if exact else source_text.get(r.genre_source, 'from ' ~ r.genre_source) }}</span>{% else %}–{% endif %}
           <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/regenre"><button class="icon-btn" data-tip="Read the genre from the NFO and tags again" aria-label="Read the genre again">{{ icon('refresh') }}</button></form></dd>
         {% if exact %}<dt>Exact genre</dt><dd><a href="{{ base }}/library?q={{ exact|urlquote }}" data-tip="Every release with this genre">{{ exact }}</a> <span class="muted small">{{ source_text.get(r.genre_source, 'from ' ~ r.genre_source) }}</span></dd>{% endif %}
-        <dt>Pre time</dt><dd>{{ r.pretime|time('%Y-%m-%d %H:%M:%S') }}{% if r.pretime_source %} <span class="muted small">from {{ r.pretime_source }}</span>{% endif %}</dd>
+        <dt>Pre time</dt><dd>{{ r.pretime|time('%Y-%m-%d %H:%M:%S') }}{% if r.pretime_source %} <span class="muted small">from {{ r.pretime_source }}{% if uncertain_hours(r.pretime_source, r.pretime) %}, accurate only to about four hours{% endif %}</span>{% endif %}</dd>
         <dt>Released</dt><dd>{{ r.release_date or '–' }}{% if r.release_date_source %} <span class="muted small">{{ source_text.get(r.release_date_source, r.release_date_source) }}</span>{% endif %}</dd>
         {% if pre and pre.files %}<dt>At pre time</dt><dd>{{ pre.files }} files{% if pre.size %}, {{ pre.size }} MB{% endif %}</dd>{% endif %}
         {% if pre and pre.nuked and not nukes %}<dt>Nuke</dt><dd>{{ nuke_chip(nuke_state) }} {{ pre.reason if pre.reason != 'deleted' else '' }}</dd>{% endif %}

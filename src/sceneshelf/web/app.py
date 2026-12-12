@@ -36,6 +36,7 @@ from ..library import organize, release_info, scanner
 from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
 from ..predb.missing import export_csv, export_text
+from ..predb.store import uncertain_hours
 from ..scene import genres, names
 from ..sources import artistinfo
 from ..sources import discover as disc
@@ -150,6 +151,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
                                        if f.is_file())).hexdigest()[:10]
     templates.env.globals.update(genre_choices=lambda: pre_facets()["genres"])
+    templates.env.globals.update(uncertain_hours=uncertain_hours)
     templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
                                  settings_sections=SETTINGS_SECTIONS)
 

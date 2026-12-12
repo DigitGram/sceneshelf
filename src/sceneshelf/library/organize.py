@@ -9,7 +9,8 @@ Tokens: release, artist, title, group, year, month, day, date, genre (main genre
 from the ID3 list, folder-safe), genre_full (exact genre), family (Metal, Rock, ...),
 initial, source.
 Date tokens use the pre time in the configured time zone. A release without a
-pre time goes to ``sort_unknown_date`` instead.
+pre time goes to ``sort_unknown_date`` instead, and so does one whose pre time is
+only good to a few hours when the folder would differ within them.
 
 Every operation is written to the journal under a batch id, so a whole run can
 be undone.
@@ -73,10 +74,16 @@ class Plan:
         return self.src != self.dst
 
 
+def _date_values(pretime: int, tz: str) -> dict[str, str]:
+    moment = datetime.fromtimestamp(pretime, timezone.utc).astimezone(ZoneInfo(tz))
+    return {"year": f"{moment:%Y}", "month": f"{moment:%m}", "day": f"{moment:%d}", "date": f"{moment:%Y-%m-%d}"}
+
+
 def render(template: str, name: str, genre: str | None, pretime: int | None, tz: str,
            unknown_genre: str, slash: str = "-", release_date: str | None = None,
-           genre_exact: str | None = None) -> str:
-    """``genre`` is the main genre (ID3 list), ``genre_exact`` the genre as the NFO states it."""
+           genre_exact: str | None = None, margin_hours: int = 0) -> str:
+    """``genre`` is the main genre (ID3 list), ``genre_exact`` the genre as the NFO states it.
+    ``margin_hours``: how far the pre time may be off; the date must be the same anywhere within it."""
     exact = genre_exact or genre
     tokens = template_tokens(template)
     parsed = names.parse(name)
@@ -94,8 +101,12 @@ def render(template: str, name: str, genre: str | None, pretime: int | None, tz:
     if tokens & DATE_TOKENS:
         if not pretime:
             raise TemplateError("no pre time")
-        moment = datetime.fromtimestamp(pretime, timezone.utc).astimezone(ZoneInfo(tz))
-        values.update(year=f"{moment:%Y}", month=f"{moment:%m}", day=f"{moment:%d}", date=f"{moment:%Y-%m-%d}")
+        values.update(_date_values(pretime, tz))
+        used = tokens & DATE_TOKENS
+        for shift in (-margin_hours * 3600, margin_hours * 3600) if margin_hours else ():
+            other = _date_values(pretime + shift, tz)
+            if any(other[token] != values[token] for token in used):
+                raise TemplateError("pre time too close to a date change to be sure")
     if needed := tokens & RELEASED_TOKENS:
         released = dates.ReleaseDate.parse_stored(release_date)
         if released is None:
@@ -118,10 +129,11 @@ def sortable_name(name: str) -> bool:
 
 def plan_for(root: Path, src: Path, template: str, unknown_date_template: str, genre: str | None,
              pretime: int | None, tz: str, unknown_genre: str, slash: str, release_id: int | None = None,
-             release_date: str | None = None, genre_exact: str | None = None) -> Plan:
+             release_date: str | None = None, genre_exact: str | None = None, margin_hours: int = 0) -> Plan:
     name = src.name
     try:
-        rel = render(template, name, genre, pretime, tz, unknown_genre, slash, release_date, genre_exact)
+        rel = render(template, name, genre, pretime, tz, unknown_genre, slash, release_date, genre_exact,
+                     margin_hours)
         reason = ""
     except TemplateError as exc:
         rel = render(unknown_date_template, name, genre, None, tz, unknown_genre, slash, genre_exact=genre_exact)

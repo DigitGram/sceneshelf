@@ -129,7 +129,7 @@ Without a donation SceneShelf still works: [predb.net](https://predb.net) gives 
 
 [m2v.ru](https://m2v.ru) keeps the PreDB current without a key. Every few hours SceneShelf reads its day lists from where your PreDB ends, adds the pres it lacks and reads their genre from the NFO on each release page, slowly, one page every three seconds. **PreDB → Sources & import** also compares any stretch of days with m2v.ru, which finds the few pres a dump lacks and fills in missing genres.
 
-The dates of nfodb.ru and m2v.ru are days, not pre times (m2v.ru's days do not even end at midnight UTC), so these pres fill the PreDB and your watch rules but never decide where a release is sorted.
+The dates of nfodb.ru and m2v.ru are days, not pre times (m2v.ru's days do not even end at midnight UTC), so these pres fill the PreDB and your watch rules but never decide where a release is sorted. predb.net's times are exact before 2013 and from 2024 on; for 2013 to 2023 they can be off by up to four hours. Such a time sorts a release only when the folder would be the same anywhere within that margin, otherwise the release goes to the folder for unknown dates. A dump or a predataba.se key replaces such a time with the exact one.
 
 An NFO without a genre does not end the search: SceneShelf then asks predb.net, m2v.ru and nfodb.ru for their copy before it leaves the genre empty.
 
