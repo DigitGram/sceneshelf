@@ -691,3 +691,13 @@ def test_nuke_history_sets_the_current_state(db, tmp_path):
     assert [(h["status"], h["reason"], h["network"]) for h in history] == \
         [(1, "bad.tags", "LocalNet"), (0, "get.dirfix", "LocalNet")]
     assert store.import_nuke_dump(tmp_path / "nukehistory.sql.gz") == (5, 0)  # a second run changes nothing
+
+
+def test_nfodbru_finds_a_release_listed_without_its_group():
+    from datetime import date
+    from sceneshelf.sources.nfodbru import Entry, best_match
+    listed = [Entry(1, "Abide-Nostalgic_Ep-Sblr038-WEB-2015", date(2015, 3, 10), "Trance"),
+              Entry(2, "Abide-Nostalgic_Ep-Sblr038-WEB-2015-Pity", date(2015, 3, 10), "Trance")]
+    assert best_match(listed, "Abide-Nostalgic_EP-SBLR038-WEB-2015-PITY").site_id == 2  # same name, other case
+    assert best_match(listed[:1], "Abide-Nostalgic_EP-SBLR038-WEB-2015-PITY").site_id == 1  # group missing
+    assert best_match(listed, "Abide-Other-WEB-2015-PITY") is None

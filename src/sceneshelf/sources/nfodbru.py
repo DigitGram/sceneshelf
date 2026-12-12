@@ -58,6 +58,16 @@ def parse_rows(page: str) -> list[Entry]:
     return entries
 
 
+def best_match(entries: list[Entry], name: str) -> Entry | None:
+    """nfodb.ru's entry for a scene name: the same name (its case often differs), else the name without the group."""
+    wanted = name.lower()
+    exact = next((e for e in entries if e.name.lower() == wanted), None)
+    if exact or "-" not in wanted:
+        return exact
+    base = wanted.rsplit("-", 1)[0]
+    return next((e for e in entries if e.name.lower() == base), None)
+
+
 class NfodbRu:
     def __init__(self) -> None:
         self._http = http.client()
@@ -85,6 +95,15 @@ class NfodbRu:
             return parse_rows(self._get("", frelease=text, fyear="", do_search="Search"))
         except httpx.HTTPError:
             return []
+
+    def find(self, name: str) -> Entry | None:
+        """The entry of a scene release, also when nfodb.ru lists it without the group.
+
+        The search runs on the name without its group, which finds both spellings;
+        a name that matches exactly wins over one that only lacks the group.
+        """
+        base = name.rsplit("-", 1)[0] if "-" in name else name
+        return best_match(self.search(base), name)
 
     def nfo(self, site_id: int) -> bytes | None:
         """The raw NFO. nfodb.ru sets no daily limit, unlike srrdb."""

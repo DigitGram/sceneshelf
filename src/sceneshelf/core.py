@@ -203,7 +203,7 @@ class SceneShelf:
         """
         if self.settings.nfodbru_enabled:
             client = NfodbRu()
-            hit = next((e for e in client.search(name) if e.name.lower() == name.lower()), None)
+            hit = client.find(name)  # only a copy whose CRC matches srrdb's is used, so a group-less name is safe
             if hit and (data := client.nfo(hit.site_id)):
                 yield data
         predatabase = self.predatabase()
@@ -1207,8 +1207,8 @@ class SceneShelf:
             # nfodb.ru has no daily limit (srrdb has), but some of its names differ from the scene name.
             try:
                 client = NfodbRu()
-                site_id = int(ext_id[8:]) if known else next(
-                    (e.site_id for e in client.search(name) if e.name.lower() == name.lower()), None)
+                hit = None if known else client.find(name)
+                site_id = int(ext_id[8:]) if known else hit.site_id if hit else None
                 if site_id and (data := client.nfo(site_id)):
                     yield nfo_mod.decode(data), "nfodb.ru"
             except Exception as exc:
