@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 
 AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".m4a", ".wav", ".ape", ".wv", ".aac", ".opus"}
 MARKER_EXTS = AUDIO_EXTS | {".sfv"}
+P2P_DIR = "P2P"  # top folder of a library for P2P copies (album_requests.P2P_DIR)
 # NAS housekeeping folders that are never releases.
 SKIP_DIRS = {"@eaDir", "#recycle", "#snapshot", ".@__thumb", "lost+found", ".Trash-1000", "@Recycle"}
 
@@ -178,12 +179,15 @@ def sync(db: Database, roots: list[str], location: str = "library") -> dict:
             seen.add(key)
             parsed = names.parse(found.path.name)
             new += key not in known
+            # The P2P folder of the library holds copies from Soulseek, never scene releases.
+            origin = "p2p" if location == "library" and found.path.relative_to(root).parts[0] == P2P_DIR else None
             db.execute(
-                "INSERT INTO releases(name, path, location, artist, title, grp, year, files, size, seen_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET files=excluded.files, "
-                "size=excluded.size, seen_at=excluded.seen_at, location=excluded.location",
+                "INSERT INTO releases(name, path, location, artist, title, grp, year, files, size, seen_at, origin, "
+                "status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET files=excluded.files, "
+                "size=excluded.size, seen_at=excluded.seen_at, location=excluded.location, "
+                "origin=COALESCE(releases.origin, excluded.origin)",
                 (found.path.name, key, location, parsed.artist, parsed.title, parsed.group, parsed.year,
-                 found.files, found.size, now),
+                 found.files, found.size, now, origin, "p2p" if origin else "new"),
             )
     gone, held = 0, 0
     for root in roots:

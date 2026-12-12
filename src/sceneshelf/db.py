@@ -174,6 +174,25 @@ SCHEMA = [
     );
     CREATE INDEX pre_nuke_predb ON pre_nuke(predb_id);
     """,
+    # 11: requests (an album you want, from the scene, P2P or both) and where a release came from
+    """
+    CREATE TABLE requests (
+        id INTEGER PRIMARY KEY,
+        artist TEXT NOT NULL,
+        title TEXT,                                     -- NULL: the artist's next album
+        source TEXT NOT NULL DEFAULT 'both',            -- scene | p2p | both (whichever comes first)
+        format TEXT NOT NULL DEFAULT 'MP3',             -- MP3 | FLAC
+        keep_scene INTEGER NOT NULL DEFAULT 1,          -- the scene release replaces a P2P copy
+        state TEXT NOT NULL DEFAULT 'waiting',          -- waiting|scene-found|scene-grabbed|p2p-loading|choose|p2p|done
+        note TEXT,
+        found_title TEXT, tracks INTEGER, released TEXT, -- what the PreDB or iTunes told about the album
+        scene_name TEXT,
+        p2p_user TEXT, p2p_folder TEXT, p2p_files TEXT, p2p_path TEXT,
+        searched_at INTEGER,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );
+    ALTER TABLE releases ADD COLUMN origin TEXT;        -- NULL: scene; 'p2p': a P2P copy from a request
+    """,
 ]
 
 

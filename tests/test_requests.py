@@ -1,0 +1,183 @@
+import time
+from pathlib import Path
+
+from sceneshelf import album_requests as reqs
+from sceneshelf.core import SceneShelf
+from sceneshelf.integrations.slskd import Candidate
+from sceneshelf.predb import browse
+from sceneshelf.predb.missing import owned_sets
+from sceneshelf.settings import Env
+
+FOLDER = "Music\\Mgla\\2019 - Age of Excuse"
+FILES = [f"{FOLDER}\\0{i} - Age of Excuse {'I' * i}.mp3" for i in range(1, 7)]
+
+
+def candidate(files=FILES, folder=FOLDER, user="frost", rate=320, free=True):
+    return Candidate(user, folder, [{"filename": f, "size": 1000, "bitRate": rate} for f in files], 5.0, free)
+
+
+def test_names_and_titles_match_loosely():
+    assert reqs.ascii_words("Mgła") == ["Mgla"]
+    assert reqs.same_artist("Mgła", "Mgla") and not reqs.same_artist("Mgła", "Mglass")
+    assert reqs.same_title("Age of Excuse", "Age_Of_Excuse") and reqs.same_title("Age of Excuse", "Age of Excuse (Deluxe)")
+    assert not reqs.same_title("Age of Excuse", "Exercises in Futility")
+    assert reqs.same_title("Vol. 3: The Subliminal Verses (Special Edition)", "Vol_3_The_Subliminal_Verses")
+    assert not reqs.same_title("IV (Live)", "IV")  # too short to match from that side
+    assert reqs.is_flac("Mgla-Groza-CD-FLAC-2008-SCORN", "MP3")  # filed under MP3 by the PreDB
+    assert reqs.is_flac("X-Y-WEB-2020-GRP", "FLAC") and not reqs.is_flac("Mgla-Groza-2008-GRAVEWISH", "MP3-WEB")
+
+
+def test_the_next_album_skips_singles_and_older_albums():
+    req = reqs.AlbumRequest(1, "Mgła", None, "both", "MP3", True, "waiting", None, None, None, None, None,
+                            None, None, [], None, None, created_at=1_800_000_000)
+    assert not reqs.scene_fits(req, "Mgla-Exercises_In_Futility-WEB-2015-GRP", 1_400_000_000)
+    assert not reqs.scene_fits(req, "Mgla-Wolf-SINGLE-WEB-2027-GRP", 1_800_100_000)
+    assert reqs.scene_fits(req, "Mgla-New_Album-WEB-2027-GRP", 1_800_100_000)
+    assert reqs.scene_fits(req, "Mgla-Just_Before-WEB-2027-GRP", 1_800_000_000 - 3 * 86400)  # two weeks of grace
+    itunes = [{"wrapperType": "collection", "artistName": "Mgła", "collectionName": "Age of Excuse",
+               "trackCount": 6, "releaseDate": "2019-09-02T07:00:00Z"},
+              {"wrapperType": "collection", "artistName": "Mgła", "collectionName": "Wolf - Single",
+               "trackCount": 1, "releaseDate": "2027-02-01T07:00:00Z"},
+              {"wrapperType": "collection", "artistName": "Mgła", "collectionName": "New Album",
+               "trackCount": 8, "releaseDate": "2027-03-01T07:00:00Z"},
+              {"wrapperType": "collection", "artistName": "Mgła Tribute Band", "collectionName": "Covers",
+               "trackCount": 8, "releaseDate": "2027-01-01T07:00:00Z"}]
+    assert reqs.pick_itunes(itunes, "Mgla", None, req.since) == \
+        {"title": "New Album", "tracks": 8, "released": "2027-03-01"}
+    assert reqs.pick_itunes(itunes, "Mgla", "Age of Excuse", req.since)["tracks"] == 6
+
+
+def test_a_soulseek_folder_is_taken_only_when_everything_fits():
+    good = candidate()
+    assert reqs.pick_folder([good], "Mgła", "Age of Excuse", "MP3", 6) == (good, 1)
+    assert reqs.pick_folder([candidate(FILES[:5])], "Mgła", "Age of Excuse", "MP3", 6) == (None, 1)  # a track short
+    assert reqs.pick_folder([candidate(rate=128)], "Mgła", "Age of Excuse", "MP3", 6)[0] is None
+    assert reqs.pick_folder([good], "Mgła", "Age of Excuse", "FLAC", 6)[0] is None
+    other = candidate(folder="Music\\Mgla\\2015 - Exercises in Futility")
+    assert reqs.pick_folder([other], "Mgła", "Age of Excuse", "MP3", 6) == (None, 0)
+    busy = candidate(free=False, user="busy")
+    assert reqs.pick_folder([busy, good], "Mgła", "Age of Excuse", "MP3", 6)[0] is good  # a free slot first
+
+
+def test_transfer_states():
+    def t(state, done=1000):
+        return [{"filename": f, "state": state, "size": 1000, "bytesTransferred": done} for f in FILES]
+    assert reqs.transfer_state(t("Completed, Succeeded"), FILES) == ("done", 1.0)
+    assert reqs.transfer_state(t("InProgress", 500), FILES) == ("running", 0.5)
+    assert reqs.transfer_state(t("Completed, Errored", 10), FILES)[0] == "failed"
+    assert reqs.transfer_state([], FILES) == ("gone", 0.0)
+
+
+class FakeSlskd:
+    def __init__(self, found):
+        self.found, self.downloads, self.state = found, [], "InProgress"
+
+    def find(self, artist, title, files_expected=None, wait=25.0):
+        return self.found
+
+    def download(self, cand):
+        self.downloads.append(cand)
+
+    def transfers(self, username):
+        return [{"filename": f, "state": self.state, "size": 1000, "bytesTransferred": 1000} for f in FILES]
+
+
+def make_core(tmp_path, release):
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    (tmp_path / "inbox").mkdir()
+    core.settings_store.save({"library_paths": [str(release.parent)], "inbox_paths": [str(tmp_path / "inbox")]})
+    core.scan()
+    return core
+
+
+def test_p2p_first_then_the_scene_release_replaces_it(tmp_path, release, monkeypatch):
+    core = make_core(tmp_path, release)
+    slskd = FakeSlskd([candidate()])
+    monkeypatch.setattr(core, "slskd", lambda: slskd)
+    monkeypatch.setattr(core, "_itunes_album", lambda req: {"title": "Age of Excuse", "tracks": 6,
+                                                            "released": "2019-09-02"})
+    rid = core.add_request("Mgła", "Age of Excuse", "both", "MP3", True)
+    try:
+        core.add_request("mgla", "age of excuse")
+        raise AssertionError("a second request for the same album was accepted")
+    except ValueError:
+        pass
+
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    assert req.state == "p2p-loading" and slskd.downloads == [slskd.found[0]] and req.tracks == 6
+    core.check_requests()
+    assert reqs.load(core.db, rid).note == "downloading from frost: 100%"
+
+    # slskd is done: the folder sits in its download folder, an inbox folder
+    slskd.state = "Completed, Succeeded"
+    got = tmp_path / "inbox" / "2019 - Age of Excuse"
+    got.mkdir()
+    for f in FILES:
+        (got / f.rsplit("\\", 1)[1]).write_bytes(b"ID3" + f.encode())
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    p2p = release.parent / "P2P" / "Mgła" / "Mgła - Age of Excuse (2019)"
+    assert req.state == "p2p" and req.p2p_path == str(p2p) and len(list(p2p.iterdir())) == 6
+    row = core.db.one("SELECT * FROM releases WHERE path=?", (str(p2p),))
+    assert (row["origin"], row["status"]) == ("p2p", "p2p")
+
+    # a scan and a check leave the P2P copy alone, and it does not count as owning the scene release
+    core.scan()
+    core.check_release(row["id"])
+    row = core.db.one("SELECT * FROM releases WHERE path=?", (str(p2p),))
+    assert (row["origin"], row["status"]) == ("p2p", "p2p")
+    assert core.db.scalar("SELECT COUNT(*) FROM findings WHERE release_id=?", (row["id"],)) == 0
+    assert "mgla - age of excuse (2019)" not in owned_sets(core.db)[0]
+
+    # the scene release arrives: the request is done and the P2P copy goes to the trash folder
+    scene = release.parent / "Mgla-Age_Of_Excuse-WEB-2019-GRP"
+    scene.mkdir()
+    (scene / "01-mgla-age_of_excuse_i.mp3").write_bytes(b"ID3scene")
+    core.scan()
+    core.check_requests(network=False)
+    req = reqs.load(core.db, rid)
+    assert req.state == "done" and "trash folder" in req.note and not p2p.exists()
+    trashed = list((release.parent / ".sceneshelf-trash").rglob("Mgła - Age of Excuse (2019)"))
+    assert len(trashed) == 1 and len(list(trashed[0].iterdir())) == 6  # nothing lost
+    assert core.db.scalar("SELECT op FROM journal ORDER BY id DESC LIMIT 1") == "trash"
+    assert not (release.parent / "P2P").exists()  # the empty artist folders are gone too
+
+
+def test_the_next_album_comes_from_the_scene(tmp_path, release, monkeypatch):
+    core = make_core(tmp_path, release)
+    rid = core.add_request("Nordlicht", "", "scene")
+    now = int(time.time())
+    core.pre.upsert([("Nordlicht-Neues_Licht-PROMO-WEB-2026-EARLY", "MP3", "EARLY", now + 5, 1, 1, 0, None, None, None),
+                     ("Nordlicht-Altes_Album-WEB-2019-GRP", "MP3", "GRP", now - 400 * 86400, 1, 1, 0, None, None, None),
+                     ("Nordlicht-Lied-SINGLE-WEB-2026-GRP", "MP3", "GRP", now + 10, 1, 1, 0, None, None, None),
+                     ("Nordlicht-Neues_Licht-FLAC-2026-GRP", "FLAC", "GRP", now + 20, 1, 1, 0, None, None, None),
+                     ("Nordlicht-Neues_Licht-CD-FLAC-2026-OTHER", "MP3", "OTHER", now + 25, 1, 1, 0, None, None, None),
+                     ("Nordlicht-Neues_Licht-WEB-2026-GRP", "MP3", "GRP", now + 30, 1, 1, 0, None, None, None)],
+                    "test")
+    sent = []
+    monkeypatch.setattr("sceneshelf.core.usenet.make_downloader", lambda s: object())
+    monkeypatch.setattr("sceneshelf.core.usenet.make_indexers", lambda s: [object()])
+    monkeypatch.setattr(core, "grab_usenet", lambda name: sent.append(name) or "sent via test")
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    assert (req.state, req.scene_name, req.found_title) == \
+        ("scene-grabbed", "Nordlicht-Neues_Licht-WEB-2026-GRP", "Neues Licht")
+    assert sent == ["Nordlicht-Neues_Licht-WEB-2026-GRP"]
+    assert core.db.scalar("SELECT state FROM wanted WHERE name=?", (req.scene_name,)) == "wanted"
+    # the same answer through the full-text index
+    browse.build_index(core.db)
+    assert reqs.find_scene(core.db, req)["name"] == "Nordlicht-Neues_Licht-WEB-2026-GRP"
+
+
+def test_without_a_sure_folder_you_choose(tmp_path, release, monkeypatch):
+    core = make_core(tmp_path, release)
+    slskd = FakeSlskd([candidate(FILES[:4])])
+    monkeypatch.setattr(core, "slskd", lambda: slskd)
+    monkeypatch.setattr(core, "_itunes_album", lambda req: {"title": "Age of Excuse", "tracks": 6,
+                                                            "released": "2019-09-02"})
+    rid = core.add_request("Mgła", "Age of Excuse", "p2p")
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    assert req.state == "choose" and "choose one" in req.note and slskd.downloads == []
+    assert Path(release).exists()

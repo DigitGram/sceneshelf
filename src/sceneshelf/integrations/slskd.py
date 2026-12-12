@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
+from urllib.parse import quote
 
 from ..scene import names
 from ..sources import http
@@ -43,6 +44,16 @@ class Slskd:
     def search(self, release: str, files_expected: int | None = None, wait: float = 25.0) -> list[Candidate]:
         parsed = names.parse(release)
         text = f"{parsed.artist} {parsed.title}".strip() or release
+        return self._rank(self._search(text, wait), parsed, files_expected)
+
+    def find(self, artist: str, title: str, files_expected: int | None = None, wait: float = 25.0) -> list[Candidate]:
+        """Folders of an album by artist and title (a request has no scene name to go by)."""
+        from ..album_requests import ascii_words
+        text = " ".join(ascii_words(f"{artist} {title}")) or f"{artist} {title}"
+        return self._rank(self._search(text, wait), names.ReleaseName(raw="", artist=artist, title=title),
+                          files_expected)
+
+    def _search(self, text: str, wait: float) -> list[dict]:
         started = self._http.post(f"{self.url}/searches", json={"searchText": text}).json()
         search_id = started["id"]
         deadline = time.monotonic() + wait
@@ -51,8 +62,15 @@ class Slskd:
             if state.get("isComplete"):
                 break
             time.sleep(2)
-        responses = self._http.get(f"{self.url}/searches/{search_id}/responses").json()
-        return self._rank(responses, parsed, files_expected)
+        return self._http.get(f"{self.url}/searches/{search_id}/responses").json()
+
+    def transfers(self, username: str) -> list[dict]:
+        """Every download from one user that slskd still knows, with its state and progress."""
+        response = self._http.get(f"{self.url}/transfers/downloads/{quote(username, safe='')}")
+        if response.status_code == 404:
+            return []
+        response.raise_for_status()
+        return [f for d in response.json().get("directories", []) for f in d.get("files", [])]
 
     @staticmethod
     def _rank(responses: list[dict], parsed: names.ReleaseName, files_expected: int | None) -> list[Candidate]:
@@ -82,7 +100,8 @@ class Slskd:
 
     def download(self, candidate: Candidate) -> None:
         payload = [{"filename": f["filename"], "size": f.get("size", 0)} for f in candidate.files]
-        response = self._http.post(f"{self.url}/transfers/downloads/{candidate.username}", json=payload)
+        response = self._http.post(f"{self.url}/transfers/downloads/{quote(candidate.username, safe='')}",
+                                   json=payload)
         response.raise_for_status()
 
 

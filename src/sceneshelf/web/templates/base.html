@@ -16,7 +16,7 @@
     <div>SceneShelf<small>music scene library</small></div>
   </div>
   {% set links = [('dashboard','/','Dashboard'),('discover','/discover','Discover'),('library','/library','Library'),('inbox','/inbox','Inbox'),
-                  ('sorting','/sorting','Sorting'),('missing','/missing','Missing'),('predb','/predb','PreDB'),
+                  ('sorting','/sorting','Sorting'),('missing','/missing','Missing'),('requests','/requests','Requests'),('predb','/predb','PreDB'),
                   ('activity','/activity','Activity'),('settings','/settings','Settings')] %}
   {% for key, href, label in links %}
   <a class="nav {% if nav == key or (key == 'library' and nav == 'release') or (key == 'missing' and nav in ('rule','soulseek')) or (key == 'settings' and nav == 'settings_section') or (key == 'predb' and nav == 'predb_sources') %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>

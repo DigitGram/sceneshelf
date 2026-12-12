@@ -27,6 +27,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__
+from .. import album_requests
 from .. import backup as backups
 from ..core import SceneShelf
 from ..library import organize, release_info, scanner
@@ -256,6 +257,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "repair-all": ("repair", "Repair releases", core.repair_all),
             "discover": ("discover", "Look up upcoming releases", core.refresh_discover),
             "trash-foreign": ("trash-foreign", "Move foreign folders to the trash", core.trash_all_foreign),
+            "requests": ("requests", "Look after requests", core.check_requests),
         }
         if action not in titles:
             raise HTTPException(404)
@@ -523,6 +525,42 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "missing.html", reports=reports, wanted=wanted,
                       usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url))
 
+    # -- requests ----------------------------------------------------------------------
+    REQUEST_STATES = {"waiting": ("waiting", "queued"), "scene-found": ("pre is out", "wanted"),
+                      "scene-grabbed": ("Usenet", "grabbed"), "p2p-loading": ("downloading", "running"),
+                      "choose": ("choose a folder", "attention"), "p2p": ("P2P copy", "p2p"), "done": ("done", "done")}
+
+    @app.get("/requests", response_class=HTMLResponse)
+    def requests_page(request: Request):
+        s = core.settings
+        rows = core.db.query("SELECT * FROM requests ORDER BY state = 'done', CASE WHEN state = 'done' THEN -updated_at "
+                             "ELSE id END LIMIT 300")
+        return render(request, "requests.html", open=[r for r in rows if r["state"] != "done"],
+                      done=[r for r in rows if r["state"] == "done"][:30], states=REQUEST_STATES,
+                      sources=album_requests.SOURCES, formats=album_requests.FORMATS,
+                      usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url),
+                      prefill_artist=request.query_params.get("artist", ""),
+                      prefill_title=request.query_params.get("title", ""))
+
+    @app.post("/requests")
+    def request_add(request: Request, artist: str = Form(...), title: str = Form(""), source: str = Form("both"),
+                    format: str = Form("MP3"), keep_scene: str = Form("")):
+        try:
+            rid = core.add_request(artist, title, source, format, bool(keep_scene))
+        except ValueError as exc:
+            flash(request, str(exc), "error")
+            return back(request, "/requests")
+        core.jobs.submit("requests", "Look after requests", core.check_requests, key=str(rid))
+        flash(request, f"Request added: {artist.strip()} - {title.strip() or 'the next album'}. "
+                       "SceneShelf looks for it now and then every hour.")
+        return back(request, "/requests")
+
+    @app.post("/requests/{request_id}/delete")
+    def request_delete(request: Request, request_id: int):
+        core.db.execute("DELETE FROM requests WHERE id=?", (request_id,))
+        flash(request, "Request removed. Files it brought stay where they are.")
+        return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
+
     @app.post("/rules")
     def rule_save(request: Request, rule_id: int = Form(0), name: str = Form(...), genre: str = Form(...),
                   match_mode: str = Form("contains"), sections: str = Form("MP3"), date_from: str = Form(""),
@@ -594,15 +632,23 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     slsk_searches: dict[str, tuple[float, str, list]] = {}
 
     @app.get("/soulseek", response_class=HTMLResponse)
-    def soulseek(request: Request, name: str):
+    def soulseek(request: Request, name: str = "", request_id: int = Query(0, alias="request")):
         client = core.slskd()
         if client is None:
             flash(request, "Set up slskd in the settings first.", "error")
             return back(request)
-        pre = core.db.one("SELECT files FROM pre WHERE name=?", (name,))
+        req = album_requests.load(core.db, request_id) if request_id else None
+        if request_id and (req is None or not req.album):
+            flash(request, "This request has no album title yet.", "error")
+            return back(request)
+        if not req and not name:
+            raise HTTPException(404)
+        if req:
+            name = f"{req.artist} - {req.album}"
+        pre = core.db.one("SELECT files FROM pre WHERE name=?", (name,)) if not req else None
         expected = (pre["files"] - 3) if pre and pre["files"] and pre["files"] > 3 else None
         try:
-            candidates = client.search(name, expected)
+            candidates = client.find(req.artist, req.album, req.tracks or None) if req else client.search(name, expected)
         except Exception as exc:
             flash(request, f"slskd: {exc}", "error")
             return back(request)
@@ -611,8 +657,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         for token in [t for t, (ts, _, _) in slsk_searches.items() if now - ts > 3600]:
             del slsk_searches[token]
         token = secrets.token_urlsafe(12)
-        slsk_searches[token] = (now, name, candidates)
-        return render(request, "soulseek.html", name=name, candidates=candidates, token=token)
+        slsk_searches[token] = (now, f"request:{req.id}" if req else name, candidates)
+        return render(request, "soulseek.html", name=name, candidates=candidates, token=token, req=req)
 
     @app.post("/soulseek/download")
     def soulseek_download(request: Request, token: str = Form(...), index: int = Form(...)):
@@ -626,6 +672,15 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if client is None:
             flash(request, "Set up slskd in the settings first.", "error")
             return RedirectResponse("/settings/clients", status_code=303)
+        if name.startswith("request:"):
+            try:
+                core.start_p2p_download(int(name[8:]), cand)
+            except Exception as exc:
+                flash(request, f"slskd: {exc}", "error")
+                return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
+            flash(request, f"Download queued in slskd from {cand.username}. It goes to the P2P folder when it is "
+                           "complete.")
+            return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
         try:
             client.download(cand)
         except Exception as exc:

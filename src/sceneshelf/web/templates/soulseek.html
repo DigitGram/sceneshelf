@@ -22,6 +22,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if req %}<p class="small muted">The folder you choose goes to <code>P2P/{{ req.artist }}/</code> in your library once slskd has it{% if req.keep_scene and req.source == 'both' %}, and to the trash folder when the scene release arrives{% endif %}.</p>{% endif %}
   <p class="small muted">Soulseek folders are not always scene releases: look at the folder before you download it. SceneShelf does not treat them as verified.</p>
   {% else %}<p class="empty">No results.</p>{% endif %}
 </div>

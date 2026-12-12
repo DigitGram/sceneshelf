@@ -41,6 +41,7 @@
 - **Discover.** Covers of what is coming out in your genres over the next months, new albums by bands you already have, the latest pres your library lacks and the current charts. Upcoming albums come from MusicBrainz, charts from Deezer; a click puts a pre on the wanted list.
 - **Backups of its own data.** Once a day SceneShelf backs up your settings, the library state, findings, rules, the wanted list and the history, one file per weekday. **Settings → Backup** makes one on request, downloads it and restores it from the list or from an uploaded file. A restore saves the current state first, and the PreDB is left out: it comes back with a new import or sync.
 - **Find missing releases.** Watch rules such as “all MP3 Black Metal since 2014” list every release you do not have yet, month by month, and can send them to SABnzbd, NZBGet or Soulseek (slskd).
+- **Requests.** Ask for an album, or for an artist's next album before it has a title, and SceneShelf fetches it as soon as it is out: from the scene (the pre shows up in your PreDB and Usenet fetches it), from Soulseek through slskd, or from whichever comes first. A Soulseek folder is taken without asking only when artist, title, format and track count fit; otherwise you choose. P2P copies go into a folder of their own (`P2P/Artist/Artist - Album (Year)`), and when the scene release arrives, the P2P copy moves to the trash folder. **Discover** has a Request button on every upcoming album.
 
 SceneShelf does not search public torrent sites.
 
@@ -138,7 +139,7 @@ Genre matching is word-based: the rule “Black Metal” also finds “Atmospher
 
 **Indexers.** Any Newznab indexer works (**Settings → Indexers**). If you use **NZBHydra2** or **Prowlarr**, add just that one: it searches all your indexers at once. Only releases whose name matches exactly are grabbed.
 
-**Soulseek.** With [slskd](https://github.com/slskd/slskd), SceneShelf searches Soulseek and shows the results for you to pick. Nicotine+ cannot be controlled by other programs, but you can make its download folder an inbox folder: whatever you download there is checked and sorted in automatically.
+**Soulseek.** With [slskd](https://github.com/slskd/slskd), SceneShelf searches Soulseek and shows the results for you to pick; for requests it also downloads on its own when a folder fits. Make slskd's download folder one of SceneShelf's inbox folders, so it can pick up what slskd fetched. Nicotine+ cannot be controlled by other programs, but you can make its download folder an inbox folder: whatever you download there is checked and sorted in automatically.
 
 ## Sorting
 

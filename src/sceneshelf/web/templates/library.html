@@ -16,8 +16,8 @@
   {% if duplicates or status == 'duplicates' %}<a href="?status=duplicates&q={{ q|urlquote }}" class="{{ 'on' if status == 'duplicates' }}" data-tip="Releases that are in your library more than once">Duplicates<span class="n">{{ duplicates }}</span></a>{% endif %}
   {% if foreign_n or status == 'foreign' %}<a href="?status=foreign&q={{ q|urlquote }}" class="{{ 'on' if status == 'foreign' }}" data-tip="Releases with a folder inside that is no part of the release, such as an old script's backup folder">Foreign folders<span class="n">{{ foreign_n }}</span></a>{% endif %}
   {% if uploadable or status == 'upload' %}<a href="?status=upload&q={{ q|urlquote }}" class="{{ 'on' if status == 'upload' }}" data-tip="Intact releases with files srrdb lacks, or that srrdb does not know at all">For srrdb<span class="n">{{ uploadable }}</span></a>{% endif %}
-  {% for st in ['ok', 'repaired', 'unverified', 'new'] %}
-  <a href="?status={{ st }}&q={{ q|urlquote }}" class="{{ 'on' if status == st }}">{{ {'ok': 'OK', 'repaired': 'Repaired', 'unverified': 'Partly verified', 'new': 'Not checked'}[st] }}<span class="n">{{ counts.get(st, 0) }}</span></a>
+  {% for st in ['ok', 'repaired', 'unverified', 'new'] + (['p2p'] if counts.get('p2p') or status == 'p2p' else []) %}
+  <a href="?status={{ st }}&q={{ q|urlquote }}" class="{{ 'on' if status == st }}">{{ {'ok': 'OK', 'repaired': 'Repaired', 'unverified': 'Partly verified', 'new': 'Not checked', 'p2p': 'P2P'}[st] }}<span class="n">{{ counts.get(st, 0) }}</span></a>
   {% endfor %}
 </div>
 {% if status == 'foreign' and foreign %}
@@ -55,7 +55,7 @@
       <div class="cc-empty">{{ icon('music') }}</div>
       <img src="{{ base }}/release/{{ r.id }}/thumb" alt="" loading="lazy" decoding="async" onerror="this.remove()">
       {% set src = r.name|source %}{% if src %}<span class="cc-src src-{{ src|lower }}">{{ src }}</span>{% endif %}
-      {% set label = {'ok': 'OK, matches srrdb', 'repaired': 'Repaired', 'attention': 'Needs attention', 'unverified': 'Partly verified', 'new': 'Not checked yet', 'error': 'Check failed', 'imported': 'Imported'}.get(r.status, r.status) %}
+      {% set label = {'ok': 'OK, matches srrdb', 'repaired': 'Repaired', 'attention': 'Needs attention', 'unverified': 'Partly verified', 'new': 'Not checked yet', 'error': 'Check failed', 'imported': 'Imported', 'p2p': 'P2P copy'}.get(r.status, r.status) %}
       <span class="cc-dot {{ r.status }}" data-tip="{{ label }}{% if r.status_detail %}: {{ r.status_detail }}{% endif %}" aria-label="{{ label }}">{% if r.status in ('ok', 'repaired') %}{{ icon('check') }}{% elif r.status in ('attention', 'error') %}{{ icon('alert') }}{% elif r.status == 'new' %}{{ icon('clock') }}{% else %}{{ icon('info') }}{% endif %}</span>
     </div>
     <div class="cc-text">

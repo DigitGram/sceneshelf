@@ -55,6 +55,11 @@ def _safe(value: str) -> str:
     return value or "_"
 
 
+def safe_part(value: str) -> str:
+    """One folder name: no slashes or characters other systems refuse."""
+    return _safe(value)
+
+
 @dataclass(slots=True)
 class Plan:
     release_id: int | None

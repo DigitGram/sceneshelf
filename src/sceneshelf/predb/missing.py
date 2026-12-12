@@ -68,7 +68,7 @@ def _epoch(day: str | None, end: bool = False) -> int | None:
 
 
 def owned_sets(db: Database) -> tuple[set[str], set[str]]:
-    rows = db.query("SELECT name FROM releases")
+    rows = db.query("SELECT name FROM releases WHERE origin IS NULL")  # a P2P copy does not replace the scene
     exact = {r["name"].lower() for r in rows}
     albums = {names.parse(r["name"]).album_key for r in rows}
     return exact, albums

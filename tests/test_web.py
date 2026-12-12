@@ -481,9 +481,22 @@ def test_saving_an_upload_never_overwrites(tmp_path):
     assert target.read_bytes() == b"first" and [p.name for p in tmp_path.iterdir()] == ["predb.sql"]
 
 
+def test_requests_can_be_added_and_removed(client):
+    assert "No open requests" in client.get("/requests").text
+    r = client.post("/requests", data={"artist": "Mgła", "title": "", "source": "both", "format": "MP3",
+                                       "keep_scene": "1"}, headers={"referer": "/discover"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("/discover")  # back where you pressed it
+    page = client.get("/requests").text
+    assert "Mgła" in page and "the next album" in page and "scene replaces P2P" in page
+    r = client.post("/requests", data={"artist": "mgla"}, follow_redirects=True)
+    assert "already requested" in r.text
+    rid = client.core.db.scalar("SELECT id FROM requests")
+    client.post(f"/requests/{rid}/delete")
+    assert client.core.db.scalar("SELECT COUNT(*) FROM requests") == 0
+
+
 def test_parts_loaded_into_a_page_leave_its_message(client):
-    client.post("/wanted/add", data={"name": "Other-Missing_Album-WEB-2023-GRP"}, headers={"referer": "/discover"},
-                follow_redirects=False)
+    client.post("/requests", data={"artist": "Mgła"}, headers={"referer": "/discover"}, follow_redirects=False)
     rid = client.core.db.scalar("SELECT id FROM releases")
     client.get(f"/release/{rid}/nfo")  # a part, as a page loads it after itself
-    assert "wanted list" in client.get("/missing").text.split('class="flash', 1)[1][:200]
+    assert "Request added" in client.get("/requests").text

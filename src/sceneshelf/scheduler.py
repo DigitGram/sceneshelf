@@ -67,6 +67,9 @@ class Scheduler:
         if self._due("missing", s.missing_interval_hours):
             self._mark("missing")
             app.jobs.submit("missing", "Refresh wanted list", app.refresh_missing)
+        if self._due("requests", 1) and app.db.scalar("SELECT 1 FROM requests WHERE state != 'done' LIMIT 1"):
+            self._mark("requests")
+            app.jobs.submit("requests", "Look after requests", app.check_requests)
         if s.discover and self._due("discover", 24):
             self._mark("discover")
             app.jobs.submit("discover", "Look up upcoming releases", app.refresh_discover)
