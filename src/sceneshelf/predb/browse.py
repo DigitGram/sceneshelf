@@ -1,0 +1,165 @@
+"""Browse the pre database: filters, a full-text name index, day by day like a pre site.
+
+The name index (SQLite FTS5, words split at ``-``, ``_`` and ``.``) makes a
+search through millions of releases take milliseconds. It is built once in the
+background, in batches, so nothing else waits; until it is ready a plain (slow)
+substring search is used.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Callable
+from zoneinfo import ZoneInfo
+
+from ..db import Database
+
+PAGE = 100
+BATCH = 50_000
+READY_KEY = "_state.pre_fts_ready"
+CURSOR_KEY = "_state.pre_fts_built_to"
+
+TRIGGERS = """
+CREATE TRIGGER IF NOT EXISTS pre_fts_ai AFTER INSERT ON pre BEGIN
+  INSERT INTO pre_fts(rowid, name) VALUES (new.id, new.name);
+END;
+CREATE TRIGGER IF NOT EXISTS pre_fts_ad AFTER DELETE ON pre BEGIN
+  INSERT INTO pre_fts(pre_fts, rowid, name) VALUES ('delete', old.id, old.name);
+END;
+CREATE TRIGGER IF NOT EXISTS pre_fts_au AFTER UPDATE OF name ON pre BEGIN
+  INSERT INTO pre_fts(pre_fts, rowid, name) VALUES ('delete', old.id, old.name);
+  INSERT INTO pre_fts(rowid, name) VALUES (new.id, new.name);
+END;
+"""
+
+
+def index_ready(db: Database) -> bool:
+    return db.scalar("SELECT value FROM settings WHERE key=?", (READY_KEY,)) == "1"
+
+
+def build_index(db: Database, progress: Callable[[float, str], None] | None = None) -> str:
+    """Fill the name index in batches; picks up where an interrupted build stopped.
+
+    Rows up to the highest id at the start are indexed batch by batch, each in its
+    own short transaction. The triggers that keep the index current afterwards
+    are created together with the last catch-up batch, so no row is missed or
+    indexed twice.
+    """
+    if index_ready(db):
+        return "search index is ready"
+    top = db.scalar("SELECT MAX(id) FROM pre") or 0
+    done = int(db.scalar("SELECT value FROM settings WHERE key=?", (CURSOR_KEY,)) or 0)
+    while done < top:
+        upto = min(top, done + BATCH)
+        with db.tx() as conn:
+            conn.execute("INSERT INTO pre_fts(rowid, name) SELECT id, name FROM pre WHERE id > ? AND id <= ?",
+                         (done, upto))
+            conn.execute("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE "
+                         "SET value=excluded.value", (CURSOR_KEY, str(upto)))
+        done = upto
+        if progress:
+            progress(done / max(1, top), f"{done:,} of {top:,} names indexed")
+    with db.tx() as conn:
+        conn.execute("INSERT INTO pre_fts(rowid, name) SELECT id, name FROM pre WHERE id > ?", (done,))
+        for statement in TRIGGERS.split("END;"):  # executescript() would end the transaction
+            if statement.strip():
+                conn.execute(statement + "END;")
+        conn.execute("INSERT INTO settings(key, value) VALUES(?, '1') ON CONFLICT(key) DO UPDATE SET value='1'",
+                     (READY_KEY,))
+    return f"search index ready ({top:,} names)"
+
+
+def fts_query(text: str) -> str:
+    """User words to an FTS5 query: every word must appear, as a word prefix."""
+    words = [w for w in re.split(r"[\W_]+", text, flags=re.UNICODE) if w]
+    return " AND ".join(f'"{w}"*' for w in words)
+
+
+@dataclass
+class Filters:
+    q: str = ""
+    genre: str = ""
+    section: str = ""  # "MP3" includes MP3-WEB etc.; "MP3-WEB" is exact
+    group: str = ""
+    date_from: str = ""  # YYYY-MM-DD
+    date_to: str = ""
+    nuked: str = ""  # "" all | "yes" | "no"
+    have: str = ""  # "" all | "yes" | "no"
+
+    @property
+    def active(self) -> bool:
+        return any(getattr(self, f) for f in self.__dataclass_fields__)
+
+
+@dataclass
+class Day:
+    label: str
+    rows: list[dict] = field(default_factory=list)
+
+
+def _day_bounds(value: str, tz: ZoneInfo, end: bool = False) -> int | None:
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=tz)
+    except ValueError:
+        return None
+    return int(day.timestamp()) + (86400 if end else 0)
+
+
+def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day], bool, bool]:
+    """One page of releases, newest first, grouped by day. Returns (days, has_more, used_index)."""
+    tz = ZoneInfo(tz_name)
+    # Some pres carry impossible future times (nuked as "invalid.time"); they would top the list forever.
+    clauses, params = ["p.pretime <= ?"], [int(time.time()) + 86400]
+    join = ""
+    used_index = False
+    if f.q.strip():
+        query = fts_query(f.q)
+        if query and index_ready(db):
+            join = "JOIN pre_fts ON pre_fts.rowid = p.id"
+            clauses.append("pre_fts MATCH ?")
+            params.append(query)
+            used_index = True
+        else:
+            for word in re.split(r"\s+", f.q.strip()):
+                clauses.append("p.name LIKE ?")
+                params.append(f"%{word}%")
+    if f.genre.strip():
+        clauses.append("p.genre LIKE ?")
+        params.append(f"%{f.genre.strip()}%")
+    if f.section:
+        clauses.append("(p.section = ? OR p.section LIKE ?)")
+        params += [f.section.upper(), f.section.upper() + "-%"]
+    if f.group.strip():
+        clauses.append("p.grp = ? COLLATE NOCASE")
+        params.append(f.group.strip())
+    if f.date_from and (start := _day_bounds(f.date_from, tz)) is not None:
+        clauses.append("p.pretime >= ?")
+        params.append(start)
+    if f.date_to and (stop := _day_bounds(f.date_to, tz, end=True)) is not None:
+        clauses.append("p.pretime < ?")
+        params.append(stop)
+    if f.nuked == "yes":
+        clauses.append("p.nuked != 0")
+    elif f.nuked == "no":
+        clauses.append("p.nuked = 0")
+    owned = "EXISTS (SELECT 1 FROM releases r WHERE r.name = p.name COLLATE NOCASE AND r.location='library')"
+    if f.have == "yes":
+        clauses.append(owned)
+    elif f.have == "no":
+        clauses.append("NOT " + owned)
+    sql = (f"SELECT p.*, (SELECT r.id FROM releases r WHERE r.name = p.name COLLATE NOCASE "
+           f"AND r.location='library' LIMIT 1) AS owned_id FROM pre p {join} WHERE {' AND '.join(clauses)} "
+           f"ORDER BY p.pretime DESC LIMIT ? OFFSET ?")
+    rows = db.query(sql, (*params, PAGE + 1, max(0, page - 1) * PAGE))
+    has_more = len(rows) > PAGE
+    days: list[Day] = []
+    for row in rows[:PAGE]:
+        moment = datetime.fromtimestamp(row["pretime"] or 0, tz)
+        label = moment.strftime("%A, %d %B %Y")
+        if not days or days[-1].label != label:
+            days.append(Day(label))
+        days[-1].rows.append({**dict(row), "clock": moment.strftime("%H:%M")})
+    return days, has_more, used_index

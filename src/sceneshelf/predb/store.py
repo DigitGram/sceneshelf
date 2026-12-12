@@ -1,0 +1,335 @@
+"""Local music pre database: imports, lookups and genre enrichment.
+
+Genres are ranked by trust. A genre is only overwritten by a better source::
+
+    nfo (parsed from the NFO text)  >  id3 (tag of a local file)  >  predb (site field)
+      >  search (a predataba.se genre search found it; a placeholder until the NFO is read)
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from ..db import Database
+from ..scene import genres, nfo
+from ..sources import dumps
+from ..sources.predatabase import PreDatabase, PreEntry
+from ..sources.predbnet import PredbNet
+
+log = logging.getLogger(__name__)
+GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, None: 0}
+# Sources whose date is only the day a release was listed, not its pre time. They fill
+# the pre browser and watch rules, but never sort a release into a folder.
+APPROXIMATE = {"nfodbru"}
+Progress = Callable[[float, str], None]
+
+
+@dataclass(slots=True)
+class PreInfo:
+    name: str
+    pretime: int
+    source: str
+    genre: str | None = None
+
+
+class PreStore:
+    def __init__(self, db: Database):
+        self.db = db
+
+    # -- writes ----------------------------------------------------------------
+    def upsert(self, rows: list[tuple], source: str, genre_source: str = "predb") -> None:
+        """rows: (name, section, grp, pretime, size, files, nuked, reason, genre, ext_id)."""
+        self.db.connect().executemany(
+            "INSERT INTO pre(name, section, grp, pretime, size, files, nuked, reason, genre, genre_source, "
+            "source, ext_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
+            "?11,?10) "
+            "ON CONFLICT(name) DO UPDATE SET "
+            "pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR (pre.source='nfodbru' AND "
+            "excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
+            "source=CASE WHEN pre.source='nfodbru' AND excluded.pretime IS NOT NULL THEN excluded.source "
+            "ELSE pre.source END, "
+            "section=COALESCE(pre.section, excluded.section), grp=COALESCE(pre.grp, excluded.grp), "
+            "size=COALESCE(excluded.size, pre.size), files=COALESCE(excluded.files, pre.files), "
+            "nuked=MAX(pre.nuked, excluded.nuked), reason=COALESCE(excluded.reason, pre.reason), "
+            "genre=CASE WHEN pre.genre IS NULL THEN excluded.genre ELSE pre.genre END, "
+            "genre_source=CASE WHEN pre.genre IS NULL THEN excluded.genre_source ELSE pre.genre_source END, "
+            "ext_id=COALESCE(excluded.ext_id, pre.ext_id)",
+            [(*row, source, genre_source) for row in rows],
+        )
+
+    def set_genre(self, name: str, genre: str, source: str) -> bool:
+        row = self.db.one("SELECT genre_source FROM pre WHERE name=?", (name,))
+        if row is None or GENRE_RANK.get(source, 0) < GENRE_RANK.get(row["genre_source"], 0):
+            return False
+        self.db.execute("UPDATE pre SET genre=?, genre_source=? WHERE name=?", (genre, source, name))
+        return True
+
+    def merge_nfodbru(self, entries: list) -> tuple[int, int]:
+        """Take genres (and, for releases not known yet, names) from nfodb.ru.
+
+        nfodb.ru sometimes drops the group from a name, so ``Artist-Album-CD-2019``
+        also gives its genre to a known ``Artist-Album-CD-2019-GRP``.
+        Returns (genres added to known releases, new releases).
+        """
+        known = added = 0
+        conn = self.db.connect()
+        new_rows = []
+        for entry in entries:
+            if not genres.is_plausible(entry.genre):
+                continue
+            genre = genres.normalize(entry.genre)
+            targets = [entry.name] if conn.execute("SELECT 1 FROM pre WHERE name=?", (entry.name,)).fetchone() else [
+                r[0] for r in conn.execute("SELECT name FROM pre WHERE name >= ? AND name < ?",
+                                            (entry.name + "-", entry.name + "."))
+                if "-" not in r[0][len(entry.name) + 1:]]
+            if targets:
+                for name in targets:
+                    known += conn.execute(
+                        "UPDATE pre SET genre=?, genre_source='nfodbru' WHERE name=? AND "
+                        "(genre IS NULL OR genre_source IN ('search'))", (genre, name)).rowcount
+            else:
+                new_rows.append((entry.name, "MP3", None, entry.timestamp, None, None, 0, None, genre,
+                                 f"nfodbru:{entry.site_id}"))
+        if new_rows:
+            self.upsert(new_rows, "nfodbru", "nfodbru")
+            added = len(new_rows)
+        return known, added
+
+    def import_predb_dump(self, path: Path, sections: set[str], progress: Progress | None = None,
+                          start: int = 0, checkpoint: Callable[[int], None] | None = None,
+                          field_genres: bool = False) -> int:
+        """Import the pre list. ``start``/``checkpoint`` let a stopped import go on where it was."""
+        batch: list[tuple] = []
+        count = 0
+
+        def on_chunk(offset: int) -> None:
+            if batch:
+                with self.db.tx():
+                    self.upsert(batch, "dump")
+                batch.clear()
+            if checkpoint:
+                checkpoint(offset)
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(done / total, f"{count:,} music releases imported")
+
+        # One transaction per batch: progress stays visible, and a stopped import keeps what it has.
+        for row in dumps.iter_predb(path, sections, on_progress, start, on_chunk):
+            # The list's own genre is a loose tag mix ("Tribalhouse/Electroacoustic"); the NFO genre wins anyway.
+            genre = (genres.normalize(row.genre) if field_genres and row.genre and genres.is_plausible(row.genre)
+                     else None)
+            batch.append((row.name, row.section, row.group, row.pretime, row.size, row.files,
+                          int(row.nuked), row.reason, genre, f"dump:{row.id}"))
+            count += 1
+            if len(batch) >= 20000:
+                with self.db.tx():
+                    self.upsert(batch, "dump")
+                batch.clear()
+        if batch:
+            with self.db.tx():
+                self.upsert(batch, "dump")
+        return count
+
+    def import_nfo_dump(self, path: Path, progress: Progress | None = None, start: int = 0,
+                        checkpoint: Callable[[int], None] | None = None) -> int:
+        """Read genres from the NFO pack for releases imported from the predb dump."""
+        # Only the dump ids are held in memory (a bitmap), not the millions of names.
+        ids = dumps.IdSet()
+        for (ext_id,) in self.db.connect().execute(
+                "SELECT ext_id FROM pre WHERE ext_id LIKE 'dump:%' AND (genre_source IS NULL OR genre_source != 'nfo')"):
+            ids.add(int(ext_id[5:]))
+        found = 0
+        updates: list[tuple[str, str]] = []
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(done / total, f"{found:,} genres read from NFOs")
+
+        def flush() -> None:
+            with self.db.tx() as conn:
+                conn.executemany("UPDATE pre SET genre=?, genre_source='nfo' WHERE ext_id=?", updates)
+            updates.clear()
+
+        def on_chunk(offset: int) -> None:
+            if updates:
+                flush()
+            if checkpoint:
+                checkpoint(offset)
+
+        for dump_id, _filename, data in dumps.iter_nfos(path, ids, on_progress, start, on_chunk):
+            hit = nfo.extract_genre_bytes(data)
+            if hit:
+                updates.append((hit.genre, f"dump:{dump_id}"))
+                found += 1
+                if len(updates) >= 5000:
+                    flush()
+        if updates:
+            flush()
+        return found
+
+    def import_files_dump(self, path: Path, progress: Progress | None = None, start: int = 0,
+                          checkpoint: Callable[[int], None] | None = None) -> int:
+        """Read the exact file list of every music release from files.sql (for checks without srrdb)."""
+        ids = dumps.IdSet()
+        for (ext_id,) in self.db.connect().execute("SELECT ext_id FROM pre WHERE ext_id LIKE 'dump:%'"):
+            ids.add(int(ext_id[5:]))
+        batch: list[tuple[int, str, int]] = []
+        count = 0
+
+        def flush() -> None:
+            with self.db.tx() as conn:
+                conn.executemany("INSERT OR REPLACE INTO pre_file(predb_id, name, size) VALUES(?,?,?)", batch)
+            batch.clear()
+
+        def on_chunk(offset: int) -> None:
+            if batch:
+                flush()
+            if checkpoint:
+                checkpoint(offset)
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(done / total, f"{count:,} files of music releases read")
+
+        for predb_id, name, size in dumps.iter_files(path, ids, on_progress, start, on_chunk):
+            batch.append((predb_id, name, size))
+            count += 1
+            if len(batch) >= 50000:
+                flush()
+        if batch:
+            flush()
+        return count
+
+    def file_list(self, name: str) -> list[tuple[str, int]]:
+        """The released files of a release as (name, size), or [] when files.sql does not know it."""
+        return [(r["name"], r["size"]) for r in self.db.query(
+            "SELECT f.name, f.size FROM pre p JOIN pre_file f ON f.predb_id = CAST(substr(p.ext_id, 6) AS INTEGER) "
+            "WHERE p.name = ? AND p.ext_id LIKE 'dump:%'", (name,))]
+
+    def _store_entries(self, entries: list[PreEntry], genre: str | None = None) -> None:
+        self.upsert([(e.name, e.section, e.group, e.pretime, e.size, e.files, int(e.nuked), e.reason, genre,
+                      e.ext_id) for e in entries], "predatabase", "search")
+
+    def sync_latest(self, client: PreDatabase, section: str, since: int, progress: Progress | None = None) -> int:
+        """New pres of a section since ``since``. Their genres come later, from the NFOs."""
+        batch: list[PreEntry] = []
+        count = 0
+
+        def on_page(page: int, found: int) -> None:
+            if progress:
+                progress(0.0, f"{section}: page {page + 1}")
+
+        for entry in client.latest(section, since, on_page=on_page):
+            batch.append(entry)
+            if len(batch) >= 500:
+                self._store_entries(batch)
+                count += len(batch)
+                batch.clear()
+        self._store_entries(batch)
+        return count + len(batch)
+
+    def sync_genre(self, client: PreDatabase, genre: str, sections: list[str], since: int,
+                   progress: Progress | None = None) -> int:
+        """Everything predataba.se files under a genre, back to ``since``.
+
+        The genre filter there is loose, so the rows get ``genre`` only as a
+        placeholder (rank "search"); reading the NFO replaces it with the real one.
+        """
+        batch: list[PreEntry] = []
+        count = 0
+        total = 0
+
+        def on_page(page: int, found: int) -> None:
+            nonlocal total
+            total = total or found
+            if progress:
+                progress(min(1.0, page * 25 / max(1, total)), f"{genre}: page {page + 1}")
+
+        for entry in client.by_genre(genre, sections, since, on_page=on_page):
+            batch.append(entry)
+            if len(batch) >= 500:
+                self._store_entries(batch, genre)
+                count += len(batch)
+                batch.clear()
+        self._store_entries(batch, genre)
+        return count + len(batch)
+
+    def enrich_from_nfos(self, client: PreDatabase, sections: list[str], limit: int,
+                         progress: Progress | None = None) -> int:
+        """Read genres from predataba.se NFOs, newest first, at most ``limit`` per run.
+
+        Rows with only a placeholder genre come first, because watch rules count them.
+        """
+        clauses = " OR ".join("section=? OR section LIKE ?" for _ in sections) or "1"
+        params: list = []
+        for section in sections:
+            params += [section.upper(), section.upper() + "-%"]
+        rows = self.db.query(
+            "SELECT name, ext_id FROM pre WHERE nfo_tried=0 AND ext_id IS NOT NULL AND ext_id NOT LIKE 'dump:%' "
+            f"AND (genre_source IS NULL OR genre_source='search') AND ({clauses}) "
+            "ORDER BY genre_source IS NULL, pretime DESC LIMIT ?", (*params, limit))
+        found = 0
+        for index, row in enumerate(rows):
+            text = client.nfo(row["ext_id"])
+            hit = nfo.extract_genre(text) if text else None
+            if hit and self.set_genre(row["name"], hit.genre, "nfo"):
+                found += 1
+            self.db.execute("UPDATE pre SET nfo_tried=1 WHERE name=?", (row["name"],))
+            if progress and index % 25 == 0:
+                progress(index / max(1, len(rows)), f"reading NFO genres ({index}/{len(rows)})")
+        return found
+
+    # -- reads -----------------------------------------------------------------
+    def get(self, name: str) -> PreInfo | None:
+        row = self.db.one("SELECT name, pretime, source, genre FROM pre WHERE name=?", (name,))
+        if row and row["pretime"]:
+            return PreInfo(row["name"], row["pretime"], row["source"], row["genre"])
+        return None
+
+    def count(self) -> int:
+        return int(self.db.scalar("SELECT COUNT(*) FROM pre") or 0)
+
+
+class PreResolver:
+    """Find a pre time for a release name, trying the configured sources in order."""
+
+    def __init__(self, store: PreStore, order: list[str], predatabase: PreDatabase | None = None,
+                 predbnet: PredbNet | None = None):
+        self.store = store
+        self.order = order
+        self.predatabase = predatabase
+        self.predbnet = predbnet
+
+    def resolve(self, name: str) -> PreInfo | None:
+        for source in self.order:
+            try:
+                info = self._try(source, name)
+            except Exception as exc:  # one broken source must not stop the others
+                log.warning("pre lookup via %s failed for %s: %s", source, name, exc)
+                continue
+            if info:
+                return info
+        return None
+
+    def _try(self, source: str, name: str) -> PreInfo | None:
+        if source == "local":
+            info = self.store.get(name)
+            return info if info and info.source not in APPROXIMATE else None
+        if source == "predatabase" and self.predatabase and self.predatabase.has_key:
+            entry = self.predatabase.lookup(name)
+            if entry and entry.pretime:
+                self.store.upsert([(entry.name, entry.section, entry.group, entry.pretime, entry.size,
+                                    entry.files, int(entry.nuked), entry.reason, None, entry.ext_id)], "predatabase")
+                return PreInfo(entry.name, entry.pretime, "predatabase")
+        if source == "predbnet" and self.predbnet:
+            found = self.predbnet.pretime(name)
+            if found:
+                exact, pretime = found
+                self.store.upsert([(exact, None, None, pretime, None, None, 0, None, None, None)], "predbnet")
+                return PreInfo(exact, pretime, "predbnet")
+        return None
