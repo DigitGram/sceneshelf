@@ -913,7 +913,8 @@ class SceneShelf:
                     self.event("warn", "jobs", f"“{row['title']}” was interrupted by a restart. Start it again "
                                "when you are ready; finished parts are skipped.")
                 continue
-            if self.jobs.submit(kind, f"{row['title']} (continued)", func, key=args.get("folder", ""), args=args):
+            title = row["title"].removesuffix(" (continued)")  # a second restart adds no second suffix
+            if self.jobs.submit(kind, f"{title} (continued)", func, key=args.get("folder", ""), args=args):
                 started.append(row["title"])
         if started:
             self.event("info", "jobs", f"continued after a restart: {', '.join(started)}")
