@@ -1,0 +1,311 @@
+"""The only place where SceneShelf changes files in your folders.
+
+The rules, enforced here and checked by ``tests/test_safety.py``:
+
+* Nothing is ever deleted. Whatever SceneShelf takes away is renamed into
+  ``.sceneshelf-trash/`` at the top of the same library or inbox folder: instant,
+  on the same volume, and complete. Only you empty that folder.
+* Every path must lie strictly inside a configured library or inbox folder,
+  never be one of those folders itself, and never be inside the trash.
+* Folders are moved by rename only. Across volumes SceneShelf refuses instead
+  of copying and deleting.
+* A target that exists is never overwritten, with one exception: a small,
+  non-audio file inside a release (NFO, SFV, M3U, JPG) can be replaced after a
+  verified backup copy of the old one exists.
+* The only ``unlink`` removes the hardlink probe file this module created a
+  moment earlier.
+"""
+
+from __future__ import annotations
+
+import errno
+import logging
+import os
+import shutil
+import time
+import uuid
+import zlib
+from pathlib import Path
+from typing import Callable
+
+log = logging.getLogger(__name__)
+
+TRASH_DIR = ".sceneshelf-trash"
+PROBE_PREFIX = ".sceneshelf-probe-"
+AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".m4a", ".wav", ".ape", ".wv", ".aac", ".opus", ".mp2", ".wma", ".dsf"}
+MAX_REPLACE_BYTES = 32 * 1024 * 1024
+
+
+def _remove_empty_upwards(folder: Path, allowed: Callable[[Path], bool], levels: int = 8) -> None:
+    """The only rmdir in SceneShelf: it removes empty folders, going up while ``allowed`` says so."""
+    for _ in range(levels):
+        if not allowed(folder):
+            return
+        try:
+            folder.rmdir()  # only ever succeeds on an empty folder
+        except OSError:
+            return
+        folder = folder.parent
+
+
+class SafetyError(RuntimeError):
+    """SceneShelf refused a file operation that could lose data."""
+
+
+def _real(path: Path) -> Path:
+    return Path(os.path.realpath(path))
+
+
+class SafeFS:
+    def __init__(self, library_roots: list[str], inbox_roots: list[str]):
+        self.library = [Path(r) for r in library_roots if r]
+        self.inbox = [Path(r) for r in inbox_roots if r]
+
+    # -- where a path belongs -------------------------------------------------------
+    def root_of(self, path: Path, roots: list[Path] | None = None) -> Path | None:
+        """The configured folder that strictly contains ``path`` (never the folder itself)."""
+        real = _real(path)
+        for root in self.library + self.inbox if roots is None else roots:
+            real_root = _real(root)
+            if real != real_root and real_root in real.parents:
+                return real_root
+        return None
+
+    def _require(self, path: Path, roots: list[Path], what: str) -> Path:
+        root = self.root_of(path, roots)
+        if root is None:
+            raise SafetyError(f"{what}: {path} is not inside {', '.join(map(str, roots)) or 'a configured folder'}")
+        if TRASH_DIR in _real(path).relative_to(root).parts:
+            raise SafetyError(f"{what}: {path} is inside the trash folder")
+        return root
+
+    @property
+    def everywhere(self) -> list[Path]:
+        return self.library + self.inbox
+
+    # -- operations ----------------------------------------------------------------
+    def rename(self, src: Path, dst: Path) -> None:
+        """Move a folder or file by rename. Never overwrites, never crosses volumes."""
+        self._require(src, self.everywhere, "move")
+        self._require(dst, self.everywhere, "move")
+        if not os.path.lexists(src):
+            raise SafetyError(f"move: {src} does not exist")
+        if os.path.lexists(dst):
+            raise SafetyError(f"move: {dst} already exists")
+        real_src, real_dst = _real(src), _real(dst)
+        if real_src in real_dst.parents or real_dst in real_src.parents:
+            raise SafetyError(f"move: {src} and {dst} contain each other")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.rename(src, dst)
+        except OSError as exc:
+            if exc.errno == errno.EXDEV:
+                raise SafetyError(f"move: {src} and {dst} are on different volumes; SceneShelf only renames") from exc
+            raise
+
+    def to_trash(self, path: Path) -> Path:
+        """Take a file or folder away without losing it."""
+        root = self._require(path, self.everywhere, "trash")
+        rel = _real(path).relative_to(root)
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+        target = root / TRASH_DIR / f"{stamp}-{uuid.uuid4().hex[:6]}" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            if exc.errno == errno.EXDEV:
+                raise SafetyError(f"trash: {path} is on another volume than {root}; left in place") from exc
+            raise
+        log.info("moved to trash: %s -> %s", path, target)
+        return target
+
+    def from_trash(self, trashed: Path, dst: Path) -> None:
+        """Put something back from the trash folder (undo). Never overwrites."""
+        root = self.root_of(trashed, self.everywhere)
+        if root is None or TRASH_DIR not in _real(trashed).relative_to(root).parts:
+            raise SafetyError(f"untrash: {trashed} is not in a trash folder")
+        self._require(dst, self.everywhere, "untrash")
+        if os.path.lexists(dst):
+            raise SafetyError(f"untrash: {dst} already exists")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.rename(trashed, dst)
+        except OSError as exc:
+            if exc.errno == errno.EXDEV:
+                raise SafetyError(f"untrash: {trashed} and {dst} are on different volumes") from exc
+            raise
+        # The folders the item sat in inside the trash are empty now.
+        trash = root / TRASH_DIR
+        _remove_empty_upwards(trashed.parent, lambda f: f != trash and trash in f.parents)
+
+    def remove_empty_dirs(self, folder: Path) -> None:
+        """Remove now-empty folders upwards, stopping below the configured folder."""
+        def allowed(f: Path) -> bool:
+            root = self.root_of(f)
+            return root is not None and TRASH_DIR not in _real(f).relative_to(root).parts
+        _remove_empty_upwards(folder, allowed)
+
+    @staticmethod
+    def staging(dst: Path) -> Path:
+        """Hidden sibling a release is built in before it gets its real name."""
+        return dst.parent / f".{dst.name}.sceneshelf-partial"
+
+    def _stage(self, dst: Path, what: str) -> Path:
+        self._require(dst, self.library, what)
+        if os.path.lexists(dst):
+            raise SafetyError(f"{what}: {dst} already exists")
+        stage = self.staging(dst)
+        if os.path.lexists(stage):
+            self.to_trash(stage)  # left over from a crash: links or copies of a source that still exists
+        return stage
+
+    def link_tree(self, src: Path, dst: Path) -> None:
+        """Hardlink a release folder into the library (the download keeps seeding).
+
+        The links are made in a hidden folder that gets the release's name only
+        when it is complete, so a crash never leaves half a release behind.
+        """
+        self._require(src, self.everywhere, "hardlink")
+        stage = self._stage(dst, "hardlink")
+        try:
+            for root, _dirs, files in os.walk(src):
+                target = stage / Path(root).relative_to(src)
+                target.mkdir(parents=True, exist_ok=True)
+                for name in files:
+                    os.link(Path(root) / name, target / name)
+            self.rename(stage, dst)
+        except (OSError, SafetyError):
+            if os.path.lexists(stage):
+                self.to_trash(stage)  # only links of the source; nothing is lost
+            raise
+
+    def copy_tree(self, src: Path, dst: Path) -> None:
+        self._require(src, self.everywhere, "copy")
+        stage = self._stage(dst, "copy")
+        try:
+            shutil.copytree(src, stage, copy_function=shutil.copy2)
+            self.rename(stage, dst)
+        except (OSError, SafetyError):
+            if os.path.lexists(stage):
+                self.to_trash(stage)  # a partial copy; the source is untouched
+            raise
+
+    def write_new(self, target: Path, data: bytes) -> bool:
+        """Add a file to a release folder; never touches an existing file."""
+        self._require(target, self.library, "write")
+        try:
+            with open(target, "xb") as handle:
+                handle.write(data)
+            return True
+        except FileExistsError:
+            return False
+
+    def replace_small_file(self, folder: Path, relname: str, data: bytes, backup_dir: Path) -> tuple[Path, Path | None]:
+        """Replace one damaged small file of a release, keeping a verified backup of the old one.
+
+        The new file gets its own inode, so a seeding hardlinked copy stays as it is.
+        """
+        target = folder / relname
+        if _real(folder) not in _real(target).parents:
+            raise SafetyError(f"replace: {relname!r} points outside {folder}")
+        self._require(target, self.library, "replace")
+        if os.path.splitext(relname)[1].lower() in AUDIO_EXTS:
+            raise SafetyError(f"replace: {relname} is audio; SceneShelf never replaces audio")
+        if len(data) > MAX_REPLACE_BYTES:
+            raise SafetyError(f"replace: {relname} is too large for a repair")
+        backup = None
+        if os.path.lexists(target):
+            if not target.is_file() or target.is_symlink():
+                raise SafetyError(f"replace: {target} is not a plain file")
+            if target.stat().st_size > MAX_REPLACE_BYTES:
+                raise SafetyError(f"replace: {target} is too large for a repair")
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+            backup = backup_dir / folder.name / stamp / relname
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(target, backup)
+            if backup.stat().st_size != target.stat().st_size:
+                raise SafetyError(f"replace: the backup of {target} is incomplete; nothing changed")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:6]}.sceneshelf-tmp")
+        with open(tmp, "xb") as handle:
+            handle.write(data)
+        os.replace(tmp, target)
+        return target, backup
+
+    def restore_track(self, folder: Path, relname: str, chunks, size: int, crc32: int) -> tuple[Path, Path]:
+        """Rebuild one audio file (original tags around its own audio), proven bit-exact.
+
+        The rebuilt file is written next to the track and checked against the size and
+        CRC32 the SRS demands. Only then the current track goes into the trash folder
+        (a rename, so nothing is lost) and the rebuilt one takes its place. Any
+        mismatch leaves the track untouched.
+        """
+        target = folder / relname
+        if _real(folder) not in _real(target).parents:
+            raise SafetyError(f"restore: {relname!r} points outside {folder}")
+        self._require(target, self.library, "restore")
+        if not target.is_file() or target.is_symlink():
+            raise SafetyError(f"restore: {target} is not a plain file")
+        tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:6]}.sceneshelf-tmp")
+        written, crc = 0, 0
+        try:
+            with open(tmp, "xb") as handle:
+                for chunk in chunks:
+                    handle.write(chunk)
+                    written += len(chunk)
+                    crc = zlib.crc32(chunk, crc)
+                handle.flush()
+                os.fsync(handle.fileno())
+        except Exception:
+            if tmp.exists():
+                self.to_trash(tmp)
+            raise
+        if written != size or (crc & 0xFFFFFFFF) != (crc32 & 0xFFFFFFFF):
+            self.to_trash(tmp)
+            raise SafetyError(f"restore: the rebuilt {relname} does not match the SRS; nothing changed")
+        old = self.to_trash(target)
+        try:
+            self.rename(tmp, target)
+        except Exception:
+            self.from_trash(old, target)  # put the track back where it was
+            raise
+        return target, old
+
+    def probe_hardlink(self, src_dir: Path, dst_dir: Path) -> bool:
+        """Really try a hardlink: two bind mounts of one disk still fail with EXDEV."""
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        name = f"{PROBE_PREFIX}{uuid.uuid4().hex}"
+        probe_src, probe_dst = src_dir / name, dst_dir / name
+        created: list[Path] = []
+        try:
+            with open(probe_src, "xb"):
+                pass
+            created.append(probe_src)
+            os.link(probe_src, probe_dst)
+            created.append(probe_dst)
+            return True
+        except OSError:
+            return False
+        finally:
+            for path in created:  # only the empty probe files made just above
+                if path.name.startswith(PROBE_PREFIX):
+                    try:
+                        path.unlink()
+                    except OSError:
+                        pass
+
+    def trash_size(self) -> tuple[int, int]:
+        """(entries, bytes) waiting in the trash folders."""
+        entries, size = 0, 0
+        for root in self.everywhere:
+            trash = root / TRASH_DIR
+            if not trash.is_dir():
+                continue
+            for dirpath, _dirs, files in os.walk(trash):
+                for name in files:
+                    entries += 1
+                    try:
+                        size += os.lstat(os.path.join(dirpath, name)).st_size
+                    except OSError:
+                        pass
+        return entries, size
