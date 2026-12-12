@@ -1,0 +1,440 @@
+"""Health check of one release folder.
+
+Order of trust for the reference file list:
+
+1. srrdb ``details`` (names, sizes, CRCs; costs no download),
+2. an SRR file (in the folder, or in SceneShelf's SRR cache),
+3. the release's own SFV.
+
+Audio files are verified by CRC (cached by size and mtime). Small files that
+differ from the reference are judged by content (see ``scene.compare``); only
+for those does SceneShelf need the reference bytes, which come from an SRR. An
+SRR is downloaded at most once per release and kept.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable
+
+from .. import APP_NAME, __version__
+from ..db import Database
+from ..scene import compare, jpeg, m3u, sfv, srr, srs
+from ..sources.srrdb import Srrdb, SrrdbLimitReached, SrrdbRelease, SrrdbUnavailable
+from .scanner import AUDIO_EXTS
+
+log = logging.getLogger(__name__)
+
+SMALL_EXTS = {".sfv", ".nfo", ".m3u", ".m3u8", ".jpg", ".jpeg", ".png", ".cue", ".log", ".txt", ".diz"}
+IGNORED_LOCAL = {".srr", ".srs", ".part", ".!qb", ".tmp"}
+ISSUE_ACTIONS = {"replace", "retag", "review", "redownload"}
+UPLOAD_EXTS = {".nfo", ".sfv", ".m3u", ".m3u8", ".jpg", ".jpeg", ".png", ".cue", ".log"}  # what srrdb keeps
+REPAIR_ACTIONS = {"replace", "retag"}  # SceneShelf can fix these from the SRR
+
+
+@dataclass(slots=True)
+class Finding:
+    filename: str
+    kind: str
+    action: str  # keep | replace | retag | review | redownload | info
+    detail: str
+    upload_candidate: bool = False
+    data: bytes | None = field(default=None, repr=False)  # reference bytes for "replace"
+
+
+@dataclass(slots=True)
+class CheckResult:
+    status: str  # ok | attention | unverified | error
+    detail: str
+    reference: str  # srrdb | srr | files | sfv | none
+    findings: list[Finding]
+    srr_data: bytes | None = None  # an SRR worth caching (downloaded or created)
+    srr_origin: str = ""  # srrdb | own
+
+    @property
+    def to_repair(self) -> list[Finding]:
+        return [f for f in self.findings if f.action in REPAIR_ACTIONS and f.data is not None]
+
+
+class HealthChecker:
+    def __init__(self, db: Database, srrdb: Srrdb | None, srr_dir: Path, jpeg_policy: str = "prefer_larger",
+                 verify_audio: bool = True, create_own_srr: bool = True,
+                 own_for_srrdb: bool = False, srr_dirs: list[Path] | None = None,
+                 free_nfos: Callable[[str], Iterable[bytes]] | None = None,
+                 file_list: Callable[[str], list[tuple[str, int]]] | None = None):
+        self.db = db
+        self.file_list = file_list  # exact names and sizes from predataba.se's files.sql, when imported
+        self.free_nfos = free_nfos  # NFO copies from sources without a daily limit, tried before srrdb
+        self.srrdb = srrdb
+        self.srr_dir = srr_dir  # where new SRRs go
+        self.srr_dirs = list(dict.fromkeys([srr_dir, *(srr_dirs or [])]))  # where SRRs may already be
+        self.own_for_srrdb = own_for_srrdb
+        self.jpeg_policy = jpeg_policy
+        self.verify_audio = verify_audio
+        self.create_own_srr = create_own_srr
+
+    # -- helpers -------------------------------------------------------------
+    def crc(self, path: Path) -> str:
+        stat = path.stat()
+        row = self.db.one("SELECT size, mtime_ns, crc FROM crc_cache WHERE path=?", (str(path),))
+        if row and row["size"] == stat.st_size and row["mtime_ns"] == stat.st_mtime_ns:
+            return row["crc"]
+        value = sfv.crc32_file(path)
+        self.db.execute(
+            "INSERT INTO crc_cache(path, size, mtime_ns, crc) VALUES(?,?,?,?) ON CONFLICT(path) DO UPDATE "
+            "SET size=excluded.size, mtime_ns=excluded.mtime_ns, crc=excluded.crc",
+            (str(path), stat.st_size, stat.st_mtime_ns, value),
+        )
+        return value
+
+    def own_srr_path(self, name: str) -> Path:
+        """Where a new own SRR goes; an existing one may also be in an older SRR folder (see has_own_srr)."""
+        return self.srr_dir / f"{name}.sceneshelf.srr"
+
+    def has_own_srr(self, name: str) -> bool:
+        return any((d / f"{name}.sceneshelf.srr").is_file() for d in self.srr_dirs)
+
+    def cached_srr(self, name: str, folder: Path, include_own: bool = False) -> srr.Srr | None:
+        return self._find_srr(name, folder, include_own)[0]
+
+    def _find_srr(self, name: str, folder: Path, include_own: bool) -> tuple[srr.Srr | None, bool]:
+        """An SRR for the release: srrdb's (in the folder or cached), or SceneShelf's own.
+
+        SceneShelf's own SRR is a snapshot of the local files. It is a reference
+        only for releases srrdb does not know; it can never repair a file that
+        srrdb says is wrong, and matching it does not make a release verified.
+        Returns the SRR and whether it is SceneShelf's own.
+        """
+        candidates = [p for p in sorted(folder.glob("*.srr")) if not p.name.endswith(".sceneshelf.srr")]
+        candidates += [d / f"{name}.srr" for d in self.srr_dirs]
+        if include_own:
+            candidates += [d / f"{name}.sceneshelf.srr" for d in self.srr_dirs]
+        for path in candidates:
+            if path.is_file():
+                try:
+                    return srr.read_file(path), path.name.endswith(".sceneshelf.srr")
+                except srr.SrrError as exc:
+                    log.warning("ignoring broken SRR %s: %s", path, exc)
+        return None, False
+
+    @staticmethod
+    def local_files(folder: Path) -> dict[str, Path]:
+        """Map lower-case relative name -> path (subfolders such as CD1/ included)."""
+        out: dict[str, Path] = {}
+        for root, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "@"))]
+            for name in files:
+                path = Path(root) / name
+                rel = path.relative_to(folder).as_posix()
+                out[rel.lower()] = path
+        return out
+
+    # -- main ----------------------------------------------------------------
+    def check(self, folder: Path, allow_download: bool = True) -> CheckResult:
+        name = folder.name
+        local = self.local_files(folder)
+        findings: list[Finding] = []
+        details: SrrdbRelease | None = None
+        srrdb_error = ""
+        if self.srrdb:
+            try:
+                details = self.srrdb.details(name)
+            except SrrdbUnavailable as exc:
+                srrdb_error = f"srrdb unreachable: {exc}"
+        cached, cached_is_own = self._find_srr(name, folder, include_own=details is None)
+        srr_obj = cached
+        downloaded: bytes | None = None
+
+        # Reference: name -> (size or None, CRC or None)
+        reference: dict[str, tuple[int | None, str | None]] = {}
+        source = "none"
+        if details:
+            source = "srrdb"
+            # .srs/.srr entries are SRR contents, never files of the release folder.
+            reference = {f.name.lower(): (f.size, f.crc) for f in details.files
+                         if not f.name.lower().endswith((".srs", ".srr"))}
+        elif srr_obj and not cached_is_own:
+            source = "srr"
+            reference = self._srr_reference(srr_obj)
+        elif listed := (self.file_list(name) if self.file_list else []):
+            # Every released file with its exact size, as listed at pre time. The CRCs come from
+            # the release's own SFV (audio) and SceneShelf's own SRR (small files of the same size).
+            source = "files"
+            # A file listed without its folder (CD1/...) is matched by name, when that name is unique here.
+            by_base: dict[str, list[str]] = {}
+            for key in local:
+                by_base.setdefault(key.rsplit("/", 1)[-1], []).append(key)
+            for fname, size in listed:
+                key = fname.lower()
+                if key not in local and "/" not in key and len(by_base.get(key, [])) == 1:
+                    key = by_base[key][0]
+                reference[key] = (size, None)
+            known: dict[str, tuple[int | None, str | None]] = {}
+            if srr_obj:
+                known.update(self._srr_reference(srr_obj))
+            for key, path in local.items():
+                if key.endswith(".sfv"):
+                    prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
+                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
+                        known.setdefault((prefix + fname).lower(), (None, crc))
+            for key, (size, _) in reference.items():
+                ref_size, crc = known.get(key, (None, None))
+                if crc and ref_size in (None, size):
+                    reference[key] = (size, crc)
+        elif srr_obj:
+            source = "srr"
+            reference = self._srr_reference(srr_obj)
+        else:
+            for key, path in local.items():
+                if key.endswith(".sfv"):
+                    source = "sfv"
+                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
+                        prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
+                        reference[(prefix + fname).lower()] = (None, crc)
+
+        def load_srr() -> srr.Srr | None:
+            nonlocal srr_obj, downloaded
+            if srr_obj is None and allow_download and self.srrdb and details:
+                try:
+                    downloaded = self.srrdb.download_srr(details.name)
+                    srr_obj = srr.read(downloaded)
+                except (SrrdbLimitReached, SrrdbUnavailable, FileNotFoundError, srr.SrrError) as exc:
+                    log.info("no SRR for %s: %s", name, exc)
+            return srr_obj
+
+        free_cache: list[bytes] | None = None
+
+        def free_nfo(fname: str) -> bytes | None:
+            """An NFO from nfodb.ru or predataba.se, used only when it is byte for byte the released one."""
+            nonlocal free_cache
+            size, crc = reference.get(fname, (None, None))
+            if not (fname.endswith(".nfo") and crc and self.free_nfos):
+                return None
+            if free_cache is None:
+                try:
+                    free_cache = list(self.free_nfos(name))
+                except Exception as exc:  # a free source failing must not stop the check
+                    log.info("free NFO sources for %s: %s", name, exc)
+                    free_cache = []
+            for data in free_cache:
+                if sfv.crc32_bytes(data) == crc.upper() and (size is None or len(data) == size):
+                    return data
+            return None
+
+        def reference_bytes(fname: str) -> bytes | None:
+            # srrdb's SRR downloads count against a daily limit, so take an exact free copy first.
+            if (data := free_nfo(fname)) is not None:
+                return data
+            item = load_srr().get(fname) if load_srr() else None
+            return item.data if item else None
+
+        def track_srs(fname: str, path: Path) -> bytes | None:
+            """The SRS of an audio file whose audio is intact and only its tags changed."""
+            container = load_srr()
+            if container is None:
+                return None
+            base = os.path.basename(fname).lower()
+            for item in container.by_extension(".srs"):
+                try:
+                    info = srs.read(item.data)
+                except (srs.SrsError, struct.error):
+                    continue
+                if info.name.lower() == base and srs.matches(info, path):
+                    return item.data
+            return None
+
+        # 1) files the reference knows about
+        for key, (size, crc) in reference.items():
+            ext = os.path.splitext(key)[1]
+            path = local.get(key)
+            if ext in AUDIO_EXTS:
+                if path is None:
+                    findings.append(Finding(key, "missing", "redownload", "audio file is missing"))
+                    continue
+                if size is not None and path.stat().st_size != size:
+                    kind, detail = "size_mismatch", f"size {path.stat().st_size} instead of {size}"
+                elif self.verify_audio and crc and self.crc(path) != crc:
+                    kind, detail = "crc_mismatch", "audio CRC does not match"
+                else:
+                    continue
+                if key.endswith(".mp3") and (data := track_srs(key, path)) is not None:
+                    findings.append(Finding(key, "tags_changed", "retag",
+                                            "the audio is intact, only the tags were changed; "
+                                            "the original tags can be restored from the SRS", data=data))
+                else:
+                    findings.append(Finding(key, kind, "redownload", detail))
+                continue
+            if path is None:
+                data = reference_bytes(key)
+                if data is not None:
+                    findings.append(Finding(key, "missing", "replace", "file is missing; an exact copy can be restored",
+                                            data=data))
+                else:
+                    findings.append(Finding(key, "missing", "review",
+                                            "file is missing; no SRR yet (srrdb's daily download limit?)" if details else
+                                            "file is missing; it can be restored once srrdb has the release"))
+                continue
+            if crc and self.crc(path) == crc:
+                continue
+            if crc is None and size is not None and path.stat().st_size == size:
+                # The size matches, but a pre-allocated download has the right size and only zeros in it.
+                findings.extend(self._standalone(key, path, local))
+                continue
+            data = reference_bytes(key)
+            if data is None:
+                if crc is None:
+                    findings.append(Finding(key, "size_mismatch", "review",
+                                            f"size {path.stat().st_size} instead of {size} (PreDB file list); "
+                                            "a repair needs srrdb's SRR"))
+                else:
+                    findings.append(Finding(key, "crc_mismatch", "review",
+                                            "differs from srrdb; checking the content needs the SRR, which is not downloaded yet"))
+                continue
+            verdict = compare.compare(key, path.read_bytes(), data, self.jpeg_policy)
+            findings.append(Finding(key, verdict.kind.value, verdict.action.value, verdict.reason,
+                                    verdict.upload_candidate,
+                                    data if verdict.action == compare.Action.REPLACE else None))
+
+        # 2) local files the reference does not know
+        pre_listed: dict[str, int] | None = None
+        if source == "srrdb" and self.file_list:
+            pre_listed = {fname.lower().rsplit("/", 1)[-1]: size for fname, size in self.file_list(name)} or None
+        for key, path in local.items():
+            ext = os.path.splitext(key)[1]
+            if key in reference or ext in IGNORED_LOCAL:
+                continue
+            if source == "none" or (source == "sfv" and ext in SMALL_EXTS):
+                findings.extend(self._standalone(key, path, local))
+            elif source == "srrdb" and self._srrdb_lacks(key, path, reference, name, pre_listed):
+                damage = self._standalone(key, path, local)
+                findings.extend(damage or [Finding(key, "not_on_srrdb", "info",
+                                                   "srrdb does not have this file yet; you can upload it",
+                                                   upload_candidate=True)])
+            elif reference:
+                findings.append(Finding(key, "unknown_file", "info", "not part of the release"))
+
+        if source in ("none", "sfv"):
+            findings.extend(self._sfv_less_checks(local, reference))
+
+        # 3) SRR worth caching: downloaded, or created from a verified release.
+        srr_data, origin = None, ""
+        if downloaded:
+            srr_data, origin = downloaded, "srrdb"
+        # srrdb's own SRR (with SRS) can be fetched whenever a repair needs it, so a snapshot of a release
+        # srrdb has only saves that download, at about 1 MB per release: off unless asked for.
+        elif (cached is None and self.create_own_srr
+              and source in (("srrdb", "files", "sfv") if self.own_for_srrdb else ("files", "sfv"))
+              and not self.has_own_srr(name)
+              and not any(f.action in ISSUE_ACTIONS for f in findings)):
+            srr_data, origin = self.build_srr(folder, local), "own"
+
+        issues = [f for f in findings if f.action in ISSUE_ACTIONS]
+        if issues:
+            status = "attention"
+            detail = f"{len(issues)} issue{'s' if len(issues) != 1 else ''}"
+        elif source == "srrdb":
+            status, detail = "ok", "matches srrdb"
+        elif source == "files":
+            status, detail = "ok", "complete: every file matches the PreDB file list in name and size" + (
+                ", audio checked against the SFV" if any(c for _, c in reference.values()) else "")
+        elif source == "srr" and cached_is_own:
+            status, detail = "unverified", "unchanged since SceneShelf first saw it; release not on srrdb"
+        elif source == "srr":
+            status, detail = "ok", "matches SRR"
+        elif source == "sfv":
+            status, detail = "unverified", "SFV checks out; release not on srrdb" + (f" ({srrdb_error})" if srrdb_error else "")
+        else:
+            status, detail = "unverified", "no SFV and no srrdb entry"
+        return CheckResult(status, detail, source, findings, srr_data, origin)
+
+    @staticmethod
+    def _srrdb_lacks(key: str, path: Path, reference: dict, release: str,
+                     pre_listed: dict[str, int] | None) -> bool:
+        """Is this a scene file of the release that srrdb is missing (and not something a user added)?"""
+        ext = os.path.splitext(key)[1]
+        if ext not in UPLOAD_EXTS or path.stat().st_size > 16 * 1024 * 1024:
+            return False
+        if pre_listed is not None:  # the PreDB file list says exactly what was released
+            return pre_listed.get(key.rsplit("/", 1)[-1]) == path.stat().st_size
+        if any(os.path.splitext(other)[1] == ext for other in reference):
+            return False  # srrdb has its own file of this kind; a second one is more likely an addition
+        base = key.rsplit("/", 1)[-1]
+        artist = release.split("-", 1)[0].lower()
+        return base.startswith(("00-", "000-", "00_")) or (len(artist) > 2 and base.startswith(artist))
+
+    @staticmethod
+    def _srr_reference(container: srr.Srr) -> dict[str, tuple[int | None, str | None]]:
+        reference: dict[str, tuple[int | None, str | None]] = {}
+        for item in container.stored:
+            if not item.name.lower().endswith(".srs"):
+                reference[item.name.lower()] = (item.size, sfv.crc32_bytes(item.data))
+        for sfv_file in container.by_extension(".sfv"):
+            for fname, crc in sfv.parse_bytes(sfv_file.data).items():
+                reference.setdefault(fname.lower(), (None, crc))
+        return reference
+
+    def _standalone(self, key: str, path: Path, local: dict[str, Path]) -> list[Finding]:
+        """Checks that need no reference at all."""
+        ext = os.path.splitext(key)[1]
+        data = path.read_bytes()
+        if ext in {".jpg", ".jpeg"}:
+            result = jpeg.check(data)
+            if not result.ok:
+                return [Finding(key, f"jpeg_{result.status}", "review", result.detail)]
+        elif ext in {".nfo", ".txt"} and b"\x00" * 64 in data:
+            return [Finding(key, "zero_filled", "review", "contains zero-filled blocks")]
+        elif ext in {".m3u", ".m3u8"}:
+            missing = [e for e in m3u.entries(data) if e not in local]
+            if missing:
+                return [Finding(key, "playlist_broken", "info", f"{len(missing)} playlist entries not found")]
+        return []
+
+    def _sfv_less_checks(self, local: dict[str, Path], reference: dict) -> list[Finding]:
+        out = []
+        audio = [k for k in local if os.path.splitext(k)[1] in AUDIO_EXTS]
+        if not any(k.endswith(".sfv") for k in local):
+            out.append(Finding("*.sfv", "no_sfv", "info", "release has no SFV"))
+        if not any(k.endswith(".nfo") for k in local):
+            out.append(Finding("*.nfo", "no_nfo", "info", "release has no NFO"))
+        for key in audio:
+            if reference and key not in reference:
+                out.append(Finding(key, "not_in_sfv", "info", "audio file not listed in the SFV"))
+        return out
+
+    def build_srr(self, folder: Path, local: dict[str, Path] | None = None) -> bytes:
+        """Create an SRR the way pyReScene does for music releases.
+
+        It stores the small files and one SRS per MP3 track (its tags, size, CRC and an
+        audio signature), so changed tags can later be restored bit for bit. A track
+        that fails its SFV gets no SRS: it would preserve the damage.
+        """
+        local = local or self.local_files(folder)
+        stored = [srr.StoredFile(path.relative_to(folder).as_posix(), path.read_bytes())
+                  for key, path in sorted(local.items())
+                  if os.path.splitext(key)[1] in SMALL_EXTS and path.stat().st_size < 16 * 1024 * 1024]
+        expected: dict[str, str] = {}
+        for key, path in local.items():
+            if key.endswith(".sfv"):
+                expected.update({os.path.basename(f).lower(): c for f, c in sfv.parse_bytes(path.read_bytes()).items()})
+        taken: set[str] = set()
+        for key, path in sorted(local.items()):
+            if not key.endswith(".mp3"):
+                continue
+            want = expected.get(os.path.basename(key))
+            if want and self.crc(path) != want:
+                continue
+            try:
+                data = srs.create_mp3(path)
+            except (OSError, srs.SrsError) as exc:
+                log.info("no SRS for %s: %s", path, exc)
+                continue
+            name = srs.srs_name(path.name, taken)
+            taken.add(name.lower())
+            stored.append(srr.StoredFile(name, data))
+        # pyReScene's order for music: NFO first, then by name.
+        stored.sort(key=lambda s: "-" if s.name.lower().endswith(".nfo") else s.name)
+        return srr.write(stored, f"{APP_NAME} {__version__}")
