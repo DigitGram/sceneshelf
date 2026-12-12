@@ -220,18 +220,22 @@ def iter_nukes(path: Path, wanted: Callable[[int], bool], progress: ProgressFn |
                               unescape(m.group(4)) if m.group(4) != b"NULL" else None, _opt_int(m.group(5)))
 
 
+KINDS = {"predb": "predb", "nfosdb": "nfo", "nfodb": "nfo", "files": "files", "nukehistory": "nukes"}
+
+
 def dump_kind(path: Path) -> str | None:
     """What a predataba.se dump file is, from its table: "predb", "nfo", "files", "nukes" or None (not used)."""
-    table = _table_name(path)
-    if table == "nukehistory":
-        return "nukes"
-    if table == "predb":
-        return "predb"
-    if table in ("nfosdb", "nfodb"):
-        return "nfo"
-    if table == "files":
-        return "files"
-    return None
+    return KINDS.get(_table_name(path) or "")
+
+
+def sniff_kind(head: bytes) -> str | None:
+    """The kind of a dump from its first bytes (plain or gzip), before it is saved anywhere."""
+    if head[:2] == b"\x1f\x8b":
+        try:
+            head = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(head, 256 * 1024)
+        except zlib.error:
+            return None
+    return KINDS.get(_table_in(head) or "")
 
 
 def nfo_format(path: Path) -> str:
@@ -242,6 +246,10 @@ def _table_name(path: Path) -> str | None:
     stream, _ = open_dump(path)
     with stream:
         head = stream.read(256 * 1024)
+    return _table_in(head)
+
+
+def _table_in(head: bytes) -> str | None:
     m = re.search(rb"CREATE TABLE `?(\w+)`?", head) or re.search(rb"INSERT INTO `?(\w+)`?", head)
     return m.group(1).decode() if m else None
 

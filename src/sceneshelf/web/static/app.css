@@ -729,3 +729,9 @@ td.name .chip { margin-left: 6px; }
 .nuke-line .nk-mod .dot { background: rgb(245 158 11 / .16); color: #fbbf24; }
 .nuke-line .nk-del .dot, .nuke-line .nk-other .dot { background: var(--panel-2); color: var(--muted); }
 .nuke-line .mono { word-break: break-all; }
+
+/* PreDB → Sources: dump upload */
+.dump-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 16px; }
+.dump-upload input[type=file] { display: none; }
+.dump-upload progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.dump-upload label.disabled { pointer-events: none; opacity: .6; }

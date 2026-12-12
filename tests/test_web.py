@@ -436,3 +436,46 @@ def test_nuke_history_and_release_tags_are_shown(client, release):
     assert "Nuke history" in page and "get.dirfix" in page and "LocalNet" in page and "unnuked" in page
     listing = client.get("/predb").text
     assert "unnuked" in listing and "nuked: dupe" in listing and "PROPER" in listing
+
+
+def test_uploaded_dumps_are_recognised_saved_once_and_imported(client):
+    import gzip
+    core = client.core
+    core.db.execute("UPDATE pre SET ext_id='dump:77' WHERE name=?", (NAME,))
+    nukes = gzip.compress(b"-- MySQL dump\nCREATE TABLE `nukehistory` (`id` int);\nINSERT INTO `nukehistory` VALUES "
+                          b"(1,77,'bad.tags','LocalNet',100,1);\n")
+    assert "Upload a dump" in client.get("/predb/sources").text
+    r = client.post("/predb/upload", files={"file": ("nukehistory.sql.gz", nukes)}, follow_redirects=True)
+    assert "recognised as the nuke history" in r.text
+    saved = core.env.config_dir / "dumps" / "nukehistory.sql.gz"
+    assert saved.read_bytes() == nukes
+    assert core.db.one("SELECT kind, state FROM jobs ORDER BY id DESC LIMIT 1")[:] == ("nuke-import", "queued")
+    assert core.pre.import_nuke_dump(saved) == (1, 1)  # what the queued job does
+
+    # the same name again: the file that is there stays as it is
+    r = client.post("/predb/upload", files={"file": ("nukehistory.sql.gz", gzip.compress(b"CREATE TABLE `predb` (x);"))},
+                    follow_redirects=True)
+    assert "already in the dumps folder" in r.text and saved.read_bytes() == nukes
+    # nothing SceneShelf reads, and no dump at all: nothing is saved
+    r = client.post("/predb/upload", files={"file": ("tracer.sql", b"CREATE TABLE `tracer` (`id` int);")},
+                    follow_redirects=True)
+    assert "holds nothing SceneShelf uses" in r.text
+    r = client.post("/predb/upload", files={"file": ("../evil.sh", b"rm -rf /")}, follow_redirects=True)
+    assert "is not a dump" in r.text
+    assert sorted(p.name for p in saved.parent.iterdir()) == ["nukehistory.sql.gz"]
+    # the page's own upload gets an empty answer and shows the message after its reload
+    r = client.post("/predb/upload", files={"file": ("x.sql", b"CREATE TABLE `tracer` (x);")}, headers={"X-Upload": "1"})
+    assert r.status_code == 204
+
+
+def test_saving_an_upload_never_overwrites(tmp_path):
+    import io
+    from sceneshelf.library.safefs import save_new_file
+    target = tmp_path / "predb.sql"
+    assert save_new_file(io.BytesIO(b"first"), target) == 5
+    try:
+        save_new_file(io.BytesIO(b"second"), target)
+        raise AssertionError("an existing file was overwritten")
+    except FileExistsError:
+        pass
+    assert target.read_bytes() == b"first" and [p.name for p in tmp_path.iterdir()] == ["predb.sql"]

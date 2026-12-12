@@ -52,6 +52,27 @@ class SafetyError(RuntimeError):
     """SceneShelf refused a file operation that could lose data."""
 
 
+def save_new_file(source, target: Path) -> int:
+    """Copy an uploaded file into SceneShelf's own config folder; an existing file is never overwritten.
+
+    The data goes into ``<target>.<random>.part`` first and gets its real name only
+    when it is complete, so a cut-off upload never looks like a finished file.
+    Returns the number of bytes written.
+    """
+    if target.exists():
+        raise FileExistsError(f"{target.name} is already there")
+    part = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
+    with open(part, "xb") as handle:
+        shutil.copyfileobj(source, handle, 1024 * 1024)
+        handle.flush()
+        os.fsync(handle.fileno())
+        size = handle.tell()
+    if target.exists():  # someone else was quicker: keep theirs, ours stays as the .part file
+        raise FileExistsError(f"{target.name} is already there")
+    os.rename(part, target)
+    return size
+
+
 def _real(path: Path) -> Path:
     return Path(os.path.realpath(path))
 

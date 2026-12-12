@@ -298,3 +298,32 @@ document.querySelectorAll("[data-load]").forEach(async (box) => {
     if (r.ok) box.innerHTML = await r.text(); else box.remove();
   } catch { box.remove(); }
 });
+
+// PreDB → Sources: upload a dump with a progress bar, then reload to show what happened.
+document.querySelectorAll("form[data-upload]").forEach((form) => {
+  const input = form.querySelector("input[type=file]");
+  const state = form.querySelector(".upload-state");
+  const bar = form.querySelector("progress");
+  input.addEventListener("change", () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > Number(form.dataset.uploadMax)) {
+      state.textContent = `${file.name} is larger than 1 GB. Put it into the dumps folder instead.`;
+      input.value = "";
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", form.action);
+    xhr.setRequestHeader("X-Upload", "1");
+    xhr.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable) return;
+      bar.value = Math.round((event.loaded / event.total) * 100);
+      state.textContent = `Uploading ${file.name}: ${bar.value} %`;
+    });
+    xhr.addEventListener("load", () => window.location.reload());
+    xhr.addEventListener("error", () => { state.textContent = "The upload failed. Is SceneShelf still running?"; });
+    bar.hidden = false;
+    form.querySelector("label").classList.add("disabled");
+    xhr.send(new FormData(form));
+  });
+});

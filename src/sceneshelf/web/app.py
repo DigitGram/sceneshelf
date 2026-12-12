@@ -22,13 +22,15 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__
 from .. import backup as backups
 from ..core import SceneShelf
 from ..library import organize, release_info, scanner
-from ..library.safefs import SafetyError
+from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
 from ..predb.missing import export_csv, export_text
 from ..scene import genres, names
@@ -813,12 +815,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir)
 
-    @app.post("/predb/import")
-    def predb_import(request: Request, kind: str = Form(...), path: str = Form(...)):
-        dump = Path(path.strip())
-        if not dump.is_file():
-            flash(request, f"File not found inside the container: {dump}", "error")
-            return back(request)
+    def start_dump_import(kind: str, dump: Path) -> None:
         if kind == "predb":
             core.jobs.submit("predb-import", f"Import {dump.name}", lambda job: core.import_predb_dump(dump, job),
                              args={"path": str(dump)})
@@ -831,8 +828,64 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         else:
             core.jobs.submit("nfo-import", f"Read genres from {dump.name}", lambda job: core.import_nfo_dump(dump, job),
                              args={"path": str(dump)})
+
+    @app.post("/predb/import")
+    def predb_import(request: Request, kind: str = Form(...), path: str = Form(...)):
+        dump = Path(path.strip())
+        if not dump.is_file():
+            flash(request, f"File not found inside the container: {dump}", "error")
+            return back(request)
+        start_dump_import(kind, dump)
         flash(request, "Import started. Large dumps take a while; progress is shown in the sidebar.")
         return back(request)
+
+    DUMP_UPLOAD_MAX = 1024 ** 3  # the pre list (about 400 MB) and the file lists fit; the NFO packs go via the folder
+    DUMP_NAME = re.compile(r"[\w.+-]+\.sql(\.gz)?", re.I)
+
+    @app.post("/predb/upload")
+    async def predb_upload(request: Request):
+        """Save an uploaded dump in /config/dumps and start its import; the kind is read from the file itself.
+
+        The page uploads with a progress bar and reloads itself afterwards (X-Upload header): then
+        the answer is empty, so the message waits for that reload instead of a redirect nobody sees.
+        """
+        def done():
+            return Response(status_code=204) if request.headers.get("x-upload") else back(request)
+
+        if int(request.headers.get("content-length") or 0) > DUMP_UPLOAD_MAX + 64 * 1024:
+            flash(request, "This file is larger than 1 GB. Put it into the dumps folder instead.", "error")
+            return done()
+        form = await request.form(max_files=1, max_fields=2)
+        upload = form.get("file")
+        if not isinstance(upload, StarletteUploadFile) or not upload.filename:
+            flash(request, "Choose a dump file first.", "error")
+            return done()
+        name = Path(upload.filename).name
+        if not DUMP_NAME.fullmatch(name):
+            flash(request, f"{name} is not a dump: SceneShelf reads .sql and .sql.gz files.", "error")
+            return done()
+        head = await upload.read(64 * 1024)
+        await upload.seek(0)
+        kind = dump_files.sniff_kind(head)
+        if kind is None:
+            flash(request, f"{name} holds nothing SceneShelf uses (it reads the pre list, the NFO packs, "
+                           "files.sql and nukehistory.sql). Nothing was saved.", "error")
+            return done()
+        dump_dir = core.env.config_dir / "dumps"
+        dump_dir.mkdir(parents=True, exist_ok=True)
+        target = dump_dir / name
+        try:
+            await run_in_threadpool(save_new_file, upload.file, target)
+        except FileExistsError:
+            flash(request, f"{name} is already in the dumps folder; import it from the list below.", "error")
+            return done()
+        except OSError as exc:
+            flash(request, f"{name} could not be saved: {exc}", "error")
+            return done()
+        start_dump_import(kind, target)
+        label = {"predb": "pre list", "nfo": "NFO pack", "files": "file lists", "nukes": "nuke history"}[kind]
+        flash(request, f"{name} is saved and recognised as the {label}; its import has started.")
+        return done()
 
     # -- activity ------------------------------------------------------------------------
     @app.get("/activity", response_class=HTMLResponse)
