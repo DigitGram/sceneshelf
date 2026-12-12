@@ -127,6 +127,8 @@ To import the dumps, put them into `config/dumps/` (plain or `.gz`) and open **P
 
 Without a donation SceneShelf still works: [predb.net](https://predb.net) gives pre times, and genres come from the NFOs in your own releases and from [nfodb.ru](https://nfodb.ru), a free NFO archive covering 2001 to July 2022. For each genre your watch rules ask for, SceneShelf reads nfodb.ru once, at the pace its robots.txt asks for. Its dates are the day an NFO was listed, not the exact pre time, and some names lack the group, so they fill the PreDB and your watch rules but never decide where a release is sorted.
 
+An NFO without a genre does not end the search: SceneShelf then asks predb.net and nfodb.ru for their copy before it leaves the genre empty.
+
 ## Missing releases
 
 A watch rule describes what you collect: a genre, sections, and a date range. SceneShelf compares it with the pre database and shows:

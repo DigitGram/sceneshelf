@@ -162,6 +162,28 @@ def test_artist_lookup_picks_the_band_of_the_genre(db):
     assert look.get("Batushka", "Techno") is None  # neither band plays techno
 
 
+def test_nfo_view_prefers_a_copy_with_a_genre(client, monkeypatch):
+    core = client.core
+    monkeypatch.setattr(core, "_predatabase_nfo", lambda name, ext_id: iter([("cut short", "predataba.se")]))
+    monkeypatch.setattr(core, "other_nfos", lambda name, pretime=None, ext_id=None: iter(
+        [("  GENRE       : Hip-Hop\r\n", "predb.net")]))
+    assert core.find_nfo("Other-Missing_Album-WEB-2023-GRP")[1] == "predb.net"
+    monkeypatch.setattr(core, "other_nfos", lambda name, pretime=None, ext_id=None: iter([]))
+    assert core.find_nfo("Other-Missing_Album-WEB-2023-GRP") == ("cut short", "predataba.se")
+
+
+def test_genre_less_nfos_are_read_again_once(client):
+    core = client.core
+    core.db.execute("UPDATE pre SET nfo_tried=1, genre=NULL, genre_source=NULL WHERE name=?", (NAME,))
+    core.db.execute("UPDATE pre SET nfo_tried=1, genre_source='nfo' WHERE name!=?", (NAME,))
+    core.retry_nfo_genres()
+    assert core.db.scalar("SELECT nfo_tried FROM pre WHERE name=?", (NAME,)) == 0
+    assert core.db.scalar("SELECT nfo_tried FROM pre WHERE name!=?", (NAME,)) == 1  # has its NFO genre
+    core.db.execute("UPDATE pre SET nfo_tried=1")
+    core.retry_nfo_genres()  # only once
+    assert core.db.scalar("SELECT nfo_tried FROM pre WHERE name=?", (NAME,)) == 1
+
+
 def test_exact_genre_is_kept_searchable_and_folders_use_the_main_genre(client):
     core = client.core
     core.db.execute("UPDATE releases SET genre='x', genre_exact='super duper evil Black Metal', genre_source='nfo' WHERE id=1")

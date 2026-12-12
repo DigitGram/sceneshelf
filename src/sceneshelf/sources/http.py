@@ -15,6 +15,7 @@ PACE = {
     "api.srrdb.com": 1.0,
     "www.srrdb.com": 2.0,
     "api.predb.net": 1.1,
+    "nfo.predb.net": 1.1,
     "predataba.se": 0.2,
     "nfodb.ru": 2.0,  # its robots.txt asks for a crawl delay of 2 s
     "musicbrainz.org": 1.1,  # MusicBrainz allows one request per second

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import hashlib
 import hmac
@@ -1183,14 +1184,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         pre = core.pre.get(name)
         if pre and pre.genre:
             genre = pre.genre
-        elif core.settings.predatabase_key:
-            client = core.predatabase()
-            entry = client.lookup(name)
-            if entry and entry.has_nfo:
-                from ..scene import nfo
-                text = client.nfo(entry.ext_id)
-                hit = nfo.extract_genre(text) if text else None
-                genre = hit.genre if hit else None
+        else:
+            # Every NFO source in turn (predataba.se, predb.net), off the event loop: they are paced.
+            from ..scene import nfo
+            text, _ = await asyncio.to_thread(core.find_nfo, name, None, None, int(time.time()))
+            hit = nfo.extract_genre(text) if text else None
+            genre = hit.genre if hit else None
         rules = [r for r in core.rules() if r.enabled]
         if not rules:
             return {"want": True, "reason": "no watch rules", "genre": genre}

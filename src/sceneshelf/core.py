@@ -13,7 +13,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from . import album_requests as reqs
 from .db import Database
@@ -54,6 +54,7 @@ class SceneShelf:
         self.jobs = JobRunner(self.db)
         self.pre = PreStore(self.db)
         self._inbox_lock = threading.Lock()
+        self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
         self._cover_queue: list[tuple[str, str]] = []
 
@@ -136,7 +137,7 @@ class SceneShelf:
         return PreDatabase(self.settings.predatabase_key)
 
     def resolver(self) -> PreResolver:
-        return PreResolver(self.pre, self.settings.predb_sources, self.predatabase(), PredbNet())
+        return PreResolver(self.pre, self.settings.predb_sources, self.predatabase(), self.predbnet())
 
     def checker(self) -> HealthChecker:
         s = self.settings
@@ -1153,36 +1154,70 @@ class SceneShelf:
                                     f"{changed:,} pres changed their nuke state")
         return f"{count:,} history entries read, {changed:,} pres updated"
 
-    def find_nfo(self, name: str, ext_id: str | None = None,
-                 folder: Path | None = None) -> tuple[str | None, str]:
-        """The NFO of a release: your own copy, else predataba.se, else nfodb.ru. Returns (text, where from)."""
+    def find_nfo(self, name: str, ext_id: str | None = None, folder: Path | None = None,
+                 pretime: int | None = None) -> tuple[str | None, str]:
+        """The NFO of a release: your own copy, else the first one with a genre from predataba.se,
+        predb.net or nfodb.ru, else the first one found at all. Returns (text, where from).
+
+        Some copies are cut short, so a copy without a genre does not end the search.
+        """
         if folder is None:
             row = self.db.one("SELECT path FROM releases WHERE name=? COLLATE NOCASE AND location='library'", (name,))
             folder = Path(row["path"]) if row else None
         if folder is not None and folder.is_dir():
             for path in sorted(p for p in folder.iterdir() if p.suffix.lower() == ".nfo" and p.is_file()):
                 return nfo_mod.decode(path.read_bytes()), "your files"
+        first: tuple[str, str] | None = None
+        for text, origin in self._predatabase_nfo(name, ext_id):
+            if nfo_mod.extract_genre(text):
+                return text, origin
+            first = first or (text, origin)
+        for text, origin in self.other_nfos(name, pretime, ext_id):
+            if nfo_mod.extract_genre(text):
+                return text, origin
+            first = first or (text, origin)
+        return first or (None, "")
+
+    def _predatabase_nfo(self, name: str, ext_id: str | None) -> Iterator[tuple[str, str]]:
         client = self.predatabase()
-        if client.has_key:
+        if not client.has_key:
+            return
+        try:
+            if not ext_id or ext_id.startswith(("dump:", "nfodbru:")):
+                entry = client.lookup(name)
+                ext_id = entry.ext_id if entry else None
+            text = client.nfo(ext_id) if ext_id else None
+        except Exception as exc:  # a lookup must never break the page
+            log.info("NFO of %s from predataba.se: %s", name, exc)
+            return
+        if text:
+            yield text, "predataba.se"
+
+    def other_nfos(self, name: str, pretime: int | None = None,
+                   ext_id: str | None = None) -> Iterator[tuple[str, str]]:
+        """NFOs from the sources after predataba.se, in order: predb.net, then nfodb.ru (only up to July 2022)."""
+        if "predbnet" in self.settings.predb_sources:
             try:
-                if not ext_id or ext_id.startswith("dump:"):
-                    entry = client.lookup(name)
-                    ext_id = entry.ext_id if entry else None
-                if ext_id and (text := client.nfo(ext_id)):
-                    return text, "predataba.se"
-            except Exception as exc:  # a lookup must never break the page
-                log.info("NFO of %s from predataba.se: %s", name, exc)
-        if self.settings.nfodbru_enabled:
+                if data := self.predbnet().nfo_bytes(name):
+                    yield nfo_mod.decode(data), "predb.net"
+            except Exception as exc:
+                log.info("NFO of %s from predb.net: %s", name, exc)
+        known = bool(ext_id and ext_id.startswith("nfodbru:"))
+        if self.settings.nfodbru_enabled and (known or not pretime or pretime < nfodbru.LAST_ADDED):
             # nfodb.ru has no daily limit (srrdb has), but some of its names differ from the scene name.
             try:
                 client = NfodbRu()
-                site_id = int(ext_id[8:]) if ext_id and ext_id.startswith("nfodbru:") else next(
+                site_id = int(ext_id[8:]) if known else next(
                     (e.site_id for e in client.search(name) if e.name.lower() == name.lower()), None)
                 if site_id and (data := client.nfo(site_id)):
-                    return nfo_mod.decode(data), "nfodb.ru"
+                    yield nfo_mod.decode(data), "nfodb.ru"
             except Exception as exc:
                 log.info("NFO of %s from nfodb.ru: %s", name, exc)
-        return None, ""
+
+    def predbnet(self) -> PredbNet:
+        if self._predbnet is None:
+            self._predbnet = PredbNet()
+        return self._predbnet
 
     def apply_genre_policy(self) -> None:
         """Without "genres from the pre list", drop those genres: they would hide that the NFO genre is missing."""
@@ -1200,6 +1235,14 @@ class SceneShelf:
                     new = genres.normalize(old)
                     conn.execute(f"UPDATE {table} SET genre=? WHERE genre=?", (new or None, old))
         self.state_set("cleanup.genre_entities", True)
+
+    def retry_nfo_genres(self) -> None:
+        """Once: read the NFO genres again that predataba.se alone could not give, now that more sources follow it."""
+        if self.state_get("cleanup.retry_nfo_genres"):
+            return
+        self.db.execute("UPDATE pre SET nfo_tried=0 WHERE nfo_tried=1 "
+                        "AND (genre_source IS NULL OR genre_source='search')")
+        self.state_set("cleanup.retry_nfo_genres", True)
 
     def sync_main_genres(self) -> None:
         """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""
@@ -1295,7 +1338,8 @@ class SceneShelf:
             added += self.pre.sync_genre(client, rule.genre, sections, since, progress)
             self.state_set(key, {"floor": min(floor, done.get("floor", floor)), "synced": now})
             job.raise_if_cancelled()
-        genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress)
+        genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress,
+                                                  self.other_nfos)
         self.state_set("last_predb_sync", now)
         message = f"{added:,} pre entries fetched, {genres_found:,} genres read from NFOs"
         self.event("info", "predb", f"predataba.se: {message}")

@@ -137,7 +137,7 @@
   {{ check('genre_from_pre_field', 'Also use the pre list\'s genre tags', 'Off: genres come only from NFOs, so “Atmospheric Black Metal” stays exact. On: releases without an NFO get the pre list\'s own tags, which are loose (“Tribalhouse/Electroacoustic”) or only the main genre. NFO genres always win. Turning it on takes effect at the next import of predb.sql.') }}
 </fieldset>
 <fieldset><legend>Sync</legend>
-  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('predbnet', 'predb.net')], 'Asked from left to right when a release needs a pre time. Drag to reorder (or use the arrow keys), click to switch a source off. predataba.se needs a key; predb.net is free.') }}
+  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('predbnet', 'predb.net')], 'Asked from left to right when a release needs a pre time. Drag to reorder (or use the arrow keys), click to switch a source off. predataba.se needs a key; predb.net is free. While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.') }}
   {{ choose('predb_sections', 'Sections to keep', ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], 'Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.', 'add section') }}
   {{ number('predb_sync_hours', 'Sync every', 'Hours. Needs a predataba.se key.') }}
   {{ number('predb_nfo_per_run', 'NFOs to read per sync', 'Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.') }}

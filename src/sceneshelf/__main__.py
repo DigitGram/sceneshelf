@@ -21,6 +21,7 @@ def main() -> None:
     core = SceneShelf(env)
     core.jobs.start()
     core.clean_genres()
+    core.retry_nfo_genres()
     core.sync_main_genres()
     core.apply_genre_policy()
     core.resume_jobs()

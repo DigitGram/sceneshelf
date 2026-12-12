@@ -316,6 +316,44 @@ def test_genre_sync_uses_placeholder_until_nfo_is_read(db):
     assert store.enrich_from_nfos(client, ["MP3"], 10) == 0
 
 
+def test_genre_comes_from_the_next_source_when_the_nfo_is_cut_short(db):
+    pages = [[pdb_item(1, 1797000000), pdb_item(2, 1797000100)]]
+    cut_short = "  Artist......: Artist1\r\n".encode("cp437")  # predataba.se's copy ends before the genre
+    client = fake_predatabase(pages, {"1": cut_short})
+    store = PreStore(db)
+    store.sync_latest(client, "MP3", 0)
+    asked = []
+
+    def other_nfos(name, pretime):
+        asked.append(name)
+        yield "  Artist......: Artist1\r\n", "nfodb.ru"  # no genre either: keep going
+        if name.startswith("Artist1"):
+            yield "  GENRE       : Hip-Hop\r\n", "predb.net"
+
+    assert store.enrich_from_nfos(client, ["MP3"], 10, other_nfos=other_nfos) == 1
+    assert db.scalar("SELECT genre FROM pre WHERE name='Artist1-Album-WEB-2016-GRP'") == "Hip-Hop"
+    assert db.scalar("SELECT genre FROM pre WHERE name='Artist2-Album-WEB-2016-GRP'") is None
+    assert sorted(asked) == ["Artist1-Album-WEB-2016-GRP", "Artist2-Album-WEB-2016-GRP"]
+
+
+def test_predbnet_nfo_is_filed_by_first_letter():
+    import httpx
+    from sceneshelf.sources.predbnet import PredbNet
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(206 if "Abc" in request.url.path else 404, content=b"nfo")
+
+    source = PredbNet()
+    source._http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert source.nfo_bytes("Abc-Def-WEB-2026-GRP") == b"nfo"
+    assert source.nfo_bytes("4Trey-Classic-EP-WEB-2026-RAGEMP3") is None
+    source.nfo_bytes("_Unknown-X-WEB-2026-GRP")
+    assert seen == ["/a/Abc-Def-WEB-2026-GRP.nfo", "/0-9/4Trey-Classic-EP-WEB-2026-RAGEMP3.nfo",
+                    "/other/_Unknown-X-WEB-2026-GRP.nfo"]
+
+
 def test_rule_section_covers_sub_sections(db):
     store = PreStore(db)
     store.upsert([("A-B-WEB-2016-GRP", "MP3-WEB", "GRP", 1460000000, 1, 1, 0, None, "Black Metal", None)], "test")

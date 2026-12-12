@@ -22,6 +22,8 @@ import httpx
 from . import http
 
 BASE = "https://nfodb.ru"
+# The archive stopped growing in July 2022: newer releases are not worth a search there.
+LAST_ADDED = int(datetime(2022, 8, 1, tzinfo=timezone.utc).timestamp())
 PER_PAGE = 60
 
 _ROW = re.compile(

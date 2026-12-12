@@ -12,7 +12,7 @@ import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from ..db import Database
 from ..scene import genres, nfo
@@ -335,23 +335,28 @@ class PreStore:
         return count + len(batch)
 
     def enrich_from_nfos(self, client: PreDatabase, sections: list[str], limit: int,
-                         progress: Progress | None = None) -> int:
+                         progress: Progress | None = None,
+                         other_nfos: Callable[[str, int], Iterable[tuple[str, str]]] | None = None) -> int:
         """Read genres from predataba.se NFOs, newest first, at most ``limit`` per run.
 
         Rows with only a placeholder genre come first, because watch rules count them.
+        When predataba.se has no NFO or one without a genre (some of its copies are cut
+        short), ``other_nfos`` offers the NFO from further sources, tried in order.
         """
         clauses = " OR ".join("section=? OR section LIKE ?" for _ in sections) or "1"
         params: list = []
         for section in sections:
             params += [section.upper(), section.upper() + "-%"]
         rows = self.db.query(
-            "SELECT name, ext_id FROM pre WHERE nfo_tried=0 AND ext_id IS NOT NULL AND ext_id NOT LIKE 'dump:%' "
+            "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id IS NOT NULL AND ext_id NOT LIKE 'dump:%' "
             f"AND (genre_source IS NULL OR genre_source='search') AND ({clauses}) "
             "ORDER BY genre_source IS NULL, pretime DESC LIMIT ?", (*params, limit))
         found = 0
         for index, row in enumerate(rows):
             text = client.nfo(row["ext_id"])
             hit = nfo.extract_genre(text) if text else None
+            if hit is None and other_nfos is not None:
+                hit = next((h for t, _ in other_nfos(row["name"], row["pretime"]) if (h := nfo.extract_genre(t))), None)
             if hit and self.set_genre(row["name"], hit.genre, "nfo"):
                 found += 1
             self.db.execute("UPDATE pre SET nfo_tried=1 WHERE name=?", (row["name"],))
