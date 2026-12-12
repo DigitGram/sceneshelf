@@ -25,6 +25,7 @@ from typing import Iterator
 import httpx
 
 from ..scene import nfo as nfo_text
+from ..predb import timefix
 from . import http
 
 BASE = "https://predataba.se/api"
@@ -64,7 +65,7 @@ class PreDatabase:
             name=item["rlsname"],
             section=(item.get("section") or "").upper(),
             group=item.get("grp") or "",
-            pretime=int(item.get("ctime") or 0),
+            pretime=timefix.fix(int(item.get("ctime") or 0)),
             size=item.get("size"),
             files=item.get("files"),
             nuked=status != 0,

@@ -23,6 +23,7 @@ def main() -> None:
     core.clean_genres()
     core.retry_nfo_genres()
     core.add_ngp_source()
+    core.fix_dump_times()
     core.sync_main_genres()
     core.apply_genre_policy()
     core.resume_jobs()

@@ -26,7 +26,8 @@ from .library.health import CheckResult, HealthChecker
 from .library.safefs import SafeFS, SafetyError, replace_own_file
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
-from .predb.store import PreResolver, PreStore, api_ext_id, uncertain_hours
+from .predb import timefix
+from .predb.store import CORRECTED, PreResolver, PreStore, api_ext_id, better_elsewhere, uncertain_hours
 from .scene import genres, srs
 from .scene import names as names_mod
 from .scene import nfo as nfo_mod
@@ -277,7 +278,7 @@ class SceneShelf:
                                 (genres.main(found[0]), found[0], found[1], release_id))
         pretime = row["pretime"]
         # A time only good to a few hours is looked up again: a dump or key added since gives the exact one.
-        if not pretime or uncertain_hours(row["pretime_source"], pretime):
+        if not pretime or better_elsewhere(row["pretime_source"], pretime):
             info = self.resolver().resolve(row["name"])
             if info and (info.pretime, info.source) != (pretime, row["pretime_source"]):
                 pretime = info.pretime
@@ -772,6 +773,7 @@ class SceneShelf:
         """Add a PreDB backup's pres, nukes and file lists to the PreDB; nothing is removed."""
         schema = int(self.db.scalar("PRAGMA user_version"))
         gained = backups.merge_predb(self.db, path, schema, job.progress if job else None)
+        self.pre.fix_times()  # an older backup brings uncorrected times back
         if gained.get("pre_file"):
             self.state_set("files.releases", int(self.db.scalar(
                 "SELECT COUNT(*) FROM (SELECT DISTINCT predb_id FROM pre_file)") or 0))
@@ -1323,6 +1325,26 @@ class SceneShelf:
             at = order.index("predatabase") + 1 if "predatabase" in order else len(order)
             self.settings_store.save({"predb_sources": order[:at] + ["ngp"] + order[at:]})
         self.state_set("cleanup.add_ngp_source", True)
+
+    def fix_dump_times(self) -> None:
+        """Turn predataba.se's local-time pre times of 2014 to 2023 into UTC (see predb/timefix.py).
+
+        PreDB rows carry their own mark, so this is cheap once done and also catches rows an older
+        PreDB backup brings back. The library's copies are fixed once."""
+        fixed = self.pre.fix_times()
+        if self.state_get("cleanup.fix_dump_times"):
+            return
+        marks = ",".join("?" * len(CORRECTED))
+        rows = self.db.query(f"SELECT id, pretime FROM releases WHERE pretime_source IN ({marks}) "
+                             "AND pretime >= ? AND pretime < ?", (*CORRECTED, timefix.FIRST, timefix.LAST))
+        changed = [(new, row["id"]) for row in rows if (new := timefix.fix(row["pretime"])) != row["pretime"]]
+        with self.db.tx() as conn:
+            conn.executemany("UPDATE releases SET pretime=? WHERE id=?", changed)
+        self.state_set("cleanup.fix_dump_times", True)
+        if fixed or changed:
+            self.event("info", "predb", f"Corrected the pre times predataba.se stores in local time: {fixed:,} pres, "
+                       f"{len(changed):,} releases in the library. Check the sorting preview for releases "
+                       "that now belong in another folder.")
 
     def sync_main_genres(self) -> None:
         """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""

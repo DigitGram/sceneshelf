@@ -196,6 +196,10 @@ SCHEMA = [
     """
     ALTER TABLE pre ADD COLUMN m2v_tried INTEGER NOT NULL DEFAULT 0;  -- NFO looked up on m2v.ru (found or not)
     """,
+    """
+    -- 1: a predataba.se time already turned into real UTC (see predb/timefix.py), so it is never moved twice.
+    ALTER TABLE pre ADD COLUMN time_fixed INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

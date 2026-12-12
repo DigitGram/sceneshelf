@@ -185,6 +185,8 @@ def test_dump_import_and_nfo_genres(db, tmp_path):
     row = db.one("SELECT * FROM pre WHERE name=?", (NAME,))
     assert row["genre"] == "Atmospheric Black Metal" and row["genre_source"] == "nfo"
     assert db.one("SELECT nuked FROM pre WHERE name LIKE 'Other%'")["nuked"] == 1
+    # June 2023: the dump holds German summer time, stored corrected and marked.
+    assert (row["pretime"], row["time_fixed"]) == (1686225600 - 7200, 1)
 
 
 def test_newer_nfo_pack_in_base64(db, tmp_path):
@@ -820,13 +822,18 @@ def test_m2v_follow_up_stops_at_its_nfo_budget_and_goes_on_later(tmp_path, monke
     assert core.state_get("m2v.synced_to") == (today - timedelta(days=2)).isoformat()  # the last days stay open
 
 
-def test_predbnet_times_of_2013_to_2023_sort_only_when_the_folder_is_certain(tmp_path):
-    from sceneshelf.predb.store import uncertain_hours
+def test_shaky_pre_times_sort_only_when_the_folder_is_certain(tmp_path):
+    from sceneshelf.predb.store import better_elsewhere, uncertain_hours
     end_of_march = 1459463400  # 2016-03-31 22:30 UTC: within four hours of April
     mid_march = 1458043200  # 2016-03-15 12:00 UTC
-    assert uncertain_hours("predbnet", end_of_march) == 5
+    assert uncertain_hours("predbnet", end_of_march) == 5 and better_elsewhere("predbnet", end_of_march)
     assert uncertain_hours("predbnet", 1735689600) == 0  # 2025: exact again
     assert uncertain_hours("dump", end_of_march) == 0
+    assert uncertain_hours("ngp", end_of_march) == 0 and uncertain_hours("ngp", 1420000000) == 5  # 2016 / 2014
+    # Before mid-2014 and next to a change of period no source can be checked: uncertain, but no lookup.
+    assert uncertain_hours("dump", 1370000000) == 5 and not better_elsewhere("predbnet", 1370000000)
+    assert uncertain_hours("dump", 1461888000) == 5  # 2016-04-29, nZEDb's move to German time
+    assert uncertain_hours("m2v", 1370000000) == 0  # a day only: handled as approximate
     plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{month}/{release}", "_Unsorted/{release}", None,
                              end_of_march, "UTC", "_Unknown", "-", margin_hours=5)
     assert plan.dst == tmp_path / "_Unsorted" / NAME and "too close" in plan.reason
@@ -868,6 +875,87 @@ def test_an_exact_source_replaces_a_shaky_predbnet_time(db):
     assert (store.get(old).pretime, store.get(old).source) == (1459470600, "dump")
     assert (store.get(new).pretime, store.get(new).source) == (1735700000, "predbnet")
     assert resolver.resolve(old).source == "dump"
+
+
+def test_predatabase_local_times_become_utc():
+    from datetime import datetime, timezone
+    from sceneshelf.predb import timefix
+    def ts(text): return int(datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp())
+    # Stored wall clock -> real UTC: New York until April 2016, Berlin after that, UTC in between and from 2024.
+    assert timefix.fix(ts("2015-01-14 12:00")) == ts("2015-01-14 17:00")
+    assert timefix.fix(ts("2015-07-14 12:00")) == ts("2015-07-14 16:00")
+    assert timefix.fix(ts("2016-07-14 12:00")) == ts("2016-07-14 10:00")
+    assert timefix.fix(ts("2017-01-14 12:00")) == ts("2017-01-14 11:00")
+    assert timefix.fix(ts("2021-07-14 12:00")) == ts("2021-07-14 12:00")
+    assert timefix.fix(ts("2022-06-01 12:00")) == ts("2022-06-01 10:00")
+    assert timefix.fix(ts("2022-12-01 12:00")) == ts("2022-12-01 12:00")
+    assert timefix.fix(ts("2023-06-01 12:00")) == ts("2023-06-01 10:00")
+    for same in (ts("2013-05-01 12:00"), ts("2024-06-01 12:00"), ts("2022-03-10 12:00"), 0, None):
+        assert timefix.fix(same) == same
+    from sceneshelf.sources.predatabase import PreDatabase
+    entry = PreDatabase._entry({"rlsname": "A-B-WEB-2017-GRP", "ctime": ts("2017-01-14 12:00"), "id": 1, "hash": "h"})
+    assert entry.pretime == ts("2017-01-14 11:00")
+
+
+def test_old_predatabase_times_are_corrected_once(tmp_path):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    winter = 1484395200  # 2017-01-14 12:00 as stored, 11:00 UTC
+    rows = [("Dump-Album-WEB-2017-GRP", "MP3", "GRP", winter, None, None, 0, None, None, "dump:1"),
+            ("Net-Album-WEB-2017-GRP", "MP3", "GRP", winter, None, None, 0, None, None, None)]
+    core.pre.upsert(rows[:1], "dump")
+    core.pre.upsert(rows[1:], "predbnet")
+    core.db.execute("UPDATE pre SET time_fixed=0")  # stored before the fix existed
+    library = tmp_path / "library" / "2017" / "01"
+    library.mkdir(parents=True)
+    core.db.execute("INSERT INTO releases(name, path, pretime, pretime_source, seen_at) VALUES(?,?,?,?,0)",
+                    ("Dump-Album-WEB-2017-GRP", str(library / "Dump-Album-WEB-2017-GRP"), winter, "dump"))
+    core.fix_dump_times()
+    assert core.pre.get("Dump-Album-WEB-2017-GRP").pretime == winter - 3600
+    assert core.pre.get("Net-Album-WEB-2017-GRP").pretime == winter  # predb.net was right
+    assert core.db.scalar("SELECT pretime FROM releases") == winter - 3600
+    core.fix_dump_times()  # never twice
+    assert core.pre.get("Dump-Album-WEB-2017-GRP").pretime == winter - 3600
+    assert core.db.scalar("SELECT pretime FROM releases") == winter - 3600
+    # New predataba.se rows come in corrected and marked.
+    core.pre.upsert([("New-Album-WEB-2017-GRP", "MP3", "GRP", winter - 3600, None, None, 0, None, None, "1:h")],
+                    "predatabase")
+    core.pre.fix_times()
+    assert core.pre.get("New-Album-WEB-2017-GRP").pretime == winter - 3600
+
+
+def test_an_older_predb_backup_brings_corrected_times(tmp_path):
+    import json
+    import zipfile
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    winter = 1484395200  # 2017-01-14 12:00 as stored, 11:00 UTC
+    core.pre.upsert([("Old-Album-WEB-2017-GRP", "MP3", "GRP", None, None, None, 0, None, None, "dump:1"),
+                     ("Gone-Album-WEB-2017-GRP", "MP3", "GRP", winter, None, None, 0, None, None, "dump:2")], "dump")
+    core.create_predb_backup()
+    made = core.env.db_backup_dir / "predb-backup-1.zip"
+    old = tmp_path / "predb-backup-old.zip"
+    with zipfile.ZipFile(made) as src, zipfile.ZipFile(old, "w") as dst:  # as a SceneShelf before the fix wrote it
+        info = json.loads(src.read("manifest.json"))
+        cut = info["columns"]["pre"].index("time_fixed")
+        info["columns"]["pre"].pop(cut)
+        for name in src.namelist():
+            data = src.read(name)
+            if name.startswith("pre/"):
+                rows = [json.loads(line) for line in data.decode().splitlines()]
+                for row in rows:
+                    row.pop(cut)
+                    row[info["columns"]["pre"].index("pretime")] = winter  # uncorrected
+                data = "".join(json.dumps(row) + "\n" for row in rows).encode()
+            dst.writestr(name, json.dumps(info) if name == "manifest.json" else data)
+    core.db.execute("DELETE FROM pre WHERE name='Gone-Album-WEB-2017-GRP'")
+    core.restore_predb_backup(old)
+    assert core.pre.get("Gone-Album-WEB-2017-GRP").pretime == winter - 3600  # restored, then corrected
+    assert core.pre.get("Old-Album-WEB-2017-GRP").pretime == winter - 3600  # filled in, then corrected
+    core.restore_predb_backup(old)
+    assert core.pre.get("Gone-Album-WEB-2017-GRP").pretime == winter - 3600
 
 
 def ngp_item(id_, name, time_, section="MP3-WEB", genre=None, nuke=None):

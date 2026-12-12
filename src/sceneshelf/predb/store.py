@@ -16,6 +16,7 @@ from typing import Callable, Iterable
 
 from ..db import Database
 from ..scene import genres, nfo
+from . import timefix
 from ..sources import dumps
 from ..sources.predatabase import PreDatabase, PreEntry
 from ..sources.predbnet import PredbNet
@@ -26,25 +27,49 @@ GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, Non
 # the pre browser and watch rules, but never sort a release into a folder.
 APPROXIMATE = {"nfodbru", "m2v"}
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
-# predb.net's and NGP.re's times for 2012 to 2023 differ from the dump by whole hours, up to four
-# either way (time zone mix-ups in old imports); before and after they match it to the second.
-# Such a time sorts a release only when the folder would be the same anywhere within that margin,
-# and the dump or predataba.se replaces it.
-SHAKY = {"predbnet", "ngp"}
-_SHAKY = "(" + ",".join(f"'{s}'" for s in sorted(SHAKY)) + ")"
-SHAKY_YEARS = (1325376000, 1704067200)  # 2012-01-01 to 2024-01-01 UTC
+# Checked against nZEDb's IRC captures of 2014 to 2024 (see timefix.py): predb.net's times are
+# off by an hour or two until mid-2016 and in some later months, NGP.re's until mid-2015. Such a
+# time sorts a release only when the folder would be the same anywhere within a few hours, and
+# predataba.se (corrected) replaces it.
+SHAKY = {"predbnet": (1325376000, 1704067200),  # 2012-01-01 to 2024-01-01 UTC
+         "ngp": (1325376000, 1435708800)}       # 2012-01-01 to 2015-07-01 UTC
 SHAKY_HOURS = 5
+_SHAKY_ROW = " OR ".join(f"(pre.source='{s}' AND pre.pretime >= {a} AND pre.pretime < {b})"
+                         for s, (a, b) in sorted(SHAKY.items()))
+_SHAKY_NAMES = "(" + ",".join(f"'{s}'" for s in sorted(SHAKY)) + ")"
 # An existing pre time that an incoming one (source ?11) replaces.
 _REPLACEABLE = (f"((pre.source IN {_APPROX} AND ?11 NOT IN {_APPROX}) OR "
-                f"(pre.source IN {_SHAKY} AND pre.pretime >= {SHAKY_YEARS[0]} AND pre.pretime < {SHAKY_YEARS[1]} "
-                f"AND ?11 NOT IN {_APPROX} AND ?11 NOT IN {_SHAKY}))")
+                f"(({_SHAKY_ROW}) AND ?11 NOT IN {_APPROX} AND ?11 NOT IN {_SHAKY_NAMES}))")
+_TAKES_TIME = f"(pre.pretime IS NULL OR pre.pretime=0 OR ({_REPLACEABLE} AND excluded.pretime IS NOT NULL))"
+# Sources whose times come from predataba.se's database: stored already corrected (timefix.fix).
+CORRECTED = ("dump", "predatabase")
+
+
+def _shaky_source(source: str | None, pretime: int) -> bool:
+    window = SHAKY.get(source or "")
+    return bool(window and window[0] <= pretime < window[1])
 
 
 def uncertain_hours(source: str | None, pretime: int | None) -> int:
-    """How many hours a pre time from this source may be off; 0 for an exact one."""
-    if source in SHAKY and pretime and SHAKY_YEARS[0] <= pretime < SHAKY_YEARS[1]:
-        return SHAKY_HOURS
-    return 0
+    """How many hours a pre time may be off; 0 for an exact one."""
+    if not pretime or source in APPROXIMATE:
+        return 0
+    return SHAKY_HOURS if timefix.unsure(pretime) or _shaky_source(source, pretime) else 0
+
+
+def better_elsewhere(source: str | None, pretime: int | None) -> bool:
+    """Another source may know this time exactly (not so where no source can be trusted)."""
+    return bool(pretime) and _shaky_source(source, pretime) and not timefix.unsure(pretime)
+
+
+def uncertain_reason(source: str | None, pretime: int | None) -> str | None:
+    """Why a pre time may be off by a few hours, for a tooltip; None for an exact one."""
+    if not uncertain_hours(source, pretime):
+        return None
+    if timefix.unsure(pretime):
+        return "The sources disagree by a few hours on the pre times of these days, and none can be checked."
+    name = {"predbnet": "predb.net", "ngp": "NGP.re"}.get(source or "", source)
+    return f"From {name}, whose times of these years can be off by a few hours. predataba.se replaces it."
 
 
 def api_ext_id(ext_id: str | None) -> str | None:
@@ -70,11 +95,11 @@ class PreStore:
         """rows: (name, section, grp, pretime, size, files, nuked, reason, genre, ext_id)."""
         self.db.connect().executemany(
             "INSERT INTO pre(name, section, grp, pretime, size, files, nuked, reason, genre, genre_source, "
-            "source, ext_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
-            "?11,?10) "
+            "source, ext_id, time_fixed) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
+            f"?11,?10,?11 IN {CORRECTED}) "
             "ON CONFLICT(name) DO UPDATE SET "
-            f"pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR ({_REPLACEABLE} AND "
-            "excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
+            f"pretime=CASE WHEN {_TAKES_TIME} THEN excluded.pretime ELSE pre.pretime END, "
+            f"time_fixed=CASE WHEN {_TAKES_TIME} THEN excluded.time_fixed ELSE pre.time_fixed END, "
             f"source=CASE WHEN {_REPLACEABLE} AND excluded.pretime IS NOT NULL "
             "THEN excluded.source ELSE pre.source END, "
             "section=COALESCE(pre.section, excluded.section), grp=COALESCE(pre.grp, excluded.grp), "
@@ -85,6 +110,16 @@ class PreStore:
             "ext_id=COALESCE(excluded.ext_id, pre.ext_id)",
             [(*row, source, genre_source) for row in rows],
         )
+
+    def fix_times(self) -> int:
+        """Correct predataba.se times not corrected yet (from before this fix, or an older backup)."""
+        marks = ",".join("?" * len(CORRECTED))
+        rows = self.db.query(f"SELECT id, pretime FROM pre WHERE source IN ({marks}) AND time_fixed=0 "
+                             "AND pretime >= ? AND pretime < ?", (*CORRECTED, timefix.FIRST, timefix.LAST))
+        with self.db.tx() as conn:
+            conn.executemany("UPDATE pre SET pretime=?, time_fixed=1 WHERE id=?",
+                             [(timefix.fix(row["pretime"]), row["id"]) for row in rows])
+        return len(rows)
 
     def set_genre(self, name: str, genre: str, source: str) -> bool:
         row = self.db.one("SELECT genre_source FROM pre WHERE name=?", (name,))
@@ -184,7 +219,7 @@ class PreStore:
             # The list's own genre is a loose tag mix ("Tribalhouse/Electroacoustic"); the NFO genre wins anyway.
             genre = (genres.normalize(row.genre) if field_genres and row.genre and genres.is_plausible(row.genre)
                      else None)
-            batch.append((row.name, row.section, row.group, row.pretime, row.size, row.files,
+            batch.append((row.name, row.section, row.group, timefix.fix(row.pretime), row.size, row.files,
                           int(row.nuked), row.reason, genre, f"dump:{row.id}"))
             count += 1
             if len(batch) >= 20000:
@@ -459,7 +494,7 @@ class PreResolver:
             except Exception as exc:  # one broken source must not stop the others
                 log.warning("pre lookup via %s failed for %s: %s", source, name, exc)
                 continue
-            if info and uncertain_hours(info.source, info.pretime):
+            if info and better_elsewhere(info.source, info.pretime):
                 fallback = fallback or info
             elif info:
                 return info

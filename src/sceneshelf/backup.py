@@ -213,11 +213,12 @@ _FILL_PRE = (
     "genre_source=CASE WHEN (genre IS NULL OR genre_source='search') AND :genre IS NOT NULL THEN :genre_source "
     "ELSE genre_source END, "
     "pretime=COALESCE(NULLIF(pretime, 0), :pretime), ext_id=COALESCE(ext_id, :ext_id), "
-    "nfo_tried=MAX(nfo_tried, :nfo_tried) "
+    "time_fixed=CASE WHEN NULLIF(pretime, 0) IS NULL AND :pretime IS NOT NULL THEN COALESCE(:time_fixed, 0) "
+    "ELSE time_fixed END, nfo_tried=MAX(nfo_tried, :nfo_tried) "
     "WHERE name=:name AND (((genre IS NULL OR genre_source='search') AND :genre IS NOT NULL) "
     "OR (NULLIF(pretime, 0) IS NULL AND :pretime IS NOT NULL) OR (ext_id IS NULL AND :ext_id IS NOT NULL) "
     "OR nfo_tried < :nfo_tried)")
-_FILLED = ("genre", "genre_source", "pretime", "ext_id", "nfo_tried")
+_FILLED = ("genre", "genre_source", "pretime", "ext_id", "nfo_tried", "time_fixed")
 
 
 def merge_predb(db: Database, path: Path, current_schema: int, progress: Progress | None = None) -> dict[str, int]:
