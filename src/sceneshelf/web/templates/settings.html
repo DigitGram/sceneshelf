@@ -130,7 +130,11 @@
   {{ secretf('predatabase_key', 'API key', 'You get one in return for a <a href="https://predataba.se" target="_blank" rel="noopener">donation</a>. With a key SceneShelf fetches new pres, everything your watch rules cover back to their start date, and genres from the NFOs.') }}
   {{ test('predatabase', 'Test key') }}
 </fieldset>
-<fieldset><legend>nfodb.ru</legend>
+<fieldset><legend>NGP.re</legend>
+  {{ secretf('ngp_key', 'API key', 'Free with an <a href="https://ngp.re" target="_blank" rel="noopener">NGP.re</a> account: create the key in your profile there. With it SceneShelf follows new pres with their exact time, and looks up the time of a release in your library. NGP.re asks not to read its whole database, so it does not fill in older years.') }}
+  {{ test('ngp', 'Test key') }}
+</fieldset>
+<fieldset><legend>Free sources</legend>
   {{ check('m2v_enabled', 'Use m2v.ru', 'A free pre list with the NFO of each release. It keeps your PreDB current without a predataba.se key, finds pres a dump lacks and reads missing genres from the NFOs. It shows the day of a pre, not the time, so these pres never sort a folder by their time. Read slowly, one page every three seconds.') }}
   {{ number('m2v_nfos_per_run', 'm2v.ru NFOs per run', 'How many NFO pages one run reads, at three seconds each. The rest follows in the next run.') }}
   {{ check('nfodbru_enabled', 'Use nfodb.ru', 'A free NFO archive (2001 to July 2022) with a genre for every release. While you have no predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks. Its dates are the day an NFO was listed, so they are never used to sort your library.') }}
@@ -139,9 +143,9 @@
   {{ check('genre_from_pre_field', 'Also use the pre list\'s genre tags', 'Off: genres come only from NFOs, so “Atmospheric Black Metal” stays exact. On: releases without an NFO get the pre list\'s own tags, which are loose (“Tribalhouse/Electroacoustic”) or only the main genre. NFO genres always win. Turning it on takes effect at the next import of predb.sql.') }}
 </fieldset>
 <fieldset><legend>Sync</legend>
-  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('predbnet', 'predb.net')], 'Asked from left to right when a release needs a pre time. Drag to reorder (or use the arrow keys), click to switch a source off. predataba.se needs a key; predb.net is free. While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.') }}
+  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], 'Asked from left to right when a release needs a pre time. Drag to reorder (or use the arrow keys), click to switch a source off. predataba.se and NGP.re need a key; predb.net is free. While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.') }}
   {{ choose('predb_sections', 'Sections to keep', ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], 'Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.', 'add section') }}
-  {{ number('predb_sync_hours', 'Sync every', 'Hours. Needs a predataba.se key.') }}
+  {{ number('predb_sync_hours', 'Sync every', 'Hours, for predataba.se, NGP.re and m2v.ru.') }}
   {{ number('predb_nfo_per_run', 'NFOs to read per sync', 'Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.') }}
 </fieldset>
 

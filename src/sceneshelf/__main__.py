@@ -22,6 +22,7 @@ def main() -> None:
     core.jobs.start()
     core.clean_genres()
     core.retry_nfo_genres()
+    core.add_ngp_source()
     core.sync_main_genres()
     core.apply_genre_policy()
     core.resume_jobs()

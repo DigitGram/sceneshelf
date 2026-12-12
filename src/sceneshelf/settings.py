@@ -102,9 +102,10 @@ class Settings:
     srrdb_uploads: bool = False
 
     # Pre data
-    predb_sources: list[str] = field(default_factory=lambda: ["local", "predatabase", "predbnet"])
+    predb_sources: list[str] = field(default_factory=lambda: ["local", "predatabase", "ngp", "predbnet"])
     predb_sections: list[str] = field(default_factory=lambda: ["MP3", "FLAC"])
     predatabase_key: str = ""
+    ngp_key: str = ""  # NGP.re: new pres with exact times, free with an account
     predb_sync_hours: int = 6
     genre_from_pre_field: bool = False  # the pre list's own genre tags; NFO genres are always preferred
     nfodbru_enabled: bool = True  # genres from nfodb.ru while there is no predataba.se key
@@ -141,7 +142,7 @@ class Settings:
 
 
 SECRET_FIELDS = {
-    "srrdb_password", "predatabase_key", "sabnzbd_api_key", "nzbget_password", "slskd_api_key",
+    "srrdb_password", "predatabase_key", "ngp_key", "sabnzbd_api_key", "nzbget_password", "slskd_api_key",
     "qbittorrent_password", "transmission_password", "auth_password_hash", "api_key",
 }
 FIELD_TYPES = {f.name: f.type for f in fields(Settings)}

@@ -868,3 +868,136 @@ def test_an_exact_source_replaces_a_shaky_predbnet_time(db):
     assert (store.get(old).pretime, store.get(old).source) == (1459470600, "dump")
     assert (store.get(new).pretime, store.get(new).source) == (1735700000, "predbnet")
     assert resolver.resolve(old).source == "dump"
+
+
+def ngp_item(id_, name, time_, section="MP3-WEB", genre=None, nuke=None):
+    return {"id": id_, "name": name, "section": section, "group": name.rsplit("-", 1)[-1], "time": time_,
+            "size_mb": 81.5, "files": 12, "genre": genre, "nfo": True, "nuke": nuke, "url": ""}
+
+
+def test_ngp_pages_follow_the_cursor_down_to_the_last_run():
+    import httpx
+    from sceneshelf.sources import ngp
+    pages = {None: ([ngp_item(3, "C-Album-WEB-2026-GRP", 3000), ngp_item(2, "B-Album-WEB-2026-GRP", 2000)], "next"),
+             "next": ([ngp_item(1, "A-Album-WEB-2026-GRP", 1000), ngp_item(0, "Old-Album-WEB-2026-GRP", 500)],
+                      "more")}
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.url.path.endswith("/releases/Missing-Album-WEB-2026-GRP"):
+            return httpx.Response(404, json={"error": {"code": "not_found", "message": "gone"}})
+        if request.url.path.endswith("/api/v1"):
+            return httpx.Response(401, json={"error": {"code": "invalid_key", "message": "Invalid key"}})
+        data, cursor = pages[request.url.params.get("cursor")]
+        return httpx.Response(200, json={"data": data, "meta": {"next_cursor": cursor}})
+
+    client = ngp.Ngp("k", httpx.Client(transport=httpx.MockTransport(handler)))
+    names = [e.name for e in client.latest("AUDIO", 1000)]
+    assert names == ["C-Album-WEB-2026-GRP", "B-Album-WEB-2026-GRP", "A-Album-WEB-2026-GRP"]
+    assert len(seen) == 2  # the page that reached the last run was the last one asked for
+    assert seen[0].url.params["sort"] == "time" and seen[0].url.params["section"] == "AUDIO"
+    assert client.release("Missing-Album-WEB-2026-GRP") is None
+    try:
+        client.check()
+        raise AssertionError("a wrong key must fail")
+    except ngp.NgpError as exc:
+        assert "invalid_key" in str(exc)
+    assert ngp.queries(["MP3", "FLAC"]) == ["AUDIO"]
+    assert ngp.queries(["MP3", "MVID", "MBLURAY"]) == ["AUDIO", "MBLURAY,MViD"]
+    assert ngp.queries(["MVID"]) == ["MViD"]
+    assert [ngp.clean_genre(g) for g in ("Black/Metal", "Rock/Roll", "Drum&Bass", "Hip-Hop/Rap", "", None)] == \
+        ["Black Metal", "Rock & Roll", "Drum&Bass", "Hip-Hop/Rap", None, None]
+
+
+class FakeNgp:
+    has_key = True
+
+    def __init__(self, entries, single=None):
+        self.entries, self.single, self.sinces, self.lookups = entries, single or {}, [], []
+
+    def latest(self, section, since, on_page=None):
+        from sceneshelf.sources import ngp
+        self.sinces.append(since)
+        return [ngp.parse(e) for e in self.entries if e["time"] >= since]
+
+    def release(self, name):
+        from sceneshelf.sources import ngp
+        self.lookups.append(name)
+        item = self.single.get(name)
+        return ngp.parse(item) if item else None
+
+
+def test_ngp_follows_new_pres_with_exact_times(tmp_path, monkeypatch):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"ngp_key": "test"})
+    now = int(time.time())
+    core.pre.upsert([("Dump-End-WEB-2026-GRP", "MP3", "GRP", now - 5 * 86400, 1, 1, 0, None, None, "dump:1"),
+                     ("Day-Only-WEB-2026-GRP", None, None, now - 86400 - 43200, None, None, 0, None, None,
+                      "m2v:5")], "dump")
+    core.db.execute("UPDATE pre SET source='m2v' WHERE name='Day-Only-WEB-2026-GRP'")
+    fake = FakeNgp([ngp_item(9, "New-Album-WEB-2026-GRP", now - 3600, genre="Techno"),
+                    ngp_item(8, "Day-Only-WEB-2026-GRP", now - 86400 - 40000),
+                    ngp_item(7, "Nuked-Album-WEB-2026-GRP", now - 7200, nuke={"reason": "dupe"}),
+                    ngp_item(6, "Some.Movie.2026.1080p.WEB.h264-GRP", now - 100, section="X264-HD"),
+                    ngp_item(5, "Too-Old-WEB-2025-GRP", now - 60 * 86400)])
+    monkeypatch.setattr(core, "ngp", lambda: fake)
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    message = core.sync_ngp(Job())
+    assert fake.sinces == [now - 6 * 86400]  # a day before the dump's end, never further than 30 days
+    assert "3 pres read, 2 of them new" in message
+    new = core.db.one("SELECT * FROM pre WHERE name='New-Album-WEB-2026-GRP'")
+    assert (new["source"], new["pretime"], new["genre"], new["ext_id"]) == ("ngp", now - 3600, "Techno", "ngp:9")
+    day = core.db.one("SELECT pretime, source FROM pre WHERE name='Day-Only-WEB-2026-GRP'")
+    assert tuple(day) == (now - 86400 - 40000, "ngp")  # the exact time replaces m2v.ru's day
+    nuked = core.db.one("SELECT nuked, reason FROM pre WHERE name='Nuked-Album-WEB-2026-GRP'")
+    assert tuple(nuked) == (1, "dupe")
+    assert core.db.one("SELECT 1 FROM pre WHERE name LIKE 'Some.Movie%'") is None  # not a kept section
+    assert core.state_get("ngp.synced_to") == now - 100  # the newest pre seen, kept or not
+    core.sync_ngp(Job())
+    assert fake.sinces[-1] == now - 100 - 3600  # the next run starts an hour before the newest pre seen
+
+
+def test_ngp_gives_a_pre_time_and_the_order_gets_it_once(tmp_path, monkeypatch):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"predb_sources": ["local", "predatabase", "predbnet"]})
+    core.add_ngp_source()
+    assert core.settings.predb_sources == ["local", "predatabase", "ngp", "predbnet"]
+    core.settings_store.save({"predb_sources": ["local", "predbnet"]})
+    core.add_ngp_source()  # once only: a source you switched off stays off
+    assert core.settings.predb_sources == ["local", "predbnet"]
+    core.settings_store.save({"predb_sources": ["local", "ngp", "predbnet"], "ngp_key": "test"})
+    fake = FakeNgp([], {"Lib-Album-WEB-2025-GRP": ngp_item(4, "Lib-Album-WEB-2025-GRP", 1735700000),
+                        "Old-Album-WEB-2016-GRP": ngp_item(3, "Old-Album-WEB-2016-GRP", 1459463400)})
+    monkeypatch.setattr(core, "ngp", lambda: fake)
+    info = core.resolver().resolve("Lib-Album-WEB-2025-GRP")
+    assert (info.pretime, info.source) == (1735700000, "ngp")
+    assert core.pre.get("Lib-Album-WEB-2025-GRP").source == "ngp"
+    old = core.resolver().resolve("Old-Album-WEB-2016-GRP")
+    assert old.source == "ngp" and core.db.one("SELECT 1 FROM pre WHERE name='Old-Album-WEB-2016-GRP'")
+    core.resolver().resolve("Old-Album-WEB-2016-GRP")
+    assert fake.lookups.count("Old-Album-WEB-2016-GRP") == 1  # a shaky time is not asked for twice
+
+
+def test_predataba_se_nfo_reads_skip_other_sites_ids(db):
+    from sceneshelf.predb.store import PreStore, api_ext_id
+    assert api_ext_id("123:abc") == "123:abc"
+    assert [api_ext_id(x) for x in ("dump:1", "m2v:2", "ngp:3", "nfodbru:4", None)] == [None] * 5
+    store = PreStore(db)
+    store.upsert([("Api-Album-WEB-2026-GRP", "MP3", "GRP", 1797000000, 1, 1, 0, None, None, "12:abc"),
+                  ("Ngp-Album-WEB-2026-GRP", "MP3", "GRP", 1797000000, 1, 1, 0, None, None, "ngp:3")], "x")
+    asked = []
+
+    class Client:
+        def nfo(self, ext_id):
+            asked.append(ext_id)
+            return None
+    store.enrich_from_nfos(Client(), ["MP3"], 10)
+    assert asked == ["12:abc"]

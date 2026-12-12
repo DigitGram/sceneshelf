@@ -205,6 +205,12 @@ def _best_id3(part: str) -> str | None:
     return best[2] if best else None
 
 
+def id3_name(text: str) -> str | None:
+    """The ID3 genre this text names exactly (any case, common spellings), else None."""
+    key = text.strip().lower()
+    return _ID3_BY_LOWER.get(key) or _ID3_SPELLINGS.get(key)
+
+
 def main(genre: str | None) -> str | None:
     """Main genre for folders and filters: always one of ``ID3_GENRES``.
 

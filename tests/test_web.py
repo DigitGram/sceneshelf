@@ -602,6 +602,19 @@ def test_shaky_predbnet_times_are_marked(client):
     core.pre.upsert([("Shaky-Time-WEB-2016-GRP", "MP3", "GRP", 1459463400, 1, 1, 0, None, None, None),
                      ("Exact-Time-WEB-2025-GRP", "MP3", "GRP", 1735700000, 1, 1, 0, None, None, None)], "predbnet")
     page = client.get("/predb", params={"from": "2016-03-31", "to": "2016-03-31"}).text
-    assert "can be off by up to four hours" in page
+    assert "can differ from the dump by up to four hours" in page
     page = client.get("/predb", params={"from": "2025-01-01", "to": "2025-01-01"}).text
-    assert "Exact-Time" in page.replace("<wbr>", "") and "can be off by up to four hours" not in page
+    assert "Exact-Time" in page.replace("<wbr>", "") and "can differ from the dump by up to four hours" not in page
+
+
+def test_ngp_card_and_key_check(client, monkeypatch):
+    core = client.core
+    assert "Free with an NGP.re account" in client.get("/predb/sources").text
+    assert "NGP.re" in client.get("/settings/predb").text
+    core.settings_store.save({"ngp_key": "test"})
+    core.state_set("ngp.synced_to", 1797000000)
+    page = client.get("/predb/sources").text
+    assert "Follow NGP.re now" in page and "Pre data from" in page
+    monkeypatch.setattr(core, "ngp", lambda: type("K", (), {"check": lambda self: "the key works."})())
+    r = client.post("/settings/test/ngp", follow_redirects=True)
+    assert "NGP.re: the key works." in r.text

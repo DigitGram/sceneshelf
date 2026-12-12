@@ -144,7 +144,7 @@ def restore(db: Database, backup: sqlite3.Connection) -> dict[str, int]:
 PREDB_TABLES = ("pre", "pre_nuke", "pre_file")
 # Install state that belongs to the PreDB: sync cursors and import progress. Without them a
 # restored PreDB would fetch everything again, or think a sync had already run.
-PREDB_STATE = ("predatabase_", "files.", "nfodbru.", "predbnet.", "m2v.", "last_predb_sync")
+PREDB_STATE = ("predatabase_", "files.", "nfodbru.", "predbnet.", "m2v.", "ngp.", "last_predb_sync")
 PREDB_BATCH = 20000
 Progress = Callable[[float, str], None]
 

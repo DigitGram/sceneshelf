@@ -57,7 +57,7 @@ BULK_KINDS = {"predb-import", "nfo-import", "files-import", "nuke-import", "pred
 WEB_KINDS = {"discover", "covers", "requests"}
 # Long, slowly paced crawls (m2v.ru at one page every 3 s): their own lane, so a gap check over
 # years never holds up an import, and an import never holds up the crawl.
-SLOW_KINDS = {"m2v-sync", "m2v-check"}
+SLOW_KINDS = {"ngp-sync", "m2v-sync", "m2v-check"}
 
 
 class JobRunner:

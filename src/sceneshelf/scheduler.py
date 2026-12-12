@@ -64,6 +64,9 @@ class Scheduler:
         if s.predatabase_key and self._due("predb", s.predb_sync_hours):
             self._mark("predb")
             app.jobs.submit("predb-sync", "Sync predataba.se", app.sync_predb)
+        if s.ngp_key and self._due("ngp", s.predb_sync_hours):
+            self._mark("ngp")
+            app.jobs.submit("ngp-sync", "Follow NGP.re", app.sync_ngp)
         if s.m2v_enabled and self._due("m2v", s.predb_sync_hours):
             self._mark("m2v")
             app.jobs.submit("m2v-sync", "Follow m2v.ru", app.sync_m2v)

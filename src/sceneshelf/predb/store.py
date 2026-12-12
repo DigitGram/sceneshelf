@@ -26,23 +26,30 @@ GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, Non
 # the pre browser and watch rules, but never sort a release into a folder.
 APPROXIMATE = {"nfodbru", "m2v"}
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
-# predb.net's times for 2013 to 2023 are off by whole hours, up to four either way (time zone
-# mix-ups in its old imports); before and after they match the dump to the second. Such a time
-# sorts a release only when the folder would be the same anywhere within that margin, and any
-# exact source replaces it.
-PREDBNET_SHAKY = (1356998400, 1704067200)  # 2013-01-01 to 2024-01-01 UTC
+# predb.net's and NGP.re's times for 2012 to 2023 differ from the dump by whole hours, up to four
+# either way (time zone mix-ups in old imports); before and after they match it to the second.
+# Such a time sorts a release only when the folder would be the same anywhere within that margin,
+# and the dump or predataba.se replaces it.
+SHAKY = {"predbnet", "ngp"}
+_SHAKY = "(" + ",".join(f"'{s}'" for s in sorted(SHAKY)) + ")"
+SHAKY_YEARS = (1325376000, 1704067200)  # 2012-01-01 to 2024-01-01 UTC
 SHAKY_HOURS = 5
 # An existing pre time that an incoming one (source ?11) replaces.
 _REPLACEABLE = (f"((pre.source IN {_APPROX} AND ?11 NOT IN {_APPROX}) OR "
-                f"(pre.source='predbnet' AND pre.pretime >= {PREDBNET_SHAKY[0]} AND pre.pretime < {PREDBNET_SHAKY[1]} "
-                f"AND ?11 NOT IN {_APPROX} AND ?11 <> 'predbnet'))")
+                f"(pre.source IN {_SHAKY} AND pre.pretime >= {SHAKY_YEARS[0]} AND pre.pretime < {SHAKY_YEARS[1]} "
+                f"AND ?11 NOT IN {_APPROX} AND ?11 NOT IN {_SHAKY}))")
 
 
 def uncertain_hours(source: str | None, pretime: int | None) -> int:
     """How many hours a pre time from this source may be off; 0 for an exact one."""
-    if source == "predbnet" and pretime and PREDBNET_SHAKY[0] <= pretime < PREDBNET_SHAKY[1]:
+    if source in SHAKY and pretime and SHAKY_YEARS[0] <= pretime < SHAKY_YEARS[1]:
         return SHAKY_HOURS
     return 0
+
+
+def api_ext_id(ext_id: str | None) -> str | None:
+    """predataba.se's API id ('<id>:<hash>'), not a dump row or another site's id."""
+    return ext_id if ext_id and ext_id.split(":", 1)[0].isdigit() else None
 Progress = Callable[[float, str], None]
 
 
@@ -116,6 +123,22 @@ class PreStore:
             self.upsert(new_rows, "nfodbru", "nfodbru")
             added = len(new_rows)
         return known, added
+
+    def add_ngp(self, entries: list, sections: set[str]) -> int:
+        """Pres from NGP.re with their exact time, in the sections SceneShelf keeps.
+
+        Its genre is an ID3 genre ("Black Metal"), kept as a first guess: an NFO genre replaces it,
+        and m2v.ru still reads the NFO for the exact one.
+        """
+        rows = []
+        for e in entries:
+            if e.section.split("-", 1)[0] not in sections and e.section not in sections:
+                continue
+            genre = genres.normalize(e.genre) if e.genre and genres.is_plausible(e.genre) else None
+            rows.append((e.name, e.section, e.group, e.pretime, e.size, e.files, int(bool(e.nuke)), e.nuke,
+                         genre, e.ext_id))
+        self.upsert(rows, "ngp", "search")
+        return len(rows)
 
     def add_m2v(self, entries: list) -> int:
         """Releases from an m2v.ru day list that the PreDB lacks; known ones keep their better data."""
@@ -386,7 +409,7 @@ class PreStore:
         for section in sections:
             params += [section.upper(), section.upper() + "-%"]
         rows = self.db.query(
-            "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id IS NOT NULL AND ext_id NOT LIKE 'dump:%' "
+            "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id GLOB '[0-9]*:*' "
             f"AND (genre_source IS NULL OR genre_source='search') AND ({clauses}) "
             "ORDER BY genre_source IS NULL, pretime DESC LIMIT ?", (*params, limit))
         found = 0
@@ -417,17 +440,19 @@ class PreResolver:
     """Find a pre time for a release name, trying the configured sources in order."""
 
     def __init__(self, store: PreStore, order: list[str], predatabase: PreDatabase | None = None,
-                 predbnet: PredbNet | None = None):
+                 predbnet: PredbNet | None = None, ngp=None, sections: set[str] | None = None):
         self.store = store
         self.order = order
         self.predatabase = predatabase
         self.predbnet = predbnet
+        self.ngp = ngp
+        self.sections = sections or {"MP3", "FLAC"}
 
     def resolve(self, name: str) -> PreInfo | None:
         """The first exact pre time; a time that is only good to a few hours only when no source has better."""
         fallback: PreInfo | None = None
         for source in self.order:
-            if source == "predbnet" and fallback and fallback.source == "predbnet":
+            if fallback and source == fallback.source:
                 continue  # already known from an earlier lookup: asking again gives the same time
             try:
                 info = self._try(source, name)
@@ -450,6 +475,11 @@ class PreResolver:
                 self.store.upsert([(entry.name, entry.section, entry.group, entry.pretime, entry.size,
                                     entry.files, int(entry.nuked), entry.reason, None, entry.ext_id)], "predatabase")
                 return PreInfo(entry.name, entry.pretime, "predatabase")
+        if source == "ngp" and self.ngp and self.ngp.has_key:
+            entry = self.ngp.release(name)
+            if entry and entry.pretime:
+                self.store.add_ngp([entry], self.sections | {entry.section})
+                return PreInfo(entry.name, entry.pretime, "ngp")
         if source == "predbnet" and self.predbnet:
             found = self.predbnet.pretime(name)
             if found:

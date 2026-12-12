@@ -55,7 +55,7 @@ SETTINGS_SECTIONS = [
     ("library", "Library & Inbox", "Folders, automatic import and how releases get into the library."),
     ("sorting", "Sorting", "Folder templates, pre date or release date, genre spellings."),
     ("health", "Health & Repair", "Checks, repairs from the SRR, srrdb.com account and limits."),
-    ("predb", "Pre Data", "predataba.se key, nfodb.ru, m2v.ru, pre time sources and sync."),
+    ("predb", "Pre Data", "predataba.se and NGP.re keys, m2v.ru, nfodb.ru, pre time sources and sync."),
     ("clients", "Download Clients", "Torrent client, SABnzbd or NZBGet, Soulseek (slskd)."),
     ("indexers", "Indexers", "Newznab indexers and the automatic search for missing releases."),
     ("backup", "Backup", "Back up and restore your settings, library state, rules and history."),
@@ -258,6 +258,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "inbox": ("import", "Import inbox", core.import_inbox),
             "missing": ("missing", "Refresh wanted list", core.refresh_missing),
             "predb-sync": ("predb-sync", "Sync predataba.se", core.sync_predb),
+            "ngp-sync": ("ngp-sync", "Follow NGP.re", core.sync_ngp),
             "m2v-sync": ("m2v-sync", "Follow m2v.ru", core.sync_m2v),
             "repair-all": ("repair", "Repair releases", core.repair_all),
             "discover": ("discover", "Look up upcoming releases", core.refresh_discover),
@@ -880,6 +881,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir,
                       m2v_synced=core.state_get("m2v.synced_to"), m2v_last=core.state_get("m2v.last_sync"),
+                      ngp_synced=core.state_get("ngp.synced_to"), ngp_last=core.state_get("ngp.last_sync"),
                       m2v_check=core.state_get("m2v.check"), m2v_busy=core.jobs.busy("m2v-check"))
 
     @app.post("/predb/m2v-check")
@@ -1197,6 +1199,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 if not ok:
                     raise ValueError(message)
                 message = f"predataba.se: {message}"
+            elif service == "ngp":
+                message = f"NGP.re: {core.ngp().check()}"
             elif service == "torrent":
                 client = torrent.make_client(s)
                 message = client.test() if client else "No torrent client is set."

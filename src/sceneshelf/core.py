@@ -26,7 +26,7 @@ from .library.health import CheckResult, HealthChecker
 from .library.safefs import SafeFS, SafetyError, replace_own_file
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
-from .predb.store import PreResolver, PreStore, uncertain_hours
+from .predb.store import PreResolver, PreStore, api_ext_id, uncertain_hours
 from .scene import genres, srs
 from .scene import names as names_mod
 from .scene import nfo as nfo_mod
@@ -34,6 +34,8 @@ from .settings import Env, Settings, SettingsStore
 from .sources import nfodbru
 from .sources.nfodbru import NfodbRu
 from .sources.m2v import M2v
+from .sources.ngp import Ngp, NgpError
+from .sources import ngp as ngp_mod
 from .sources.predatabase import PreDatabase
 from .sources.predbnet import PredbNet
 from .sources.artistinfo import ArtistLookup
@@ -137,8 +139,13 @@ class SceneShelf:
     def predatabase(self) -> PreDatabase:
         return PreDatabase(self.settings.predatabase_key)
 
+    def ngp(self) -> Ngp:
+        return Ngp(self.settings.ngp_key)
+
     def resolver(self) -> PreResolver:
-        return PreResolver(self.pre, self.settings.predb_sources, self.predatabase(), self.predbnet())
+        s = self.settings
+        return PreResolver(self.pre, s.predb_sources, self.predatabase(), self.predbnet(), self.ngp(),
+                           {x.upper() for x in s.predb_sections})
 
     def checker(self) -> HealthChecker:
         s = self.settings
@@ -210,7 +217,7 @@ class SceneShelf:
         predatabase = self.predatabase()
         if predatabase.has_key:
             row = self.db.one("SELECT ext_id FROM pre WHERE name=?", (name,))
-            ext_id = row["ext_id"] if row and row["ext_id"] and not row["ext_id"].startswith("dump:") else None
+            ext_id = api_ext_id(row["ext_id"]) if row else None
             if not ext_id:
                 entry = predatabase.lookup(name)
                 ext_id = entry.ext_id if entry else None
@@ -1239,7 +1246,7 @@ class SceneShelf:
         if not client.has_key:
             return
         try:
-            if not ext_id or ext_id.startswith(("dump:", "nfodbru:", "m2v:")):
+            if not api_ext_id(ext_id):
                 entry = client.lookup(name)
                 ext_id = entry.ext_id if entry else None
             text = client.nfo(ext_id) if ext_id else None
@@ -1306,6 +1313,16 @@ class SceneShelf:
         self.db.execute("UPDATE pre SET nfo_tried=0 WHERE nfo_tried=1 "
                         "AND (genre_source IS NULL OR genre_source='search')")
         self.state_set("cleanup.retry_nfo_genres", True)
+
+    def add_ngp_source(self) -> None:
+        """Once: put NGP.re into a pre time order saved before it existed, after predataba.se."""
+        if self.state_get("cleanup.add_ngp_source"):
+            return
+        order = list(self.settings.predb_sources)
+        if "ngp" not in order:
+            at = order.index("predatabase") + 1 if "predatabase" in order else len(order)
+            self.settings_store.save({"predb_sources": order[:at] + ["ngp"] + order[at:]})
+        self.state_set("cleanup.add_ngp_source", True)
 
     def sync_main_genres(self) -> None:
         """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""
@@ -1437,6 +1454,47 @@ class SceneShelf:
                 found += 1
             self.db.execute("UPDATE pre SET m2v_tried=1 WHERE name=?", (entry.name,))
         return added, found, min(len(todo), budget), len(todo) <= budget
+
+    # -- NGP.re: new pres with exact times, with a free key ------------------------------
+    NGP_FIRST_DAYS = 30  # a first run reaches back this far at most: NGP.re asks not to crawl it all
+
+    def sync_ngp(self, job: Job) -> str:
+        """Follow NGP.re's new pres from the last run on (an hour back, for late entries)."""
+        s = self.settings
+        if not s.ngp_key:
+            return "skipped: no NGP.re key"
+        now = int(time.time())
+        if synced := self.state_get("ngp.synced_to"):
+            since = int(synced) - 3600
+        else:  # first run: from the newest exact pre on, so the dump's end is covered
+            newest = self.db.scalar("SELECT MAX(pretime) FROM pre WHERE source NOT IN ('nfodbru', 'm2v') "
+                                    "AND pretime <= ?", (now,))
+            since = max((newest or 0) - 86400, now - self.NGP_FIRST_DAYS * 86400)
+        client = self.ngp()
+        sections = {x.upper() for x in s.predb_sections}
+        added = 0
+        newest_seen = since
+        before = self.pre.count()
+        for query in ngp_mod.queries(s.predb_sections):
+            batch = []
+            for entry in client.latest(query, since, lambda page, q=query: job.progress(
+                    0.0, f"NGP.re {q.split(',')[0]}: page {page + 1}")):
+                job.raise_if_cancelled()
+                batch.append(entry)
+                newest_seen = max(newest_seen, entry.pretime)
+                if len(batch) >= 500:
+                    with self.db.tx():
+                        added += self.pre.add_ngp(batch, sections)
+                    batch.clear()
+            with self.db.tx():
+                added += self.pre.add_ngp(batch, sections)
+        self.state_set("ngp.synced_to", min(newest_seen, now))
+        self.state_set("ngp.last_sync", now)
+        new = self.pre.count() - before
+        message = f"NGP.re: {added:,} pres read, {new:,} of them new"
+        if new:
+            self.event("info", "predb", message)
+        return message
 
     def sync_m2v(self, job: Job) -> str:
         """Follow m2v.ru's day lists from where the PreDB ends up to today.
