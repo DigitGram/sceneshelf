@@ -549,3 +549,73 @@ details.history[open] > summary h2::before { transform: rotate(90deg); }
 
 .example svg { width: 16px; height: 16px; flex: none; }
 
+/* ===== Larger type and more colour (closer to Seerr) ===== */
+body { font-size: 16px; line-height: 1.55; grid-template-columns: 256px 1fr;
+  background:
+    radial-gradient(1100px 520px at 18% -8%, rgb(99 102 241 / .16), transparent 70%),
+    radial-gradient(900px 480px at 100% -5%, rgb(168 85 247 / .11), transparent 70%),
+    var(--bg);
+  background-attachment: fixed; }
+.side { background: rgb(10 13 24 / .55); backdrop-filter: blur(14px); padding: 20px 14px; }
+.brand { font-size: 19px; }
+.side a.nav { font-size: 16px; padding: 10px 13px; gap: 12px; }
+.side a.nav svg { width: 20px; height: 20px; }
+.topbar { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.topbar .search-box { flex-basis: 520px; }
+.topbar .search-box input { font-size: 15px; padding: 9px 0; }
+.top h1 { font-size: 28px; }
+.card { background: color-mix(in srgb, var(--panel) 82%, transparent); }
+.card h2 { font-size: 17px; }
+.card h2 > svg { color: var(--accent); width: 18px; height: 18px; }
+.btn, button.btn { font-size: 14.5px; }
+.btn.small { font-size: 13.5px; }
+table.data { font-size: 15px; }
+table.data th { font-size: 12.5px; }
+table.data td.name, code, .mono { font-size: 14px; }
+.chip, .pill-status { font-size: 13px; }
+.small { font-size: 14px; }
+.form-label, label.field > span { font-size: 14.5px; }
+.form-input > .help, label.field > small, .help { font-size: 13.5px; }
+.stabs a { font-size: 15px; }
+
+/* solid, coloured status pills like Seerr's "Available" */
+.pill-status.ok, .pill-status.repaired { background: #16a34a; color: #fff; }
+.pill-status.attention { background: #d97706; color: #fff; }
+.pill-status.error { background: #dc2626; color: #fff; }
+.pill-status.unverified { background: #2563eb; color: #fff; }
+.pill-status.new { background: #4b5563; color: #fff; }
+.chip.genre { background: linear-gradient(135deg, rgb(99 102 241 / .28), rgb(168 85 247 / .28)); color: #d9ccff; }
+@media (prefers-color-scheme: light) { .chip.genre { color: #5b3fc4; } }
+
+/* dashboard tiles with a coloured icon */
+.stat { position: relative; overflow: hidden; }
+.stat-icon { position: absolute; top: 14px; right: 14px; width: 38px; height: 38px; border-radius: 11px; display: grid; place-content: center; }
+.stat-icon svg { width: 20px; height: 20px; }
+.c-indigo { background: rgb(99 102 241 / .18); color: #a5b4fc; }
+.c-green { background: rgb(34 197 94 / .16); color: #4ade80; }
+.c-red { background: rgb(239 68 68 / .16); color: #f87171; }
+.c-blue { background: rgb(59 130 246 / .16); color: #60a5fa; }
+.c-amber { background: rgb(245 158 11 / .16); color: #fbbf24; }
+.c-violet { background: rgb(168 85 247 / .18); color: #c084fc; }
+.stat .num { font-size: 32px; }
+.stat .label { font-size: 14px; }
+
+/* cover grid: source badge left, status dot right (as in Seerr's posters) */
+.cover-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 22px 18px; }
+.cc-art { border-radius: 12px; box-shadow: 0 6px 18px rgb(0 0 0 / .35); }
+.cc-src { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 800;
+  letter-spacing: .4px; color: #fff; background: rgb(79 70 229 / .92); box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.cc-src.src-cd, .cc-src.src-cdm, .cc-src.src-cds, .cc-src.src-cdr, .cc-src.src-2cd, .cc-src.src-mcd { background: rgb(8 145 178 / .92); }
+.cc-src.src-vinyl, .cc-src.src-vls, .cc-src.src-lp, .cc-src.src-2lp { background: rgb(217 119 6 / .92); }
+.cc-src.src-tape, .cc-src.src-cassette, .cc-src.src-mc { background: rgb(190 24 93 / .92); }
+.cc-src.src-flac, .cc-src.src-webflac { background: rgb(147 51 234 / .92); }
+.cc-dot { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center;
+  color: #fff; background: #4b5563; box-shadow: 0 2px 6px rgb(0 0 0 / .4); }
+.cc-dot svg { width: 13px; height: 13px; stroke-width: 3; }
+.cc-dot.ok, .cc-dot.repaired { background: #16a34a; }
+.cc-dot.attention { background: #d97706; }
+.cc-dot.error { background: #dc2626; }
+.cc-dot.unverified { background: #2563eb; }
+.cc-text b { font-size: 15px; }
+.cc-text span { font-size: 14px; }
+

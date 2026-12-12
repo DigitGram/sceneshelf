@@ -43,7 +43,9 @@
     <div class="cc-art">
       <div class="cc-empty">{{ icon('music') }}</div>
       <img src="{{ base }}/release/{{ r.id }}/thumb" alt="" loading="lazy" decoding="async" onerror="this.remove()">
-      <span class="cc-state">{{ status_pill(r.status, r.status_detail) }}</span>
+      {% set src = r.name|source %}{% if src %}<span class="cc-src src-{{ src|lower }}">{{ src }}</span>{% endif %}
+      {% set label = {'ok': 'OK, matches srrdb', 'repaired': 'Repaired', 'attention': 'Needs attention', 'unverified': 'Partly verified', 'new': 'Not checked yet', 'error': 'Check failed', 'imported': 'Imported'}.get(r.status, r.status) %}
+      <span class="cc-dot {{ r.status }}" data-tip="{{ label }}{% if r.status_detail %}: {{ r.status_detail }}{% endif %}" aria-label="{{ label }}">{% if r.status in ('ok', 'repaired') %}{{ icon('check') }}{% elif r.status in ('attention', 'error') %}{{ icon('alert') }}{% elif r.status == 'new' %}{{ icon('clock') }}{% else %}{{ icon('info') }}{% endif %}</span>
     </div>
     <div class="cc-text">
       <b>{{ r.title.replace('_', ' ') if r.title else r.name }}</b>

@@ -29,7 +29,7 @@ from ..library import organize, release_info, scanner
 from ..library.safefs import SafetyError
 from ..predb import browse
 from ..predb.missing import export_csv, export_text
-from ..scene import genres
+from ..scene import genres, names
 from ..sources import artistinfo
 from ..sources import dumps as dump_files
 from ..settings import FIELD_TYPES, SECRET_FIELDS
@@ -98,7 +98,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         text = str(escape(value))
         return Markup(re.sub(r"([-_./])", r"\1<wbr>", text))
 
-    templates.env.filters.update(time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
+    templates.env.filters.update(source=lambda name: names.parse(name).source, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
                                  wrap=breakable)
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
