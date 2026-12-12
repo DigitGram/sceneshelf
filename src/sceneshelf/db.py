@@ -1,0 +1,213 @@
+"""SQLite storage. One file in the config volume, WAL mode, plain SQL."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+SCHEMA = [
+    # 1: initial schema
+    """
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+    -- Releases found on disk (library and inbox).
+    CREATE TABLE releases (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        path TEXT NOT NULL UNIQUE,
+        location TEXT NOT NULL DEFAULT 'library',      -- library | inbox
+        artist TEXT, title TEXT, grp TEXT, year INTEGER,
+        genre TEXT, genre_source TEXT,
+        pretime INTEGER, pretime_source TEXT,
+        status TEXT NOT NULL DEFAULT 'new',             -- new|ok|repaired|attention|unverified|error
+        status_detail TEXT,
+        files INTEGER, size INTEGER,
+        checked_at INTEGER, seen_at INTEGER NOT NULL
+    );
+    CREATE INDEX releases_name ON releases(name COLLATE NOCASE);
+    CREATE INDEX releases_status ON releases(status);
+
+    -- Findings of the last health check, one row per file issue.
+    CREATE TABLE findings (
+        id INTEGER PRIMARY KEY,
+        release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        action TEXT NOT NULL,          -- keep | replace | review | redownload | info
+        detail TEXT,
+        upload_candidate INTEGER NOT NULL DEFAULT 0,
+        resolved INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX findings_release ON findings(release_id);
+
+    -- CRC cache: hashing a NAS share is slow, so remember (path, size, mtime).
+    CREATE TABLE crc_cache (
+        path TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, crc TEXT NOT NULL
+    );
+
+    -- srrdb answers, cached so a rescan costs no requests.
+    CREATE TABLE srrdb_cache (
+        name TEXT PRIMARY KEY COLLATE NOCASE, found INTEGER NOT NULL, payload TEXT, fetched_at INTEGER NOT NULL
+    );
+    CREATE TABLE srrdb_downloads (day TEXT PRIMARY KEY, count INTEGER NOT NULL);
+
+    -- Music pre database (dumps, APIs).
+    CREATE TABLE pre (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        section TEXT, grp TEXT, pretime INTEGER,
+        size INTEGER, files INTEGER,
+        nuked INTEGER NOT NULL DEFAULT 0, reason TEXT,
+        genre TEXT, genre_source TEXT,
+        source TEXT NOT NULL,
+        ext_id TEXT,
+        nfo_tried INTEGER NOT NULL DEFAULT 0     -- NFO fetched from predataba.se (found or not)
+    );
+    CREATE INDEX pre_time ON pre(pretime);
+    CREATE INDEX pre_genre ON pre(genre);
+
+    -- Watch rules ("all MP3 Black Metal since 2014") and their wanted list.
+    CREATE TABLE rules (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        genre TEXT NOT NULL,
+        match_mode TEXT NOT NULL DEFAULT 'contains',
+        sections TEXT NOT NULL DEFAULT 'MP3',
+        date_from TEXT, date_to TEXT,
+        exclude TEXT NOT NULL DEFAULT '',
+        include_nuked INTEGER NOT NULL DEFAULT 0,
+        skip_dupes INTEGER NOT NULL DEFAULT 1,
+        auto_grab TEXT NOT NULL DEFAULT 'off',          -- off | usenet | soulseek
+        enabled INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE wanted (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        rule_id INTEGER REFERENCES rules(id) ON DELETE SET NULL,
+        state TEXT NOT NULL DEFAULT 'wanted',           -- wanted|searching|grabbed|done|failed|ignored
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_try INTEGER, note TEXT, updated_at INTEGER NOT NULL
+    );
+
+    -- Every move/link SceneShelf did, so it can be undone.
+    CREATE TABLE journal (
+        id INTEGER PRIMARY KEY,
+        batch TEXT NOT NULL,
+        op TEXT NOT NULL,                               -- move | hardlink | copy | client | replace | retag | trash
+        src TEXT NOT NULL, dst TEXT NOT NULL,
+        backup TEXT,
+        created_at INTEGER NOT NULL,
+        undone INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX journal_batch ON journal(batch);
+
+    CREATE TABLE jobs (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL, title TEXT NOT NULL,
+        state TEXT NOT NULL,                            -- queued|running|done|failed|cancelled
+        progress REAL NOT NULL DEFAULT 0, message TEXT,
+        created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER
+    );
+    CREATE TABLE events (
+        id INTEGER PRIMARY KEY,
+        ts INTEGER NOT NULL, level TEXT NOT NULL, area TEXT NOT NULL, message TEXT NOT NULL,
+        release TEXT
+    );
+    CREATE INDEX events_ts ON events(ts);
+    """,
+    # 2: the NFO pack import updates rows by their dump id.
+    """
+    CREATE INDEX pre_ext ON pre(ext_id);
+    """,
+    # 3: the official release date (street date), next to the pre time.
+    """
+    ALTER TABLE releases ADD COLUMN release_date TEXT;
+    ALTER TABLE releases ADD COLUMN release_date_source TEXT;
+    """,
+    # 4: what an interrupted job needs to start again after a restart.
+    """
+    ALTER TABLE jobs ADD COLUMN args TEXT;
+    """,
+    # 5: a full-text index of release names for the pre browser (filled in the background).
+    """
+    CREATE VIRTUAL TABLE pre_fts USING fts5(name, content='pre', content_rowid='id',
+        tokenize='unicode61 remove_diacritics 2', detail=none, columnsize=0);
+    """,
+    # 6: exact file names and sizes per release (predataba.se files.sql), for checks without srrdb.
+    """
+    CREATE TABLE pre_file (
+        predb_id INTEGER NOT NULL,   -- the id in predataba.se's dumps (pre.ext_id = 'dump:<id>')
+        name TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        PRIMARY KEY (predb_id, name)
+    ) WITHOUT ROWID;
+    """,
+    # 7: band information for the release page (MusicBrainz, Wikipedia, Deezer); payload NULL = not found
+    """
+    CREATE TABLE artist_info (
+        key TEXT PRIMARY KEY,
+        payload TEXT,
+        fetched_at INTEGER NOT NULL
+    );
+    """,
+    # 8: genre_exact keeps the genre as the NFO or tags state it; genre becomes the ID3 main genre
+    # (filled in by SceneShelf.sync_main_genres() at start)
+    """
+    ALTER TABLE releases ADD COLUMN genre_exact TEXT;
+    UPDATE releases SET genre_exact = genre;
+    """,
+]
+
+
+class Database:
+    """Thread-safe enough for a single-process app: one connection per thread."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._local = threading.local()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.migrate()
+
+    def connect(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            self._local.conn = conn
+        return conn
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        conn = self.connect()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+
+    def query(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
+        return self.connect().execute(sql, params).fetchall()
+
+    def one(self, sql: str, params: tuple | dict = ()) -> sqlite3.Row | None:
+        return self.connect().execute(sql, params).fetchone()
+
+    def scalar(self, sql: str, params: tuple | dict = ()):
+        row = self.one(sql, params)
+        return row[0] if row else None
+
+    def execute(self, sql: str, params: tuple | dict = ()) -> sqlite3.Cursor:
+        return self.connect().execute(sql, params)
+
+    def migrate(self) -> None:
+        conn = self.connect()
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        for number, script in enumerate(SCHEMA[version:], start=version + 1):
+            conn.executescript(f"BEGIN; {script}; PRAGMA user_version={number}; COMMIT;")

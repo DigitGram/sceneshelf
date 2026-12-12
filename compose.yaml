@@ -1,0 +1,20 @@
+# SceneShelf with Docker Compose (Synology Container Manager, Dockhand, Portainer ...).
+#
+# Hardlinks only work inside ONE mount: put downloads and music below a common
+# parent and mount that parent, as below. Your torrent client should see the
+# same paths (/data/downloads ...) if SceneShelf is to move seeding torrents.
+services:
+  sceneshelf:
+    image: ghcr.io/digitgram/sceneshelf:latest
+    container_name: sceneshelf
+    restart: unless-stopped
+    ports:
+      - "7979:7979"
+    environment:
+      PUID: "1026"        # id -u of your NAS user
+      PGID: "100"         # id -g (100 = users on Synology)
+      TZ: Europe/Berlin
+      # SCENESHELF_FORCE_POLLING: "1"   # if the inbox is on a network share
+    volumes:
+      - ./config:/config
+      - /volume1/data:/data   # contains downloads/ and music/
