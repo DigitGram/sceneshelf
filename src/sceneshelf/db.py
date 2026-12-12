@@ -193,6 +193,9 @@ SCHEMA = [
     );
     ALTER TABLE releases ADD COLUMN origin TEXT;        -- NULL: scene; 'p2p': a P2P copy from a request
     """,
+    """
+    ALTER TABLE pre ADD COLUMN m2v_tried INTEGER NOT NULL DEFAULT 0;  -- NFO looked up on m2v.ru (found or not)
+    """,
 ]
 
 

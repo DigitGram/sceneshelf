@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Callable, Iterator
@@ -33,6 +33,7 @@ from .scene import nfo as nfo_mod
 from .settings import Env, Settings, SettingsStore
 from .sources import nfodbru
 from .sources.nfodbru import NfodbRu
+from .sources.m2v import M2v
 from .sources.predatabase import PreDatabase
 from .sources.predbnet import PredbNet
 from .sources.artistinfo import ArtistLookup
@@ -1236,7 +1237,7 @@ class SceneShelf:
         if not client.has_key:
             return
         try:
-            if not ext_id or ext_id.startswith(("dump:", "nfodbru:")):
+            if not ext_id or ext_id.startswith(("dump:", "nfodbru:", "m2v:")):
                 entry = client.lookup(name)
                 ext_id = entry.ext_id if entry else None
             text = client.nfo(ext_id) if ext_id else None
@@ -1248,13 +1249,20 @@ class SceneShelf:
 
     def other_nfos(self, name: str, pretime: int | None = None,
                    ext_id: str | None = None) -> Iterator[tuple[str, str]]:
-        """NFOs from the sources after predataba.se, in order: predb.net, then nfodb.ru (only up to July 2022)."""
+        """NFOs from the sources after predataba.se, in order: predb.net, m2v.ru (for pres it listed),
+        then nfodb.ru (only up to July 2022)."""
         if "predbnet" in self.settings.predb_sources:
             try:
                 if data := self.predbnet().nfo_bytes(name):
                     yield nfo_mod.decode(data), "predb.net"
             except Exception as exc:
                 log.info("NFO of %s from predb.net: %s", name, exc)
+        if self.settings.m2v_enabled and ext_id and ext_id.startswith("m2v:"):
+            try:
+                if text := M2v().nfo(int(ext_id[4:])):
+                    yield text, "m2v.ru"
+            except Exception as exc:
+                log.info("NFO of %s from m2v.ru: %s", name, exc)
         known = bool(ext_id and ext_id.startswith("nfodbru:"))
         if self.settings.nfodbru_enabled and (known or not pretime or pretime < nfodbru.LAST_ADDED):
             # nfodb.ru has no daily limit (srrdb has), but some of its names differ from the scene name.
@@ -1317,7 +1325,8 @@ class SceneShelf:
     # Jobs that only read, or that pick up by themselves where they were, start again on their own.
     # Jobs that move, repair or grab do not: after a crash you decide; running them again skips
     # whatever is already done (a moved release is already in its place).
-    RESUMABLE = {"predb-import", "nfo-import", "files-import", "srrdb-recheck", "predb-sync", "scan", "check", "import", "missing", "search-index"}
+    RESUMABLE = {"predb-import", "nfo-import", "files-import", "srrdb-recheck", "predb-sync", "scan", "check", "import",
+                 "missing", "search-index", "m2v-sync", "m2v-check"}
 
     def resume_jobs(self) -> list[str]:
         started = []
@@ -1333,6 +1342,10 @@ class SceneShelf:
                 func = self.sync_predb
             elif kind == "search-index":
                 func = self.build_search_index
+            elif kind == "m2v-sync":
+                func = self.sync_m2v
+            elif kind == "m2v-check" and args.get("from") and args.get("to"):
+                func = (lambda job, a=args["from"], b=args["to"]: self.check_m2v_range(a, b, job))
             elif kind == "scan":
                 func = self.scan
             elif kind == "srrdb-recheck":
@@ -1396,6 +1409,94 @@ class SceneShelf:
         self.state_set("last_predb_sync", now)
         message = f"{added:,} pre entries fetched, {genres_found:,} genres read from NFOs"
         self.event("info", "predb", f"predataba.se: {message}")
+        return message
+
+    # -- m2v.ru: new pres without a key, pres a dump lacks, genres from NFOs -------------------
+    def _m2v_day(self, client: M2v, day, budget: int, job: Job | None,
+                 fraction: float = 0.0) -> tuple[int, int, int, bool]:
+        """One day of m2v.ru: add the pres the PreDB lacks, then read genres from up to ``budget`` NFOs.
+
+        Returns (pres added, genres found, NFO pages read, whether the day is complete).
+        """
+        entries = list(client.day(day, on_page=lambda page: job.progress(fraction, f"m2v.ru {day}: page {page}")
+                                  if job else None))
+        added = self.pre.add_m2v(entries)
+        need = self.pre.without_genre([e.name for e in entries])
+        todo = [e for e in entries if e.name.lower() in need]
+        found = 0
+        for index, entry in enumerate(todo[:budget]):
+            if job:
+                job.raise_if_cancelled()
+                if index % 10 == 0:
+                    job.progress(fraction, f"m2v.ru {day}: NFO {index + 1} of {len(todo)}")
+            text = client.nfo(entry.site_id)
+            hit = nfo_mod.extract_genre(text) if text else None
+            if hit and self.pre.set_genre(entry.name, hit.genre, "nfo"):
+                found += 1
+            self.db.execute("UPDATE pre SET m2v_tried=1 WHERE name=?", (entry.name,))
+        return added, found, min(len(todo), budget), len(todo) <= budget
+
+    def sync_m2v(self, job: Job) -> str:
+        """Follow m2v.ru's day lists from where the PreDB ends up to today.
+
+        Each run reads the last finished day again (m2v.ru's days end hours after midnight UTC)
+        and at most ``m2v_nfos_per_run`` NFO pages, so a run stays short; the rest follows next time.
+        """
+        s = self.settings
+        if not s.m2v_enabled:
+            return "skipped: m2v.ru is switched off"
+        today = datetime.now(timezone.utc).date()
+        if synced := self.state_get("m2v.synced_to"):
+            day = date.fromisoformat(synced)
+        else:  # first run: from the newest exact pre on, so the dump's end is covered
+            newest = self.db.scalar("SELECT MAX(pretime) FROM pre WHERE source NOT IN ('nfodbru', 'm2v') "
+                                    "AND pretime <= ?", (int(time.time()),))
+            day = (datetime.fromtimestamp(newest, timezone.utc).date() - timedelta(days=1) if newest
+                   else today - timedelta(days=7))
+        client = M2v()
+        budget = s.m2v_nfos_per_run
+        added = found = 0
+        first, span = day, max(1, (today - day).days + 1)
+        while day <= today:
+            job.raise_if_cancelled()
+            a, g, used, complete = self._m2v_day(client, day, budget, job, (day - first).days / span)
+            added, found, budget = added + a, found + g, budget - used
+            if not complete:
+                break
+            self.state_set("m2v.synced_to", min(day, today - timedelta(days=2)).isoformat())
+            day += timedelta(days=1)
+        self.state_set("m2v.last_sync", int(time.time()))
+        message = f"m2v.ru: {added:,} new pres, {found:,} genres from NFOs"
+        if added or found:
+            self.event("info", "predb", message)
+        return message
+
+    def check_m2v_range(self, start: str, end: str, job: Job) -> str:
+        """Compare a stretch of days with m2v.ru: add the pres the PreDB lacks and read missing genres.
+
+        It goes on where it stopped after a restart or a cancel; a new range starts afresh.
+        """
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        if last < first:
+            first, last = last, first
+        state = self.state_get("m2v.check") or {}
+        day = first
+        if state.get("from") == first.isoformat() and state.get("to") == last.isoformat() and state.get("next"):
+            day = date.fromisoformat(state["next"])
+        else:
+            state = {}
+        client = M2v()
+        total = (last - first).days + 1
+        added = found = 0
+        while day <= last:
+            job.raise_if_cancelled()
+            a, g, _, _ = self._m2v_day(client, day, 10 ** 9, job, (day - first).days / total)
+            added, found = added + a, found + g
+            day += timedelta(days=1)
+            self.state_set("m2v.check", {"from": first.isoformat(), "to": last.isoformat(), "next": day.isoformat(),
+                                         "added": state.get("added", 0) + added, "genres": state.get("genres", 0) + found})
+        message = f"{first} to {last} compared with m2v.ru: {added:,} missing pres added, {found:,} genres from NFOs"
+        self.event("info", "predb", message)
         return message
 
     def stats(self) -> dict:

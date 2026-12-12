@@ -577,3 +577,21 @@ def test_predb_backup_keeps_two_and_a_restore_only_adds(client):
     assert "Saved as predb-upload-" in r.text
     assert {b["kind"] for b in core.predb_backups()} == {"Backup", "Uploaded"}
     assert client.get("/predb-backups/..%2Fsceneshelf.db").status_code == 404
+
+
+def test_predb_page_names_releases_without_a_genre_and_starts_a_gap_check(client):
+    core = client.core
+    core.pre.upsert([("Nameless-Genre-WEB-2023-GRP", "MP3", "GRP", 1687000000, 1, 1, 0, None, None, None)], "test")
+    def text(params):
+        return client.get("/predb", params=params).text.replace("<wbr>", "")
+    page = text({"genre": "Black Metal, House", "from": "2023-01-01", "to": "2023-12-31"})
+    assert "Other-Missing_Album-WEB-2023-GRP" in page and "1 release that matches the other filters has no genre" in page
+    page = text({"no_genre": "1"})
+    assert "Nameless-Genre-WEB-2023-GRP" in page and "Other-Missing_Album" not in page
+    page = client.get("/predb/sources").text
+    assert "m2v.ru" in page and "Look for gaps" in page
+    r = client.post("/predb/m2v-check", data={"date_from": "2015-03-11", "date_to": "2015-03-10"},
+                    follow_redirects=True)
+    assert "Comparing 2 days with m2v.ru" in r.text
+    assert core.db.one("SELECT title, args FROM jobs WHERE kind='m2v-check'")["title"] == \
+        "Compare 2015-03-10 to 2015-03-11 with m2v.ru"

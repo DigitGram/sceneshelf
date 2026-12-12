@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, None: 0}
 # Sources whose date is only the day a release was listed, not its pre time. They fill
 # the pre browser and watch rules, but never sort a release into a folder.
-APPROXIMATE = {"nfodbru"}
+APPROXIMATE = {"nfodbru", "m2v"}
+_APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
 Progress = Callable[[float, str], None]
 
 
@@ -48,10 +49,10 @@ class PreStore:
             "source, ext_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
             "?11,?10) "
             "ON CONFLICT(name) DO UPDATE SET "
-            "pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR (pre.source='nfodbru' AND "
-            "excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
-            "source=CASE WHEN pre.source='nfodbru' AND excluded.pretime IS NOT NULL THEN excluded.source "
-            "ELSE pre.source END, "
+            f"pretime=CASE WHEN pre.pretime IS NULL OR pre.pretime=0 OR (pre.source IN {_APPROX} AND "
+            f"?11 NOT IN {_APPROX} AND excluded.pretime IS NOT NULL) THEN excluded.pretime ELSE pre.pretime END, "
+            f"source=CASE WHEN pre.source IN {_APPROX} AND ?11 NOT IN {_APPROX} AND excluded.pretime IS NOT NULL "
+            "THEN excluded.source ELSE pre.source END, "
             "section=COALESCE(pre.section, excluded.section), grp=COALESCE(pre.grp, excluded.grp), "
             "size=COALESCE(excluded.size, pre.size), files=COALESCE(excluded.files, pre.files), "
             "nuked=MAX(pre.nuked, excluded.nuked), reason=COALESCE(excluded.reason, pre.reason), "
@@ -98,6 +99,26 @@ class PreStore:
             self.upsert(new_rows, "nfodbru", "nfodbru")
             added = len(new_rows)
         return known, added
+
+    def add_m2v(self, entries: list) -> int:
+        """Releases from an m2v.ru day list that the PreDB lacks; known ones keep their better data."""
+        conn = self.db.connect()
+        new = [e for e in entries if conn.execute("SELECT 1 FROM pre WHERE name=?", (e.name,)).fetchone() is None]
+        if new:
+            with self.db.tx():
+                self.upsert([(e.name, e.section, e.group or None, e.timestamp, e.size_mb, e.files, 0, None, None,
+                              f"m2v:{e.site_id}") for e in new], "m2v")
+        return len(new)
+
+    def without_genre(self, names: list[str]) -> set[str]:
+        """Which of these releases still lack a genre from an NFO and were not looked up on m2v.ru yet."""
+        found: set[str] = set()
+        for start in range(0, len(names), 500):
+            chunk = names[start:start + 500]
+            found.update(r[0].lower() for r in self.db.query(
+                f"SELECT name FROM pre WHERE name IN ({','.join('?' * len(chunk))}) AND m2v_tried=0 "
+                "AND (genre IS NULL OR genre_source='search')", tuple(chunk)))
+        return found
 
     def import_predb_dump(self, path: Path, sections: set[str], progress: Progress | None = None,
                           start: int = 0, checkpoint: Callable[[int], None] | None = None,

@@ -63,7 +63,8 @@ SLOW_KINDS = {"m2v-sync", "m2v-check"}
 class JobRunner:
     def __init__(self, db: Database):
         self.db = db
-        self._queues: dict[str, queue.Queue[Job]] = {"main": queue.Queue(), "bulk": queue.Queue(), "web": queue.Queue()}
+        self._queues: dict[str, queue.Queue[Job]] = {"main": queue.Queue(), "bulk": queue.Queue(), "web": queue.Queue(),
+                                                    "slow": queue.Queue()}
         self._active: dict[str, Job] = {}  # kind+key -> job, to avoid duplicates
         self._lock = threading.Lock()
         self._threads = [threading.Thread(target=self._loop, args=(q,), name=f"sceneshelf-{lane}", daemon=True)
@@ -91,7 +92,9 @@ class JobRunner:
                                    json.dumps(args) if args is not None else None))
             job = Job(int(cur.lastrowid), kind, title, func, self.db)
             self._active[dedupe] = job
-        self._queues["bulk" if kind in BULK_KINDS else "web" if kind in WEB_KINDS else "main"].put(job)
+        lane = ("bulk" if kind in BULK_KINDS else "web" if kind in WEB_KINDS else "slow" if kind in SLOW_KINDS
+                else "main")
+        self._queues[lane].put(job)
         return job.id
 
     def cancel(self, job_id: int) -> bool:

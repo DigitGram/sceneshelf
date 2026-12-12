@@ -131,6 +131,8 @@
   {{ test('predatabase', 'Test key') }}
 </fieldset>
 <fieldset><legend>nfodb.ru</legend>
+  {{ check('m2v_enabled', 'Use m2v.ru', 'A free pre list with the NFO of each release. It keeps your PreDB current without a predataba.se key, finds pres a dump lacks and reads missing genres from the NFOs. It shows the day of a pre, not the time, so these pres never sort a folder by their time. Read slowly, one page every three seconds.') }}
+  {{ number('m2v_nfos_per_run', 'm2v.ru NFOs per run', 'How many NFO pages one run reads, at three seconds each. The rest follows in the next run.') }}
   {{ check('nfodbru_enabled', 'Use nfodb.ru', 'A free NFO archive (2001 to July 2022) with a genre for every release. While you have no predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks. Its dates are the day an NFO was listed, so they are never used to sort your library.') }}
 </fieldset>
 <fieldset><legend>Genres</legend>

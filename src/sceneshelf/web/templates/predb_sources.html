@@ -51,4 +51,28 @@
   </div>
 </div>
 
+<div class="card">
+  <h2>m2v.ru</h2>
+  {% if settings.m2v_enabled %}
+  <p class="small muted">A free pre list. Every {{ settings.predb_sync_hours }} hours SceneShelf reads its day lists from where your PreDB ends, adds the pres it lacks and reads the genre from their NFOs, at most {{ settings.m2v_nfos_per_run }} per run. m2v.ru shows the day of a pre, not the time, and its days can be off by one, so these pres are listed by day and never decide a folder; for a release in your library the exact time is looked up at predataba.se or predb.net.</p>
+  <dl class="kv small">
+    <dt>Followed up to</dt><dd>{{ m2v_synced or 'not yet' }}{% if m2v_last %} <span class="muted">(last run {{ m2v_last|ago }})</span>{% endif %}</dd>
+    {% if m2v_check %}<dt>Last comparison</dt><dd>{{ m2v_check['from'] }} to {{ m2v_check['to'] }}: {{ "{:,}".format(m2v_check.get('added', 0)) }} pres added, {{ "{:,}".format(m2v_check.get('genres', 0)) }} genres{% if m2v_check['next'] <= m2v_check['to'] %} <span class="muted">(stopped before {{ m2v_check['next'] }})</span>{% endif %}</dd>{% endif %}
+  </dl>
+  <div class="row" style="margin-top:10px">
+    <form class="inline" method="post" action="{{ base }}/actions/m2v-sync"><button class="btn">{{ icon('refresh') }} Follow m2v.ru now</button></form>
+  </div>
+  <h3 style="margin-top:16px">Look for gaps</h3>
+  <p class="small muted">Compares a stretch of days with m2v.ru, adds the pres your PreDB lacks and reads the genres it is missing. A dump has few gaps (a day in 2015 lacked 6 of 206 pres, one in 2024 lacked 1 of 645), so pick the years you care about: m2v.ru is read slowly, about half a minute per day plus three seconds per NFO.</p>
+  <form method="post" action="{{ base }}/predb/m2v-check" class="row">
+    <label class="small">From <input type="date" name="date_from" required value="{{ m2v_check['from'] if m2v_check else '' }}"></label>
+    <label class="small">to <input type="date" name="date_to" required value="{{ m2v_check['to'] if m2v_check else '' }}"></label>
+    <button class="btn" {{ 'disabled' if m2v_busy }}>{{ icon('search') }} Compare</button>
+    {% if m2v_busy %}<span class="small muted">A comparison is running.</span>{% endif %}
+  </form>
+  {% else %}
+  <p class="small muted">Switched off in Settings → PreDB.</p>
+  {% endif %}
+</div>
+
 {% endblock %}

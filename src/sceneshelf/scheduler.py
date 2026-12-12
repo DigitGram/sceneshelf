@@ -64,6 +64,9 @@ class Scheduler:
         if s.predatabase_key and self._due("predb", s.predb_sync_hours):
             self._mark("predb")
             app.jobs.submit("predb-sync", "Sync predataba.se", app.sync_predb)
+        if s.m2v_enabled and self._due("m2v", s.predb_sync_hours):
+            self._mark("m2v")
+            app.jobs.submit("m2v-sync", "Follow m2v.ru", app.sync_m2v)
         if self._due("missing", s.missing_interval_hours):
             self._mark("missing")
             app.jobs.submit("missing", "Refresh wanted list", app.refresh_missing)

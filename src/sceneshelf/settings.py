@@ -108,6 +108,8 @@ class Settings:
     predb_sync_hours: int = 6
     genre_from_pre_field: bool = False  # the pre list's own genre tags; NFO genres are always preferred
     nfodbru_enabled: bool = True  # genres from nfodb.ru while there is no predataba.se key
+    m2v_enabled: bool = True  # new pres, missing pres and NFO genres from m2v.ru's day lists
+    m2v_nfos_per_run: int = 300  # NFO pages read per run; m2v.ru is paced to one request every 3 s
     predb_nfo_per_run: int = 5000  # NFOs read from predataba.se per sync, for genres
 
     # Missing releases / downloaders

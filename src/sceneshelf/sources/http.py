@@ -18,6 +18,7 @@ PACE = {
     "nfo.predb.net": 1.1,
     "predataba.se": 0.2,
     "nfodb.ru": 2.0,  # its robots.txt asks for a crawl delay of 2 s
+    "m2v.ru": 3.0,
     "musicbrainz.org": 1.1,  # MusicBrainz allows one request per second
     "api.deezer.com": 0.3,
     "www.wikidata.org": 0.3,

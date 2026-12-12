@@ -719,3 +719,102 @@ def test_nfodbru_finds_a_release_listed_without_its_group():
     assert best_match(listed, "Abide-Nostalgic_EP-SBLR038-WEB-2015-PITY").site_id == 2  # same name, other case
     assert best_match(listed[:1], "Abide-Nostalgic_EP-SBLR038-WEB-2015-PITY").site_id == 1  # group missing
     assert best_match(listed, "Abide-Other-WEB-2015-PITY") is None
+
+
+M2V_DAY = """<table class="releases"><tbody>
+  <tr>
+    <td class="rname"><a href="/r/11" title="Known-Album-CD-FLAC-2015-GRP">Known-Album-CD-FLAC-2015-GRP</a></td>
+        <td class="rgrp"><a href="/g/GRP">GRP</a></td>
+    <td class="rsize">251,49 MB</td>
+    <td class="rfiles">15</td>
+    <td class="rdate">2015-03-10</td>
+  </tr>
+  <tr>
+    <td class="rname"><a href="/r/12" title="Missing-Album_(Deluxe)-WEB-2015-GRP">Missing-Album_(Deluxe)-WEB-2015-GRP</a></td>
+        <td class="rgrp"><a href="/g/GRP">GRP</a></td>
+    <td class="rsize">1,02 GB</td>
+    <td class="rfiles">20</td>
+    <td class="rdate">2015-03-10</td>
+  </tr>
+</tbody></table>"""
+
+
+def test_m2v_pages_are_read():
+    from datetime import date
+    from sceneshelf.sources import m2v
+    entries = m2v.parse_day(M2V_DAY)
+    assert [(e.site_id, e.name, e.group, e.size_mb, e.files, e.day, e.section) for e in entries] == [
+        (11, "Known-Album-CD-FLAC-2015-GRP", "GRP", 251, 15, date(2015, 3, 10), "FLAC"),
+        (12, "Missing-Album_(Deluxe)-WEB-2015-GRP", "GRP", 1044, 20, date(2015, 3, 10), "MP3")]
+    page = '<h2>NFO</h2>\n  <pre class="nfo">  GENRE    : Black Metal &amp; Doom\n</pre>'
+    assert m2v.parse_nfo(page) == "  GENRE    : Black Metal & Doom\n"
+    assert m2v.M2v()._http.follow_redirects  # a release page answers /r/ID with a redirect
+
+
+class FakeM2v:
+    def __init__(self, days, nfos):
+        self.days, self.nfos, self.nfo_reads = days, nfos, 0
+
+    def day(self, when, on_page=None):
+        from sceneshelf.sources import m2v
+        yield from m2v.parse_day(self.days.get(when.isoformat(), ""))
+
+    def nfo(self, site_id):
+        self.nfo_reads += 1
+        return self.nfos.get(site_id)
+
+
+def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, monkeypatch):
+    from datetime import date
+    from sceneshelf import core as core_mod
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.predb.store import PreResolver
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.pre.upsert([("Known-Album-CD-FLAC-2015-GRP", "FLAC", "GRP", 1425990000, 251, 15, 0, None, "Hardcore",
+                      "dump:1")], "dump")
+    fake = FakeM2v({"2015-03-10": M2V_DAY}, {12: "ARTIST : Missing\nGENRE  : Black Metal\n"})
+    monkeypatch.setattr(core_mod, "M2v", lambda: fake)
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    message = core.check_m2v_range("2015-03-10", "2015-03-10", Job())
+    assert "1 missing pres added, 1 genres" in message
+    row = core.db.one("SELECT * FROM pre WHERE name='Missing-Album_(Deluxe)-WEB-2015-GRP'")
+    assert (row["source"], row["genre"], row["genre_source"], row["ext_id"]) == ("m2v", "Black Metal", "nfo", "m2v:12")
+    assert row["pretime"] == 1425988800  # noon UTC of the listed day
+    known = core.db.one("SELECT pretime, source FROM pre WHERE name='Known-Album-CD-FLAC-2015-GRP'")
+    assert tuple(known) == (1425990000, "dump")  # an exact time is never replaced by a day
+    assert fake.nfo_reads == 1  # the known release had its genre already
+    assert PreResolver(core.pre, ["local"]).resolve(row["name"]) is None  # a day sorts no folder
+    core.pre.upsert([(row["name"], None, None, 1425985000, None, None, 0, None, None, None)], "predbnet")
+    assert core.pre.get(row["name"]).pretime == 1425985000  # a looked-up exact time replaces the day
+    # A second look reads nothing again.
+    core.check_m2v_range("2015-03-10", "2015-03-10", Job())
+    assert fake.nfo_reads == 1
+    assert core.state_get("m2v.check")["next"] == "2015-03-11"
+
+
+def test_m2v_follow_up_stops_at_its_nfo_budget_and_goes_on_later(tmp_path, monkeypatch):
+    from datetime import date, datetime, timedelta, timezone
+    from sceneshelf import core as core_mod
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"m2v_nfos_per_run": 1})
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=3)
+    core.state_set("m2v.synced_to", start.isoformat())
+    page = M2V_DAY.replace("2015-03-10", start.isoformat())
+    fake = FakeM2v({start.isoformat(): page}, {11: "GENRE : Hardcore\n", 12: "GENRE : Black Metal\n"})
+    monkeypatch.setattr(core_mod, "M2v", lambda: fake)
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    assert "2 new pres, 1 genres" in core.sync_m2v(Job())
+    assert core.state_get("m2v.synced_to") == start.isoformat()  # the day is not done yet
+    core.sync_m2v(Job())
+    assert core.db.scalar("SELECT COUNT(*) FROM pre WHERE genre IS NOT NULL") == 2
+    assert core.state_get("m2v.synced_to") == (today - timedelta(days=2)).isoformat()  # the last days stay open

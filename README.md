@@ -125,9 +125,13 @@ Sorting by date and finding missing releases need pre data: when a release came 
 
 To import the dumps, put them into `config/dumps/` (plain or `.gz`) and open **PreDB → Sources & import**. SceneShelf finds them there. Files up to 1 GB, such as the pre list, `files.sql` or `nukehistory.sql`, can also be uploaded on that page: SceneShelf recognises each one and starts its import. The NFO packs are larger and go through the folder. Import the pre list first, then the NFO packs, the file lists and the nuke history. Each is read once, in the background, and an interrupted import continues where it stopped; everything else keeps working meanwhile.
 
-Without a donation SceneShelf still works: [predb.net](https://predb.net) gives pre times, and genres come from the NFOs in your own releases and from [nfodb.ru](https://nfodb.ru), a free NFO archive covering 2001 to July 2022. For each genre your watch rules ask for, SceneShelf reads nfodb.ru once, at the pace its robots.txt asks for. Its dates are the day an NFO was listed, not the exact pre time, and some names lack the group, so they fill the PreDB and your watch rules but never decide where a release is sorted.
+Without a donation SceneShelf still works: [predb.net](https://predb.net) gives the pre time of single releases, and genres come from the NFOs in your own releases and from [nfodb.ru](https://nfodb.ru), a free NFO archive covering 2001 to July 2022. For each genre your watch rules ask for, SceneShelf reads nfodb.ru once, at the pace its robots.txt asks for. Some of its names lack the group; SceneShelf still finds their NFO.
 
-An NFO without a genre does not end the search: SceneShelf then asks predb.net and nfodb.ru for their copy before it leaves the genre empty.
+[m2v.ru](https://m2v.ru) keeps the PreDB current without a key. Every few hours SceneShelf reads its day lists from where your PreDB ends, adds the pres it lacks and reads their genre from the NFO on each release page, slowly, one page every three seconds. **PreDB → Sources & import** also compares any stretch of days with m2v.ru, which finds the few pres a dump lacks and fills in missing genres.
+
+The dates of nfodb.ru and m2v.ru are days, not pre times (m2v.ru's days do not even end at midnight UTC), so these pres fill the PreDB and your watch rules but never decide where a release is sorted.
+
+An NFO without a genre does not end the search: SceneShelf then asks predb.net, m2v.ru and nfodb.ru for their copy before it leaves the genre empty.
 
 ## Missing releases
 
