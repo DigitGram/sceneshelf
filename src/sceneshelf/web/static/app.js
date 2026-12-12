@@ -92,6 +92,13 @@
     tpl.setSelectionRange(tpl.value.length, tpl.value.length);
   }
 
+  // Folded sections keep their state while the page reloads.
+  document.querySelectorAll("details[data-remember]").forEach((el) => {
+    const key = `open:${el.dataset.remember}`;
+    if (sessionStorage.getItem(key) === "1") el.open = true;
+    el.addEventListener("toggle", () => sessionStorage.setItem(key, el.open ? "1" : "0"));
+  });
+
   // Insert a token into the template field.
   document.querySelectorAll("[data-token]").forEach((el) => el.addEventListener("click", () => {
     if (!tpl) return;

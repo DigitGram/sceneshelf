@@ -519,3 +519,33 @@ form.settings legend + *, fieldset#api legend + * { clear: both; }
 @media (max-width: 860px) { main { padding: 0 16px 64px; } .topbar { margin: 0 -16px 18px; padding: 10px 16px; }
   .hero { margin: -18px -16px 18px; } .save-float { right: 16px; bottom: 16px; } }
 .form-input > .btn, .form-input > button { justify-self: start; }
+
+/* sorting page: the template first, the rest folded away */
+input.big { font-size: 16px; padding: 11px 14px; }
+.example { display: flex; align-items: center; gap: 8px; margin: -4px 0 14px; color: var(--muted); }
+.example code { color: var(--text); background: var(--panel-2); padding: 3px 8px; border-radius: 7px; }
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.presets .chip { cursor: pointer; }
+.presets .chip:hover { border-color: var(--accent); text-decoration: none; }
+details.more { border-top: 1px solid var(--line); padding: 10px 0 2px; margin-bottom: 8px; }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details.more > summary { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 650; }
+details.more > summary svg { width: 15px; height: 15px; transition: transform .15s; }
+details.more[open] > summary svg { transform: rotate(45deg); }
+.token-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 22px; margin: 6px 0 12px; }
+.token-groups > div { display: grid; gap: 2px; align-content: start; }
+.token-groups b { font-size: 13px; margin-bottom: 4px; }
+button.token { display: flex; align-items: baseline; gap: 10px; text-align: left; background: none; border: 0; padding: 4px 8px;
+  margin: 0 -8px; border-radius: 7px; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+button.token code { color: var(--accent); flex: none; }
+button.token:hover { background: var(--panel-2); color: var(--text); }
+.sort-actions { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
+.preview-card { max-height: 460px; overflow: auto; }
+details.history > summary h2 { margin: 0; }
+details.history[open] > summary h2 { margin-bottom: 12px; }
+details.history > summary h2::before { content: "▸"; color: var(--muted); font-size: 12px; transition: transform .15s; }
+details.history[open] > summary h2::before { transform: rotate(90deg); }
+
+.example svg { width: 16px; height: 16px; flex: none; }
+

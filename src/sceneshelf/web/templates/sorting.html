@@ -4,34 +4,46 @@
 {% block heading %}Sorting{% endblock %}
 {% block sub %}into {{ settings.library_paths[0] if settings.library_paths else '–' }}{% endblock %}
 {% block content %}
-<div class="card" style="margin-bottom:14px">
+{% set token_help = {'release': 'The release name, e.g. Artist-Album-WEB-2016-GRP', 'artist': 'Artist from the release name', 'title': 'Album title from the release name', 'group': 'Release group', 'source': 'Source, e.g. WEB or CD', 'initial': 'First letter of the artist', 'genre': 'Main genre, one of the 192 ID3 genres', 'genre_full': 'The genre exactly as the NFO states it', 'family': 'Broad family such as Metal or Electronic', 'year': 'Year', 'month': 'Month', 'day': 'Day', 'date': 'YYYY-MM-DD', 'rel_year': 'Year', 'rel_month': 'Month', 'rel_day': 'Day', 'rel_date': 'YYYY-MM-DD'} %}
+{% set token_groups = [('Release name', ['release', 'artist', 'title', 'group', 'source', 'initial']), ('Genre', ['genre', 'genre_full', 'family']), ('Pre date', ['year', 'month', 'day', 'date']), ('Official release date (NFO or tags)', ['rel_year', 'rel_month', 'rel_day', 'rel_date'])] %}
+{% set grouped = token_groups|map(attribute=1)|sum(start=[]) %}
+<div class="card sort-card" style="margin-bottom:14px">
   <form method="post" action="{{ base }}/sorting/apply" data-confirm="Move {{ plan_count }} releases?" data-confirm-text="They move inside the library exactly as the preview shows. You can undo the whole run below." data-confirm-ok="Move releases">
     <label class="field"><span>Folder template</span>
-      <input type="text" name="template" value="{{ template }}" data-live-template autocomplete="off" spellcheck="false" class="mono">
-      <small>Click a token to insert it. <code>{year}</code>, <code>{month}</code>, <code>{day}</code> are the <b>pre date</b>;
-        <code>{rel_year}</code>, <code>{rel_month}</code>, <code>{rel_day}</code> the <b>official release date</b> from the NFO or tags.<br>
-        <span class="presets">Presets:
-        <a class="chip" href="?template={{ '{genre}/{year}/{month}/{release}'|urlquote }}">genre/year/month (pre date)</a>
-        <a class="chip" href="?template={{ '{genre}/{rel_year}/{rel_month}/{release}'|urlquote }}">genre/year/month (release date)</a>
-        <a class="chip" href="?template={{ '{year}/{month}/{day}/{genre}/{release}'|urlquote }}">year/month/day/genre</a>
-        <a class="chip" href="?template={{ '{family}/{genre}/{initial}/{release}'|urlquote }}">family/genre/letter</a></span>
-      </small>
+      <input type="text" name="template" value="{{ template }}" data-live-template autocomplete="off" spellcheck="false" class="mono big">
     </label>
-    <div class="row" style="margin-bottom:12px">
-      {% set token_help = {'release': 'The release name, e.g. Artist-Album-WEB-2016-GRP', 'artist': 'Artist from the release name', 'title': 'Album title from the release name', 'group': 'Release group', 'source': 'Source from the release name, e.g. WEB or CD', 'genre': 'Main genre, always one of the 192 ID3 genres: Black Metal for Atmospheric Black Metal', 'genre_full': 'The genre exactly as the NFO states it', 'family': 'Broad family such as Metal, Rock or Electronic', 'initial': 'First letter of the artist', 'year': 'Year of the pre date', 'month': 'Month of the pre date', 'day': 'Day of the pre date', 'date': 'Pre date as YYYY-MM-DD', 'rel_year': 'Year of the official release date', 'rel_month': 'Month of the official release date', 'rel_day': 'Day of the official release date', 'rel_date': 'Official release date as YYYY-MM-DD'} %}
-      {% for t in tokens %}<button type="button" class="btn small" data-token="{{ t }}" {% if token_help.get(t) %}data-tip="{{ token_help[t] }}"{% endif %}>{{ '{' ~ t ~ '}' }}</button>{% endfor %}
-    </div>
+    {% if plans %}<p class="example">{{ icon('folder') }}<span>For example <code>{{ plans[0].dst|string|replace(settings.library_paths[0] ~ '/', '') }}</code></span></p>{% endif %}
     {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
-    <div class="row">
+    <div class="presets">
+      <span class="small muted">Presets</span>
+      <a class="chip" href="?template={{ '{genre}/{year}/{month}/{release}'|urlquote }}">Genre / year / month</a>
+      <a class="chip" href="?template={{ '{genre}/{rel_year}/{rel_month}/{release}'|urlquote }}">Genre / release year / month</a>
+      <a class="chip" href="?template={{ '{year}/{month}/{day}/{genre}/{release}'|urlquote }}">Year / month / day / genre</a>
+      <a class="chip" href="?template={{ '{family}/{genre}/{initial}/{release}'|urlquote }}">Family / genre / letter</a>
+    </div>
+    <details class="more" data-remember="sort-tokens">
+      <summary>{{ icon('plus') }} Placeholders</summary>
+      <p class="small muted">Click one to insert it at the cursor.</p>
+      <div class="token-groups">
+        {% for gtitle, names in token_groups %}
+        <div><b>{{ gtitle }}</b>
+          {% for t in names if t in tokens %}<button type="button" class="token" data-token="{{ t }}"><code>{{ '{' ~ t ~ '}' }}</code><span>{{ token_help[t] }}</span></button>{% endfor %}
+        </div>
+        {% endfor %}
+        {% set rest = tokens|reject('in', grouped)|list %}
+        {% if rest %}<div><b>Other</b>{% for t in rest %}<button type="button" class="token" data-token="{{ t }}"><code>{{ '{' ~ t ~ '}' }}</code></button>{% endfor %}</div>{% endif %}
+      </div>
+      <p class="small muted">Releases without the date the template needs go to <code>{{ settings.sort_unknown_date }}</code>; a missing genre becomes <code>{{ settings.sort_unknown_genre }}</code>. Dates use the time zone {{ settings.timezone }}.</p>
+    </details>
+    <div class="row sort-actions">
       <label class="check" style="margin:0"><input type="checkbox" name="save" value="1" checked> Save as default template (also used for new downloads)</label>
       <span class="spacer"></span>
-      <button class="btn primary" {{ 'disabled' if error or not plan_count }}>{{ icon('folder') }} Move {{ plan_count }} releases</button>
+      <button class="btn primary" {{ 'disabled' if error or not plan_count }}>{{ icon('folder') }} Move {{ plan_count }} release{{ 's' if plan_count != 1 }}</button>
     </div>
   </form>
-  <p class="small muted" style="margin:10px 0 0">Releases without the date the template needs go to <code>{{ settings.sort_unknown_date }}</code>; a missing genre becomes <code>{{ settings.sort_unknown_genre }}</code>. Dates use the time zone {{ settings.timezone }}.</p>
 </div>
 
-<div class="card table-wrap" style="margin-bottom:14px">
+<div class="card table-wrap preview-card" style="margin-bottom:14px">
   <h2>Preview <span class="hint">{{ plan_count }} release{{ 's' if plan_count != 1 }} would move{% if plan_count > plans|length %}, showing the first {{ plans|length }}{% endif %}</span></h2>
   {% if plans %}
   <table class="data">
@@ -46,8 +58,8 @@
   {% else %}<p class="empty">Everything is already sorted by this template.</p>{% endif %}
 </div>
 
-<div class="card table-wrap">
-  <h2>History <span class="hint">every run can be undone</span></h2>
+<details class="card table-wrap history" data-remember="sort-history">
+  <summary><h2>History <span class="hint">{{ batches|length }} run{{ 's' if batches|length != 1 }}, every run can be undone</span></h2></summary>
   {% if batches %}
   <table class="data">
     <thead><tr><th>Run</th><th>When</th><th>Operations</th><th>Entries</th><th></th></tr></thead>
@@ -60,5 +72,5 @@
     </tbody>
   </table>
   {% else %}<p class="empty">Nothing moved yet.</p>{% endif %}
-</div>
+</details>
 {% endblock %}
