@@ -697,3 +697,8 @@ table.data td.name, code, .mono { font-size: 14px; }
   .stat.t-amber .num a { color: #b45309; } .stat.t-violet .num a { color: #7e22ce; }
   .stat.zero .num a { color: var(--muted); }
 }
+
+/* Settings → Backup */
+.backup-actions { gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.backup-actions .upload input[type=file] { display: none; }
+.backups .chip { margin-left: 6px; }

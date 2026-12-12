@@ -36,6 +36,11 @@ class Env:
         return self.config_dir / "backups"
 
     @property
+    def db_backup_dir(self) -> Path:
+        """Backups of SceneShelf's own data (settings, library state, history); see backup.py."""
+        return self.config_dir / "db-backups"
+
+    @property
     def export_dir(self) -> Path:
         return self.config_dir / "exports"
 
@@ -72,6 +77,7 @@ class Settings:
     timezone: str = os.environ.get("TZ", "UTC")
     artist_info: bool = True  # band info on the release page from MusicBrainz, Wikipedia and Deezer
     discover: bool = True  # the Discover page: upcoming releases (MusicBrainz) and charts (Deezer)
+    backup_daily: bool = True  # one backup per weekday, so the last seven days are always there
     unwanted_enabled: bool = False
     unwanted_template: str = "_Unwanted/{release}"
 
@@ -166,6 +172,10 @@ class SettingsStore:
                 )
         self._cache = None
         return self.get()
+
+    def reload(self) -> None:
+        """Read the settings from the database again (after a restore)."""
+        self._cache = None
 
     def public(self) -> dict[str, Any]:
         """Settings for the UI with secrets reduced to 'is set'."""

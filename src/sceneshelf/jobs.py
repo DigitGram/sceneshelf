@@ -98,6 +98,11 @@ class JobRunner:
                     return True
         return False
 
+    def running(self) -> list[str]:
+        """Kinds of the jobs that are queued or running."""
+        with self._lock:
+            return sorted({k.split(":", 1)[0] for k in self._active})
+
     def busy(self, kind: str) -> bool:
         with self._lock:
             return any(k.startswith(kind + ":") for k in self._active)

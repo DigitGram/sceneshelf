@@ -10,6 +10,7 @@ import math
 import os
 import re
 import secrets
+import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,13 +18,14 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from markupsafe import Markup, escape
-from fastapi import FastAPI, Form, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from .. import __version__
+from .. import backup as backups
 from ..core import SceneShelf
 from ..library import organize, release_info, scanner
 from ..library.safefs import SafetyError
@@ -50,6 +52,7 @@ SETTINGS_SECTIONS = [
     ("predb", "Pre Data", "predataba.se key, nfodb.ru, pre time sources and sync."),
     ("clients", "Download Clients", "Torrent client, SABnzbd or NZBGet, Soulseek (slskd)."),
     ("indexers", "Indexers", "Newznab indexers and the automatic search for missing releases."),
+    ("backup", "Backup", "Back up and restore your settings, library state, rules and history."),
     ("general", "General", "Time zone, login, API key and autobrr."),
 ]
 
@@ -827,7 +830,46 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             raise HTTPException(404)
         return render(request, "settings.html", section=section, s=core.settings,
                       secret=core.settings_store.public(), api_key=core.settings.api_key,
-                      indexer_categories=INDEXER_CATEGORIES)
+                      indexer_categories=INDEXER_CATEGORIES,
+                      backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir)
+
+    # -- backups ------------------------------------------------------------------------
+    @app.post("/backups/create")
+    def backup_create(request: Request):
+        try:
+            flash(request, f"Backup written: {core.create_backup('manual')}.")
+        except (OSError, sqlite3.Error) as exc:
+            flash(request, f"No backup written: {exc}", "error")
+        return back(request)
+
+    @app.get("/backups/{name}")
+    def backup_download(name: str):
+        path = core.backup_path(name)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type="application/zip", filename=name)
+
+    def restore(request: Request, data: bytes):
+        try:
+            flash(request, core.restore_backup(data))
+        except backups.BackupError as exc:
+            flash(request, f"Nothing restored: {exc}.", "error")
+        return back(request)
+
+    @app.post("/backups/{name}/restore")
+    def backup_restore_stored(request: Request, name: str):
+        path = core.backup_path(name)
+        if path is None:
+            raise HTTPException(404)
+        return restore(request, path.read_bytes())
+
+    @app.post("/backups/upload")
+    async def backup_restore_upload(request: Request, file: UploadFile = File(...)):
+        data = await file.read(backups.MAX_UPLOAD + 1)
+        if len(data) > backups.MAX_UPLOAD:
+            flash(request, "Nothing restored: the file is far too large for a SceneShelf backup.", "error")
+            return back(request)
+        return restore(request, data)
 
     @app.post("/settings")
     async def settings_save(request: Request):

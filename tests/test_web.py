@@ -363,3 +363,62 @@ def test_foreign_folders_are_listed_and_go_to_the_trash_on_request(client, relea
         def progress(self, *a): pass
     assert core.trash_all_foreign(Job()).startswith("1 folder moved")
     assert not (release / "Healthcheck_Backup").exists() and (release / "CD1").is_dir()
+
+
+def test_backup_and_restore_bring_back_settings_and_library_but_not_the_predb(client, release):
+    import io
+    import json
+    import sqlite3
+    import zipfile
+    from sceneshelf import backup
+    core = client.core
+    secret = core.state_get("session_secret")
+    core.settings_store.save({"timezone": "Europe/Vienna"})
+    assert "Back up now" in client.get("/settings/backup").text
+    client.post("/backups/create")
+    stored = core.backups()
+    assert len(stored) == 1 and stored[0]["kind"] == "Made by hand" and stored[0]["releases"] == 1
+    data = client.get(f"/backups/{stored[0]['name']}").content
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        info = json.loads(zf.read("manifest.json"))
+        assert "pre" not in info["tables"] and info["tables"]["releases"] == 1
+        mem = sqlite3.connect(":memory:")
+        mem.deserialize(zf.read("sceneshelf.db"))
+        assert mem.execute("SELECT name FROM releases").fetchone()[0] == NAME
+
+    # things change after the backup
+    core.db.execute("DELETE FROM releases")
+    core.settings_store.save({"timezone": "UTC"})
+    pre_rows = core.db.scalar("SELECT COUNT(*) FROM pre")
+    core.state_set("session_secret", secret)
+
+    r = client.post("/backups/upload", files={"file": ("b.zip", data, "application/zip")}, follow_redirects=True)
+    assert "Restored the backup" in r.text
+    assert core.db.one("SELECT name FROM releases")["name"] == NAME
+    assert core.settings.timezone == "Europe/Vienna"
+    assert core.db.scalar("SELECT COUNT(*) FROM pre") == pre_rows  # the PreDB is not touched
+    assert core.state_get("session_secret") == secret  # still logged in
+    kinds = {b["kind"] for b in core.backups()}
+    assert kinds == {"Made by hand", "Before a restore"}  # the state before can be brought back
+
+    # nothing but a SceneShelf backup is accepted, and nothing from a newer version
+    r = client.post("/backups/upload", files={"file": ("x.zip", b"not a zip", "application/zip")}, follow_redirects=True)
+    assert "not a SceneShelf backup" in r.text
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as zf, zipfile.ZipFile(out, "w") as new:
+        new.writestr("manifest.json", json.dumps({**info, "schema": 999}))
+        new.writestr("sceneshelf.db", zf.read("sceneshelf.db"))
+    try:
+        core.restore_backup(out.getvalue())
+        raise AssertionError("a newer backup was restored")
+    except backup.BackupError as exc:
+        assert "newer SceneShelf" in str(exc)
+    assert client.get("/backups/..%2Fsceneshelf.db").status_code == 404
+
+
+def test_daily_backups_keep_one_file_per_weekday(client):
+    core = client.core
+    first = core.create_backup("daily")
+    second = core.create_backup("daily")
+    assert first.split(":")[0] == second.split(":")[0]
+    assert [b["kind"] for b in core.backups()] == ["Daily"]

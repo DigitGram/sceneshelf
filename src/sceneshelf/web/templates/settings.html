@@ -211,6 +211,10 @@
   {{ number('missing_interval_hours', 'Refresh the wanted list every', 'Hours. Compares your watch rules with the PreDB and your library.') }}
 </fieldset>
 
+{% elif section == 'backup' %}
+<fieldset><legend>Automatic backup</legend>
+  {{ check('backup_daily', 'Back up every day', 'One backup per weekday, so the last seven days are always there. A backup holds your settings, the library state, findings, rules, the wanted list and the history. The PreDB is left out: it is most of the database and comes back with a new import or sync. Backups are kept in <code>' ~ backup_dir ~ '</code>.') }}
+</fieldset>
 {% elif section == 'general' %}
 <fieldset><legend>Information from the web</legend>
   {{ check('discover', 'Show the Discover page', 'Upcoming albums from MusicBrainz (looked up once a day), the newest pres from your PreDB and the Deezer charts for your genres. Covers come from the Cover Art Archive, Deezer and Apple\'s iTunes search. Covers are kept as small previews in the database for 30 days.') }}
@@ -226,6 +230,36 @@
 {% endif %}
 </form>
 
+{% if section == 'backup' %}
+<fieldset class="backups"><legend>Backups</legend>
+  <div class="row backup-actions">
+    <form class="inline" method="post" action="{{ base }}/backups/create"><button class="btn">{{ icon('download') }} Back up now</button></form>
+    <form class="inline upload" method="post" action="{{ base }}/backups/upload" enctype="multipart/form-data" data-confirm="Restore this backup?" data-confirm-text="Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched." data-confirm-ok="Restore">
+      <label class="btn">{{ icon('folder') }} Restore from a file <input type="file" name="file" accept=".zip,application/zip" required onchange="this.form.requestSubmit()"></label>
+    </form>
+  </div>
+  {% if backups %}
+  <table class="data">
+    <thead><tr><th>Backup</th><th>Made</th><th class="right">Releases</th><th class="right">Size</th><th></th></tr></thead>
+    <tbody>
+    {% for b in backups %}
+    <tr>
+      <td><span class="mono small">{{ b.name }}</span> <span class="chip">{{ b.kind }}</span></td>
+      <td class="nowrap" data-tip="{{ b.created|time('%Y-%m-%d %H:%M') }}">{{ b.created|ago }}</td>
+      <td class="right">{{ "{:,}".format(b.releases) if b.releases is not none else '' }}</td>
+      <td class="right nowrap">{{ b.size|size }}</td>
+      <td class="nowrap right">
+        <a class="btn small" href="{{ base }}/backups/{{ b.name }}" download data-tip="Download this backup">{{ icon('download') }}</a>
+        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/backups/{{ b.name }}/restore" data-confirm="Restore the backup from {{ b.created|time('%Y-%m-%d %H:%M') }}?" data-confirm-text="Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched." data-confirm-ok="Restore"><button class="btn small">Restore</button></form>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">No backups yet.</p>{% endif %}
+  <p class="small muted">A backup contains your API keys and the login, so keep downloaded copies private. SRR files are not in it: back up the whole <code>/config</code> folder for those.</p>
+</fieldset>
+{% endif %}
 {% if section == 'general' %}
 <fieldset id="api"><legend>API & autobrr</legend>
   <div class="form-group"><span class="form-label">API key</span><div class="form-input"><div class="row nowrap"><code>{{ api_key }}</code>

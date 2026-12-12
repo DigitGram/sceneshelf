@@ -11,13 +11,15 @@ import threading
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Callable
 
 from .db import Database
 from .integrations import slskd as slskd_mod
 from .integrations import torrent, usenet
-from .jobs import Job, JobRunner
+from . import backup as backups
+from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
 from .library.health import CheckResult, HealthChecker
 from .library.safefs import SafeFS, SafetyError
@@ -42,7 +44,7 @@ class SceneShelf:
     def __init__(self, env: Env | None = None):
         self.env = env or Env()
         self.env.config_dir.mkdir(parents=True, exist_ok=True)
-        for folder in (self.env.srr_dir, self.env.backup_dir, self.env.export_dir):
+        for folder in (self.env.srr_dir, self.env.backup_dir, self.env.export_dir, self.env.db_backup_dir):
             folder.mkdir(parents=True, exist_ok=True)
         self.db = Database(self.env.db_path)
         self.settings_store = SettingsStore(self.db)
@@ -642,6 +644,70 @@ class SceneShelf:
                 self.event("warn", "library", f"{row['filename']} left in place: {exc}", row["name"])
         return f"{moved} folder{'s' if moved != 1 else ''} moved to the trash folder" + \
             (f", {problems} left in place (see Activity)" if problems else "") + f"; undo: batch {batch}"
+
+    def local_time(self, ts: int) -> datetime:
+        """A Unix time in the time zone of the settings (UTC when that one is unknown)."""
+        try:
+            zone = ZoneInfo(self.settings.timezone)
+        except Exception:
+            zone = timezone.utc
+        return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone)
+
+    # -- backups of SceneShelf's own data ---------------------------------------------
+    BACKUP_KINDS = {"daily": "Daily", "manual": "Made by hand", "before-restore": "Before a restore"}
+
+    def create_backup(self, kind: str = "manual", job: Job | None = None) -> str:
+        """Write a backup to /config/db-backups. Daily ones reuse one file per weekday (seven at most)."""
+        data, info = backups.build(self.db.path)
+        created = self.local_time(info["created"])
+        name = (f"sceneshelf-daily-{created.strftime('%a').lower()}.zip" if kind == "daily"
+                else f"sceneshelf-{kind}-{created.strftime('%Y%m%d-%H%M%S')}.zip")
+        (self.env.db_backup_dir / name).write_bytes(data)
+        releases = info["tables"].get("releases", 0)
+        self.event("info", "backup", f"backup {name} written: {releases:,} releases, {len(data) / 1e6:.1f} MB")
+        return f"{name}: {releases:,} releases, {len(data) / 1e6:.1f} MB"
+
+    def backups(self) -> list[dict]:
+        out = []
+        for path in self.env.db_backup_dir.glob("sceneshelf-*.zip"):
+            entry = {"name": path.name, "size": path.stat().st_size, "created": int(path.stat().st_mtime),
+                     "kind": next((label for key, label in self.BACKUP_KINDS.items()
+                                   if path.name.startswith(f"sceneshelf-{key}-")), "Other"), "releases": None}
+            try:
+                info = backups.manifest(path.read_bytes())
+                entry["created"], entry["releases"] = info["created"], info["tables"].get("releases")
+            except (OSError, backups.BackupError):
+                entry["kind"] = "Unreadable"
+            out.append(entry)
+        return sorted(out, key=lambda e: e["created"], reverse=True)
+
+    def backup_path(self, name: str) -> Path | None:
+        """A backup file by name; only plain names of files in the backup folder."""
+        if not re.fullmatch(r"sceneshelf-[\w-]+\.zip", name):
+            return None
+        path = self.env.db_backup_dir / name
+        return path if path.is_file() else None
+
+    def restore_backup(self, data: bytes) -> str:
+        """Put a backup's data back. The current state is saved as a backup first, so this can be undone."""
+        schema = int(self.db.scalar("PRAGMA user_version"))
+        info, conn = backups.open_backup(data, schema)
+        try:
+            busy = [k for k in self.jobs.running() if k not in BULK_KINDS]
+            if busy:
+                raise backups.BackupError(f"wait until these tasks are done: {', '.join(busy)}")
+            before = self.create_backup("before-restore")
+            restored = backups.restore(self.db, conn)
+        finally:
+            conn.close()
+        self.settings_store.reload()  # the restored settings apply at once
+        when = self.local_time(info["created"]).strftime("%Y-%m-%d %H:%M")
+        saved = before.split(":")[0]
+        self.event("info", "backup", f"restored the backup from {when}: {restored.get('releases', 0):,} releases; "
+                                     f"the state before it is in {saved}")
+        self.jobs.submit("scan", "Scan folders", self.scan)  # match the restored list with the disk
+        return f"Restored the backup from {when} ({restored.get('releases', 0):,} releases). " \
+               f"The state before it is saved as {saved}."
 
     def undo(self, batch: str) -> list[str]:
         problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
