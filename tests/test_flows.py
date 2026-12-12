@@ -1,0 +1,580 @@
+import json
+import os
+import time
+from pathlib import Path
+
+from sceneshelf.library import organize, scanner
+from sceneshelf.library.health import HealthChecker
+from sceneshelf.library.safefs import SafeFS
+from sceneshelf.predb.missing import Rule, find_missing
+from sceneshelf.predb.store import PreStore
+from sceneshelf.scene import sfv, srr
+from sceneshelf.sources import dumps
+from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
+
+from .conftest import NAME, NFO_TEXT, mysql_compress
+
+
+class FakeSrrdb:
+    """Stands in for srrdb.com: details from the pristine folder, SRR on demand."""
+
+    def __init__(self, files: dict[str, bytes], stored: list[str]):
+        self.files = files
+        self.stored = stored
+        self.downloads = 0
+
+    def details(self, name):
+        return SrrdbRelease(name, [SrrdbFile(n, len(d), sfv.crc32_bytes(d)) for n, d in self.files.items()], [])
+
+    def download_srr(self, name):
+        self.downloads += 1
+        return srr.write([srr.StoredFile(n, self.files[n]) for n in self.stored], "pyReScene fake")
+
+
+def snapshot(folder: Path) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def small_names(files):
+    return [n for n in files if not n.endswith(".mp3")]
+
+
+def test_clean_release_is_ok_and_gets_own_srr(db, release, tmp_path):
+    files = snapshot(release)
+    # By default srrdb's releases get no snapshot: srrdb's SRR is there when a repair needs it (~1 MB saved each).
+    assert HealthChecker(db, FakeSrrdb(files, small_names(files)), tmp_path / "srr").check(release).srr_data is None
+    checker = HealthChecker(db, FakeSrrdb(files, small_names(files)), tmp_path / "srr", own_for_srrdb=True)
+    result = checker.check(release)
+    assert result.status == "ok", result.findings
+    assert result.srr_origin == "own"
+    stored = srr.read(result.srr_data)
+    names = [item.name for item in stored.stored]
+    assert names[0].endswith(".nfo")  # pyReScene's order for music
+    # fake tracks have no MP3 frames, so they get no SRS; the small files are all there
+    assert any(n.endswith(".sfv") for n in names) and not any(n.endswith(".mp3") for n in names)
+
+
+def test_missing_nfo_comes_from_a_free_source_without_using_the_srrdb_limit(db, release, tmp_path):
+    pristine = snapshot(release)
+    fake = FakeSrrdb(pristine, small_names(pristine))
+    nfo_path = next(release.glob("*.nfo"))
+    good = pristine[nfo_path.name]
+    nfo_path.unlink()
+    asked = []
+
+    def copies(name):
+        asked.append(name)
+        return [good.replace(b"\r\n", b"\n") + b"converted", good]  # a re-encoded copy first, then the real one
+
+    result = HealthChecker(db, fake, tmp_path / "srr", free_nfos=copies).check(release)
+    finding = next(f for f in result.findings if f.filename == nfo_path.name.lower())
+    assert finding.action == "replace" and finding.data == good
+    assert asked == [release.name] and fake.downloads == 0
+    # Without an exact copy the SRR is still the way.
+    result = HealthChecker(db, fake, tmp_path / "srr", free_nfos=lambda name: [b"other"]).check(release)
+    assert next(f for f in result.findings if f.filename == nfo_path.name.lower()).data == good
+    assert fake.downloads == 1
+
+
+def test_own_srr_never_makes_a_release_verified(db, release, tmp_path):
+    checker = HealthChecker(db, None, tmp_path / "srr")
+    first = checker.check(release)
+    assert first.status == "unverified" and first.srr_origin == "own"
+    checker.own_srr_path(release.name).parent.mkdir(parents=True, exist_ok=True)
+    checker.own_srr_path(release.name).write_bytes(first.srr_data)
+    second = checker.check(release)
+    assert second.reference == "srr" and second.status == "unverified"
+
+
+def test_truncated_nfo_gets_replaced_cosmetic_sfv_kept(db, release, tmp_path):
+    pristine = snapshot(release)
+    fake = FakeSrrdb(pristine, small_names(pristine))
+    nfo_path = next(release.glob("*.nfo"))
+    nfo_path.write_bytes(pristine[nfo_path.name][:100])
+    sfv_path = next(release.glob("*.sfv"))
+    sfv_path.write_bytes(pristine[sfv_path.name].replace(b"made by test", b"other tool"))
+    result = HealthChecker(db, fake, tmp_path / "srr").check(release)
+    by_name = {f.filename: f for f in result.findings}
+    assert by_name[nfo_path.name].action == "replace"
+    assert by_name[sfv_path.name].action == "keep"  # torrent stays intact
+    assert fake.downloads == 1
+    assert result.srr_origin == "srrdb"
+
+
+def test_corrupt_audio_asks_for_redownload(db, release, tmp_path):
+    pristine = snapshot(release)
+    track = next(release.glob("01-*.mp3"))
+    data = bytearray(track.read_bytes())
+    data[500] ^= 0xFF
+    track.write_bytes(bytes(data))
+    result = HealthChecker(db, FakeSrrdb(pristine, small_names(pristine)), tmp_path / "srr").check(release)
+    assert result.status == "attention"
+    assert any(f.action == "redownload" and f.filename == track.name for f in result.findings)
+
+
+def test_sfv_only_release_without_srrdb(db, release, tmp_path):
+    result = HealthChecker(db, None, tmp_path / "srr").check(release)
+    assert result.status == "unverified" and result.reference == "sfv"
+    assert not [f for f in result.findings if f.action in ("replace", "review", "redownload")]
+
+
+def test_crc_cache_is_used(db, release, tmp_path):
+    checker = HealthChecker(db, None, tmp_path / "srr")
+    track = next(release.glob("*.mp3"))
+    first = checker.crc(track)
+    db.execute("UPDATE crc_cache SET crc='DEADBEEF' WHERE path=?", (str(track),))
+    assert checker.crc(track) == "DEADBEEF" != first
+
+
+def test_scan_finds_release(db, release):
+    counts = scanner.sync(db, [str(release.parent)])
+    assert counts == {"seen": 1, "new": 1, "gone": 0, "held": 0, "unavailable": []}
+    row = db.one("SELECT * FROM releases")
+    assert row["artist"] == "Nordlicht" and row["year"] == 2023
+
+
+def test_template_rendering():
+    pretime = 1686225600  # 2023-06-08 12:00 UTC
+    out = organize.render("{year}/{month}/{day}/{genre}/{release}", NAME, "Black/Death Metal", pretime,
+                          "Europe/Berlin", "_Unknown")
+    assert out == f"2023/06/08/Black-Death Metal/{NAME}"
+    assert organize.render("{family}/{initial}/{artist}", NAME, "Raw Black Metal", None, "UTC", "_U") == \
+        "Metal/N/Nordlicht"
+
+
+def test_missing_pretime_uses_fallback(tmp_path):
+    plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{release}", "_Unsorted/{release}", None, None,
+                             "UTC", "_Unknown", "-")
+    assert plan.dst == tmp_path / "_Unsorted" / NAME and plan.reason == "no pre time"
+
+
+def test_hardlink_transfer_and_undo(db, release, tmp_path):
+    inbox_copy = release
+    target = tmp_path / "music" / "Black Metal" / NAME
+    plan = organize.Plan(None, NAME, inbox_copy, target)
+    mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(release.parent)]))
+    assert mover.transfer(plan, "auto", "b1", from_inbox=True) == "hardlink"
+    track = next(target.glob("*.mp3"))
+    assert os.stat(track).st_nlink == 2 and inbox_copy.exists()
+    assert mover.undo("b1") == []
+    assert not target.exists() and inbox_copy.exists()
+    # Undo never deletes: the library copy went to the trash.
+    assert list((tmp_path / "music" / ".sceneshelf-trash").rglob("*.mp3"))
+
+
+def test_move_and_undo(db, release, tmp_path):
+    target = tmp_path / "music" / "2023" / NAME
+    mover = organize.Mover(db, SafeFS([str(tmp_path / "music"), str(release.parent)], []))
+    mover.transfer(organize.Plan(None, NAME, release, target), "move", "b2", from_inbox=False)
+    assert target.exists() and not release.exists()
+    mover.undo("b2")
+    assert release.exists() and not target.exists()
+
+
+def test_dump_import_and_nfo_genres(db, tmp_path):
+    nfo_blob = mysql_compress(NFO_TEXT.encode("cp437")).hex().upper().encode()
+    predb = (b"INSERT INTO `predb` VALUES\n(10,'MP3','" + NAME.encode() + b"','GRP',0,NULL,NULL,1686225600,12,4,"
+             b"'Metal'),\n(11,'0DAY','Tool.v1-X','X',0,NULL,NULL,1,NULL,NULL,NULL),\n(12,'MP3','Other-"
+             b"Album-WEB-2023-GRP','GRP',1,'dupe',NULL,1686225700,5,3,NULL);\n")
+    nfos = b"INSERT INTO `nfosdb` VALUES\n(1,10,'x.nfo',0x" + nfo_blob + b"),(2,11,'y.nfo',0x00);\n"
+    (tmp_path / "predb.sql").write_bytes(predb)
+    (tmp_path / "nfosdb.sql").write_bytes(nfos)
+    store = PreStore(db)
+    assert store.import_predb_dump(tmp_path / "predb.sql", {"MP3"}) == 2
+    assert store.import_nfo_dump(tmp_path / "nfosdb.sql") == 1
+    row = db.one("SELECT * FROM pre WHERE name=?", (NAME,))
+    assert row["genre"] == "Atmospheric Black Metal" and row["genre_source"] == "nfo"
+    assert db.one("SELECT nuked FROM pre WHERE name LIKE 'Other%'")["nuked"] == 1
+
+
+def test_newer_nfo_pack_in_base64(db, tmp_path):
+    import base64
+    import gzip
+    from sceneshelf.sources.dumps import dump_kind
+    predb = (b"CREATE TABLE `predb` (`id` int);\nINSERT INTO `predb` VALUES\n(10,'MP3','" + NAME.encode()
+             + b"','GRP',0,NULL,NULL,1686225600,12,4,NULL);\n")
+    text = base64.encodebytes(NFO_TEXT.encode("utf-8")).replace(b"\n", b"\\n")  # as mysqldump writes it
+    nfos = (b"CREATE TABLE `nfodb` (`id` int);\nINSERT INTO `nfodb` VALUES (1,10,'x.nfo','" + text
+            + b"'),(2,99,NULL,'eA==');\n")
+    (tmp_path / "predb.sql").write_bytes(predb)
+    (tmp_path / "nfodb.sql.gz").write_bytes(gzip.compress(nfos))
+    (tmp_path / "tracer.sql").write_bytes(b"CREATE TABLE `tracer` (`id` int);\n")
+    assert [dump_kind(tmp_path / n) for n in ("predb.sql", "nfodb.sql.gz", "tracer.sql")] == ["predb", "nfo", None]
+    store = PreStore(db)
+    store.import_predb_dump(tmp_path / "predb.sql", {"MP3"})
+    assert store.import_nfo_dump(tmp_path / "nfodb.sql.gz") == 1
+    assert db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Atmospheric Black Metal"
+
+
+def test_find_missing(db, release):
+    store = PreStore(db)
+    t = 1686225600
+    store.upsert([
+        (NAME, "MP3", "GRP", t, None, None, 0, None, "Atmospheric Black Metal", None),
+        ("Frostwald-Nebel-WEB-2023-XYZ", "MP3", "XYZ", t + 10, None, None, 0, None, "Black Metal", None),
+        ("Popstar-Hits-WEB-2023-POP", "MP3", "POP", t + 20, None, None, 0, None, "Pop", None),
+        ("Grimm-Nuked-WEB-2023-BAD", "MP3", "BAD", t + 30, None, None, 1, None, "Black Metal", None),
+    ], "test")
+    scanner.sync(db, [str(release.parent)])
+    db.execute("INSERT INTO rules(name, genre) VALUES('BM', 'Black Metal')")
+    report = find_missing(db, Rule.from_row(db.one("SELECT * FROM rules")))
+    assert [m.name for m in report.missing] == ["Frostwald-Nebel-WEB-2023-XYZ"]
+    assert (report.total, report.owned) == (2, 1)
+    assert report.by_month == {"2023-06": [2, 1]}
+
+
+def test_dump_rows_split_across_chunks(tmp_path, monkeypatch):
+    monkeypatch.setattr(dumps, "CHUNK", 7)
+    data = b"INSERT INTO `predb` VALUES\n" + b",\n".join(
+        b"(%d,'MP3','A-B%d-2020-G','G',0,NULL,NULL,%d,1,1,NULL)" % (i, i, 1600000000 + i) for i in range(50)) + b";\n"
+    path = tmp_path / "p.sql"
+    path.write_bytes(data)
+    rows = list(dumps.iter_predb(path, {"MP3"}))
+    assert [r.id for r in rows] == list(range(50))
+
+
+def test_job_runner(db):
+    from sceneshelf.jobs import JobRunner
+    runner = JobRunner(db)
+    runner.start()
+    job_id = runner.submit("t", "test", lambda job: (job.progress(0.5, "half"), "finished")[1])
+    for _ in range(50):
+        state = db.one("SELECT state, message FROM jobs WHERE id=?", (job_id,))
+        if state["state"] == "done":
+            break
+        time.sleep(0.05)
+    assert state["state"] == "done" and state["message"] == "finished"
+
+
+def test_bulk_job_does_not_block_inbox_work(db):
+    import threading
+    from sceneshelf.jobs import JobRunner
+    runner = JobRunner(db)
+    runner.start()
+    release = threading.Event()
+    bulk = runner.submit("nfo-import", "big dump", lambda job: (release.wait(5), "bulk done")[1])
+    quick = runner.submit("import", "inbox release", lambda job: "imported")
+    for _ in range(50):
+        if db.scalar("SELECT state FROM jobs WHERE id=?", (quick,)) == "done":
+            break
+        time.sleep(0.05)
+    assert db.scalar("SELECT state FROM jobs WHERE id=?", (quick,)) == "done"
+    assert db.scalar("SELECT state FROM jobs WHERE id=?", (bulk,)) == "running"
+    release.set()
+
+
+def fake_predatabase(pages: list[list[dict]], nfos: dict[str, bytes]):
+    """predataba.se double: newest page first, items inside a page oldest first."""
+    import httpx
+    from sceneshelf.sources.predatabase import PreDatabase
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/nfo/"):
+            rel_id = request.url.path.split("/")[3]
+            return httpx.Response(200, content=nfos[rel_id]) if rel_id in nfos else httpx.Response(404)
+        index = int(request.url.params.get("page_id") or 0)
+        nxt = str(index + 1) if index + 1 < len(pages) else None
+        return httpx.Response(200, json={"found": sum(map(len, pages)), "results": pages[index],
+                                         "next_page_id": nxt})
+
+    client = PreDatabase("test-key")
+    client._http = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://predataba.se")
+    return client
+
+
+def pdb_item(n: int, ctime: int, status: int = 0) -> dict:
+    return {"id": str(n), "hash": f"h{n}", "rlsname": f"Artist{n}-Album-WEB-2016-GRP", "section": "MP3",
+            "grp": "GRP", "ctime": ctime, "status": status, "has_nfo": True, "files": 5, "size": 40}
+
+
+def test_predatabase_walk_follows_cursor_and_stops_by_page(db):
+    # Page 2 straddles the cut-off: its newer half must still come through.
+    pages = [[pdb_item(5, 500), pdb_item(6, 600)], [pdb_item(3, 300), pdb_item(4, 400)],
+             [pdb_item(1, 100), pdb_item(2, 200, status=2)]]
+    client = fake_predatabase(pages, {})
+    names = [e.name for e in client.walk(["section:mp3"], since=150)]
+    assert names == ["Artist5-Album-WEB-2016-GRP", "Artist6-Album-WEB-2016-GRP", "Artist3-Album-WEB-2016-GRP",
+                     "Artist4-Album-WEB-2016-GRP", "Artist2-Album-WEB-2016-GRP"]
+    deleted = list(client.walk(["section:mp3"]))[-1]
+    assert deleted.nuked and deleted.reason == "deleted"
+
+
+def test_genre_sync_uses_placeholder_until_nfo_is_read(db):
+    pages = [[pdb_item(1, 1460000000), pdb_item(2, 1460000100)]]
+    nfo1 = "  Genre......: Atmospheric Black Metal\r\n".encode("cp437")
+    client = fake_predatabase(pages, {"1": nfo1})
+    store = PreStore(db)
+    assert store.sync_genre(client, "Black Metal", ["MP3"], 0) == 2
+    assert db.scalar("SELECT genre_source FROM pre WHERE name='Artist1-Album-WEB-2016-GRP'") == "search"
+    rule = Rule(1, "BM", "Black Metal", "contains", ["MP3"], "2016-01-01", None, [], False, True, "off", True)
+    assert find_missing(db, rule).total == 2  # the placeholder already counts
+    assert store.enrich_from_nfos(client, ["MP3"], 10) == 1
+    row = db.one("SELECT genre, genre_source, nfo_tried FROM pre WHERE name='Artist1-Album-WEB-2016-GRP'")
+    assert (row["genre"], row["genre_source"], row["nfo_tried"]) == ("Atmospheric Black Metal", "nfo", 1)
+    # No NFO for the second one: it keeps the placeholder and is not asked for again.
+    assert db.scalar("SELECT nfo_tried FROM pre WHERE name='Artist2-Album-WEB-2016-GRP'") == 1
+    assert store.enrich_from_nfos(client, ["MP3"], 10) == 0
+
+
+def test_rule_section_covers_sub_sections(db):
+    store = PreStore(db)
+    store.upsert([("A-B-WEB-2016-GRP", "MP3-WEB", "GRP", 1460000000, 1, 1, 0, None, "Black Metal", None)], "test")
+    rule = Rule(1, "BM", "Black Metal", "contains", ["MP3"], None, None, [], False, True, "off", True)
+    assert find_missing(db, rule).total == 1
+
+
+def test_state_round_trip(tmp_path):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "c"))
+    core.state_set("a", {"floor": 1, "synced": 2})
+    core.state_set("b", 5)
+    core.state_set("c", "text")
+    assert core.state_get("a") == {"floor": 1, "synced": 2} and core.state_get("b") == 5
+    assert core.state_get("c") == "text" and core.state_get("missing", 7) == 7
+
+
+def test_release_date_tokens_and_fallback(tmp_path):
+    pretime = 1686225600  # pre 2023-06-08
+    out = organize.render("{genre}/{rel_year}/{rel_month}/{release}", NAME, "Black Metal", pretime, "UTC", "_U",
+                          release_date="2023-05-19")
+    assert out == f"Black Metal/2023/05/{NAME}"
+    plan = organize.plan_for(tmp_path, tmp_path / NAME, "{rel_year}/{rel_month}/{release}", "_Unsorted/{release}",
+                             None, pretime, "UTC", "_U", "-", release_date="2023")
+    assert plan.dst == tmp_path / "_Unsorted" / NAME and "no month" in plan.reason
+
+
+def test_release_date_read_from_folder(release):
+    from sceneshelf.library import release_info
+    (release / "extra.nfo").write_bytes(b"Street Date: 2023-05-19\r\n")
+    for nfo_file in release.glob("*.nfo"):
+        if nfo_file.name != "extra.nfo":
+            nfo_file.write_bytes(nfo_file.read_bytes() + b"  Rel.Date..: 2023-05-19\r\n")
+    assert release_info.release_date_from_folder(release) == ("2023-05-19", "nfo")
+
+
+def test_dump_import_continues_where_it_stopped(tmp_path):
+    from sceneshelf.sources import dumps
+    rows = b",".join(b"(%d,'MP3','Band%d-Album-WEB-2020-GRP','GRP',0,NULL,NULL,1600000000,50,10,'Black Metal')" % (i, i)
+                     for i in range(1, 4001))
+    dump = tmp_path / "predb.sql"
+    dump.write_bytes(b"INSERT INTO `predb` VALUES " + rows + b";\n")
+    old_chunk = dumps.CHUNK
+    dumps.CHUNK = 64 * 1024
+    try:
+        marks: list[int] = []
+        first = []
+        for row in dumps.iter_predb(dump, {"MP3"}, on_chunk=marks.append):
+            first.append(row.id)
+            if len(marks) == 2:
+                break  # the container stops here
+        rest = [row.id for row in dumps.iter_predb(dump, {"MP3"}, start=marks[-1])]
+    finally:
+        dumps.CHUNK = old_chunk
+    # nothing is lost, and only the unfinished part is read again
+    assert set(first) | set(rest) == set(range(1, 4001))
+    assert rest[0] > 1 and len(rest) < 4000
+
+
+def test_interrupted_jobs_continue_or_wait_for_you(tmp_path):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    env = Env(config_dir=tmp_path / "config")
+    core = SceneShelf(env)
+    for kind, title, args in [("missing", "Refresh wanted list", None), ("sort", "Sort library", None),
+                              ("repair", "Repair releases", None)]:
+        core.db.execute("INSERT INTO jobs(kind, title, state, created_at, args) VALUES(?,?,?,?,?)",
+                        (kind, title, "running", 1, args))
+    again = SceneShelf(env)  # the restart
+    assert [r["kind"] for r in again.jobs.interrupted] == ["missing", "sort", "repair"]
+    assert again.resume_jobs() == ["Refresh wanted list"]  # moves and repairs wait for you
+    queued = again.db.query("SELECT kind, title FROM jobs WHERE state='queued'")
+    assert [(r["kind"], r["title"]) for r in queued] == [("missing", "Refresh wanted list (continued)")]
+    warnings = [r["message"] for r in again.db.query("SELECT message FROM events WHERE level='warn'")]
+    assert any("Sort library" in w for w in warnings) and any("Repair releases" in w for w in warnings)
+
+
+def test_pre_browser_index_and_filters(db):
+    from sceneshelf.predb import browse
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    rows = [(f"Band{i}-Album_Of_Night-WEB-2020-GRP", "MP3-WEB" if i % 2 else "MP3", "GRP", 1600000000 + i * 3600,
+             50, 10, int(i == 3), "dupe" if i == 3 else None, "Black Metal" if i < 5 else "Techno", f"x:{i}")
+            for i in range(8)]
+    store.upsert(rows, "test")
+    assert not browse.index_ready(db)
+    days, _, used = browse.search(db, browse.Filters(q="album night"), 1, "UTC")
+    assert not used and sum(len(d.rows) for d in days) == 8  # slow path before the index exists
+    browse.build_index(db)
+    store.upsert([("Late-Comer-WEB-2021-GRP", "MP3", "GRP", 1700000000, 1, 1, 0, None, None, None)], "test")
+    days, _, used = browse.search(db, browse.Filters(q="late comer"), 1, "UTC")
+    assert used and [r["name"] for d in days for r in d.rows] == ["Late-Comer-WEB-2021-GRP"]  # trigger keeps it current
+    f = browse.Filters(q="night", genre="black", section="MP3", nuked="no")
+    names = [r["name"] for d in browse.search(db, f, 1, "UTC")[0] for r in d.rows]
+    assert names == [f"Band{i}-Album_Of_Night-WEB-2020-GRP" for i in (4, 2, 1, 0)]
+    assert browse.build_index(db) == "search index is ready"
+
+
+def test_nfodbru_merge_keeps_dates_out_of_sorting(db):
+    from datetime import date
+    from sceneshelf.predb.store import PreResolver, PreStore
+    from sceneshelf.sources.nfodbru import Entry
+    store = PreStore(db)
+    store.upsert([("Mgla-Age_Of_Excuse-CD-2019-GRP", "MP3", "GRP", 1567000000, 1, 1, 0, None, None, None)], "dump")
+    known, new = store.merge_nfodbru([
+        Entry(1, "Mgla-Age_Of_Excuse-CD-2019", date(2019, 9, 3), "Black Metal"),  # group missing on nfodb.ru
+        Entry(2, "Kriegsmaschine-Apocalypticists-WEB-2018", date(2018, 6, 1), "Black Metal"),
+        Entry(3, "Noise-Track-WEB-2018", date(2018, 6, 1), "Other"),
+    ])
+    assert (known, new) == (1, 1)
+    row = db.one("SELECT genre, genre_source, pretime FROM pre WHERE name='Mgla-Age_Of_Excuse-CD-2019-GRP'")
+    assert (row["genre"], row["genre_source"], row["pretime"]) == ("Black Metal", "nfodbru", 1567000000)
+    resolver = PreResolver(store, ["local"])
+    assert resolver.resolve("Kriegsmaschine-Apocalypticists-WEB-2018") is None  # a day is no pre time
+    assert store.get("Kriegsmaschine-Apocalypticists-WEB-2018").genre == "Black Metal"
+    # A real pre time later replaces the approximate one.
+    store.upsert([("Kriegsmaschine-Apocalypticists-WEB-2018", None, None, 1527840000, None, None, 0, None, None,
+                   None)], "predbnet")
+    assert resolver.resolve("Kriegsmaschine-Apocalypticists-WEB-2018").pretime == 1527840000
+
+
+def test_file_lists_check_a_release_without_srrdb(db, release, tmp_path):
+    import gzip
+    pristine = snapshot(release)
+    listed = sorted(pristine)
+    rows = ",".join(f"({i},77,'{n}',{len(pristine[n])})" for i, n in enumerate(listed, 1))
+    dump = tmp_path / "files.sql.gz"
+    dump.write_bytes(gzip.compress(b"CREATE TABLE `files` (`id` int);\nINSERT INTO `files` VALUES "
+                                   + rows.encode() + b",(99,78,'other.mp3',5);\n"))
+    store = PreStore(db)
+    store.upsert([(NAME, "MP3", "GRP", 1686225600, 1, 6, 0, None, None, "dump:77")], "dump")
+    assert dumps.dump_kind(dump) == "files"
+    assert store.import_files_dump(dump) == len(listed)  # id 78 is no music release here
+    assert sorted(n for n, _ in store.file_list(NAME)) == listed
+
+    checker = HealthChecker(db, None, tmp_path / "srr", file_list=store.file_list)
+    clean = checker.check(release)
+    assert clean.status == "ok" and clean.reference == "files", clean.findings
+    assert clean.srr_origin == "own"  # verified, so tags can be restored later
+
+    jpg = next(release.glob("*.jpg"))
+    jpg.write_bytes(pristine[jpg.name][:200])  # cut off
+    track = next(release.glob("02-*.mp3"))
+    track.unlink()
+    (release / "keep.url").write_bytes(b"[InternetShortcut]")
+    by_name = {f.filename: f for f in checker.check(release).findings}
+    assert by_name[jpg.name].kind == "size_mismatch" and by_name[jpg.name].action == "review"
+    assert by_name[track.name].action == "redownload"
+    assert by_name["keep.url"].kind == "unknown_file"
+
+
+def test_file_list_names_without_their_disc_folder(db, release, tmp_path):
+    disc = release / "CD1"
+    disc.mkdir()
+    for track in list(release.glob("*.mp3")):
+        track.rename(disc / track.name)
+    sizes = [(p.name, p.stat().st_size) for p in release.rglob("*") if p.is_file()]
+    result = HealthChecker(db, None, tmp_path / "srr", file_list=lambda name: sizes).check(release)
+    assert not [f for f in result.findings if f.kind == "missing"], result.findings
+
+
+def test_file_list_still_checks_the_picture(db, release, tmp_path):
+    jpg = next(release.glob("*.jpg"))
+    data = jpg.read_bytes()
+    jpg.write_bytes(data[:len(data) // 2] + b"\x00" * (len(data) - len(data) // 2))  # same size, half zeros
+    sizes = [(p.name, p.stat().st_size) for p in release.iterdir()]
+    result = HealthChecker(db, None, tmp_path / "srr", file_list=lambda name: sizes).check(release)
+    assert result.status == "attention"
+    assert [f.kind for f in result.findings if f.filename == jpg.name][0].startswith("jpeg_")
+
+
+def test_files_srrdb_lacks_become_upload_candidates(db, release, tmp_path):
+    files = snapshot(release)
+    m3u = next(n for n in files if n.endswith(".m3u"))
+    on_srrdb = {n: d for n, d in files.items() if n != m3u}
+    (release / "keep.url").write_bytes(b"[InternetShortcut]")
+    (release / "my-notes.txt").write_bytes(b"bought on bandcamp")
+    findings = {f.filename: f for f in HealthChecker(db, FakeSrrdb(on_srrdb, small_names(on_srrdb)),
+                                                     tmp_path / "srr").check(release).findings}
+    assert findings[m3u].kind == "not_on_srrdb" and findings[m3u].upload_candidate
+    assert not findings["keep.url"].upload_candidate and not findings["my-notes.txt"].upload_candidate
+
+    # With the PreDB file list, only files that were really released (same name and size) qualify.
+    listed = [(n, len(d)) for n, d in on_srrdb.items()]
+    findings = {f.filename: f for f in HealthChecker(db, FakeSrrdb(on_srrdb, small_names(on_srrdb)),
+                                                     tmp_path / "srr2", file_list=lambda name: listed)
+                .check(release).findings}
+    assert not findings[m3u].upload_candidate
+
+
+def test_srrdb_recheck_checks_releases_with_news(tmp_path, release):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    from sceneshelf.jobs import Job
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"library_paths": [str(release.parent)]})
+    core.scan()
+    files = snapshot(release)
+    old = {n: d for n, d in files.items() if not n.endswith(".jpg")}
+    core.db.execute("INSERT INTO srrdb_cache(name, found, payload, fetched_at) VALUES(?,1,?,0)", (NAME, json.dumps(
+        {"name": NAME, "files": [{"name": n, "size": len(d), "crc": sfv.crc32_bytes(d)} for n, d in old.items()]})))
+    fake = FakeSrrdb(files, small_names(files))
+    fake.details = lambda name, refresh=False: SrrdbRelease(
+        name, [SrrdbFile(n, len(d), sfv.crc32_bytes(d)) for n, d in files.items()], [])
+    core.srrdb = lambda: fake
+    checked = []
+    core.check_release = lambda rid, **kw: checked.append(rid)
+    job = Job(1, "srrdb-recheck", "t", lambda j: None, core.db)
+    assert "1 with news" in core.srrdb_recheck(job)
+    assert checked == [1]
+    news = core.db.one("SELECT message FROM events WHERE message LIKE 'srrdb has new files%'")["message"]
+    assert ".jpg" in news
+
+
+def test_srrdb_downloads_until_srrdb_reports_its_limit(db):
+    import httpx
+    import pytest
+    from sceneshelf.sources.srrdb import Srrdb, SrrdbLimitReached
+    answers = [b"\x69\x69\x69 an srr", b"", b"\x69\x69\x69 another"]
+    client = Srrdb(db)  # no own budget
+    client._http = httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, content=answers.pop(0))))
+    assert client.download_srr("A-B-WEB-2023-GRP").startswith(b"\x69\x69\x69")
+    with pytest.raises(SrrdbLimitReached):
+        client.download_srr("C-D-WEB-2023-GRP")  # an empty answer means the limit
+    assert client.limit_reached()
+    with pytest.raises(SrrdbLimitReached):
+        client.download_srr("E-F-WEB-2023-GRP")  # no further requests today
+    assert len(answers) == 1 and client.downloads_today() == 1
+
+
+def test_main_genre_comes_from_the_id3_list():
+    from sceneshelf.scene import genres
+    assert genres.main("super duper evil Black Metal") == "Black Metal"
+    assert genres.main("black metal") == "Black Metal"  # original spelling, not "Black metal"
+    assert genres.main("Black/Death Metal") == "Black Metal"
+    assert genres.main("Melodic Death Metal, Folk") == "Death Metal"
+    assert genres.main("Post-Rock") == "Post-Rock" and genres.main("Experimental Rock") == "Rock"
+    assert genres.main("Synthwave") == "Electronic" and genres.main("Schranz") == "Other"
+    assert all(genres.main(g) in genres.ID3_GENRES for g in ("Doom Metal", "Hip Hop", "Dnb", "Psy Trance", "Blackgaze"))
+    assert len(genres.ID3_GENRES) == 192 and genres.main("") is None
+
+
+def test_moves_keep_crcs_and_housekeeping_trims_old_data(tmp_path, release):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"library_paths": [str(release.parent)]})
+    core.scan()
+    track = next(release.glob("*.mp3"))
+    core.db.execute("INSERT INTO crc_cache VALUES(?,?,?,?)", (str(track), 1, 2, "ABCD1234"))
+    core.db.execute("INSERT INTO crc_cache VALUES(?,?,?,?)", ("/gone/Old-Release-2001-X/01.mp3", 1, 2, "00000000"))
+    moved = release.parent / "Black Metal" / release.name
+    core._carry_crc_cache(release, moved, copy=False)
+    assert core.db.scalar("SELECT crc FROM crc_cache WHERE path=?", (str(moved / track.name),)) == "ABCD1234"
+    assert core.db.scalar("SELECT COUNT(*) FROM crc_cache WHERE path=?", (str(track),)) == 0
+    core.db.execute("UPDATE releases SET path=?", (str(moved),))
+    core.db.execute("INSERT INTO events(ts, level, area, message) VALUES(1, 'info', 'x', 'ancient')")
+    core.db.execute("INSERT INTO jobs(kind, title, state, created_at, finished_at) VALUES('x', 'old', 'done', 1, 1)")
+    summary = core.housekeeping()
+    assert "1 old log entries, 1 old jobs and 1 stale CRCs" in summary
+    assert core.db.scalar("SELECT COUNT(*) FROM crc_cache") == 1  # the moved release keeps its CRC

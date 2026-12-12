@@ -1,0 +1,956 @@
+"""The application: wires storage, sources and library logic into jobs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import threading
+import time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+from .db import Database
+from .integrations import slskd as slskd_mod
+from .integrations import torrent, usenet
+from .jobs import Job, JobRunner
+from .library import organize, release_info, repair, scanner
+from .library.health import CheckResult, HealthChecker
+from .library.safefs import SafeFS, SafetyError
+from .predb import browse
+from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
+from .predb.store import PreResolver, PreStore
+from .scene import genres, srs
+from .scene import nfo as nfo_mod
+from .settings import Env, Settings, SettingsStore
+from .sources import nfodbru
+from .sources.nfodbru import NfodbRu
+from .sources.predatabase import PreDatabase
+from .sources.predbnet import PredbNet
+from .sources.artistinfo import ArtistLookup
+from .sources.srrdb import Srrdb, SrrdbUnavailable
+
+log = logging.getLogger(__name__)
+
+
+class SceneShelf:
+    def __init__(self, env: Env | None = None):
+        self.env = env or Env()
+        self.env.config_dir.mkdir(parents=True, exist_ok=True)
+        for folder in (self.env.srr_dir, self.env.backup_dir, self.env.export_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.db = Database(self.env.db_path)
+        self.settings_store = SettingsStore(self.db)
+        self.jobs = JobRunner(self.db)
+        self.pre = PreStore(self.db)
+        self._inbox_lock = threading.Lock()
+
+    # -- plumbing ----------------------------------------------------------------
+    @property
+    def settings(self) -> Settings:
+        return self.settings_store.get()
+
+    def event(self, level: str, area: str, message: str, release: str | None = None) -> None:
+        self.db.execute("INSERT INTO events(ts, level, area, message, release) VALUES(?,?,?,?,?)",
+                        (int(time.time()), level, area, message[:500], release))
+        getattr(log, "warning" if level == "warn" else level if level in ("info", "error") else "info")(
+            "[%s] %s", area, message)
+
+    def state_get(self, key: str, default=None):
+        value = self.db.scalar("SELECT value FROM settings WHERE key=?", (f"_state.{key}",))
+        if value is None:
+            return default
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value  # a plain string
+
+    def state_set(self, key: str, value) -> None:
+        self.db.execute("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (f"_state.{key}", json.dumps(value)))
+
+    def fs(self) -> SafeFS:
+        s = self.settings
+        return SafeFS(s.library_paths, s.inbox_paths)
+
+    def srrdb(self) -> Srrdb:
+        s = self.settings
+        return Srrdb(self.db, s.srrdb_username, s.srrdb_password, s.srrdb_daily_budget, s.srrdb_cache_days)
+
+    def artist_lookup(self) -> ArtistLookup:
+        def save(name: str, data: bytes) -> None:  # band photos, only ever into /config/cache/artists
+            if not re.fullmatch(r"[0-9a-z-]+\.(jpg|png|webp)", name):
+                raise ValueError(f"unexpected picture name {name!r}")
+            self.env.picture_dir.mkdir(parents=True, exist_ok=True)
+            (self.env.picture_dir / name).write_bytes(data)
+        return ArtistLookup(self.db, save)
+
+    def predatabase(self) -> PreDatabase:
+        return PreDatabase(self.settings.predatabase_key)
+
+    def resolver(self) -> PreResolver:
+        return PreResolver(self.pre, self.settings.predb_sources, self.predatabase(), PredbNet())
+
+    def checker(self) -> HealthChecker:
+        s = self.settings
+        return HealthChecker(self.db, self.srrdb(), self.srr_dir(), s.jpeg_policy, s.verify_audio,
+                             s.srr_create_own, own_for_srrdb=s.srr_own_for_srrdb, srr_dirs=self.srr_dirs(),
+                             free_nfos=self.nfo_copies, file_list=self.pre.file_list)
+
+    def srr_dir(self) -> Path:
+        """Where new SRR files go: the folder from the settings, or /config/srr."""
+        folder = self.settings.srr_folder.strip()
+        return Path(folder) if folder else self.env.srr_dir
+
+    def srr_dirs(self) -> list[Path]:
+        """Every folder that may hold SRRs: the current one first, then /config/srr (before a change)."""
+        return list(dict.fromkeys([self.srr_dir(), self.env.srr_dir]))
+
+    def srr_file(self, name: str, own: bool = False) -> Path | None:
+        filename = f"{name}{'.sceneshelf.srr' if own else '.srr'}"
+        return next((d / filename for d in self.srr_dirs() if (d / filename).is_file()), None)
+
+    def cover_thumb(self, release_id: int) -> Path | None:
+        """A small cached copy of a release's cover for the library grid; made on first view, renewed when
+        the cover changes. One file per release name, so the cache never grows beyond the library."""
+        row = self.db.one("SELECT name, path FROM releases WHERE id=?", (release_id,))
+        cover = release_info.cover_file(Path(row["path"])) if row else None
+        if cover is None:
+            return None
+        key = hashlib.sha1(row["name"].lower().encode()).hexdigest()[:20]
+        target = self.env.thumb_dir / f"{key}.jpg"
+        try:
+            if target.is_file() and target.stat().st_mtime >= cover.stat().st_mtime:
+                return target
+        except OSError:
+            return None
+        data = release_info.thumbnail(cover)
+        if data is None:
+            return None
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+
+    def disk_use(self) -> dict:
+        """What SceneShelf itself stores, so the user sees it never grows into a monster."""
+        def size(path: Path) -> int:
+            try:
+                return path.stat().st_size
+            except OSError:
+                return 0
+        srrs = [p for d in self.srr_dirs() if d.is_dir() for p in d.glob("*.srr")]
+        db = self.env.db_path
+        pictures = list(self.env.picture_dir.glob("*")) if self.env.picture_dir.is_dir() else []
+        thumbs = list(self.env.thumb_dir.glob("*.jpg")) if self.env.thumb_dir.is_dir() else []
+        return {"database": size(db) + size(db.with_name(db.name + "-wal")),
+                "srr_count": len(srrs), "srr_bytes": sum(size(p) for p in srrs),
+                "own_count": sum(1 for p in srrs if p.name.endswith(".sceneshelf.srr")),
+                "picture_bytes": sum(size(p) for p in pictures), "thumb_bytes": sum(size(p) for p in thumbs)}
+
+    def nfo_copies(self, name: str):
+        """NFO copies from sources without a daily limit: nfodb.ru first, then predataba.se.
+
+        The checker only uses a copy whose CRC and size match srrdb's file list exactly.
+        """
+        if self.settings.nfodbru_enabled:
+            client = NfodbRu()
+            hit = next((e for e in client.search(name) if e.name.lower() == name.lower()), None)
+            if hit and (data := client.nfo(hit.site_id)):
+                yield data
+        predatabase = self.predatabase()
+        if predatabase.has_key:
+            row = self.db.one("SELECT ext_id FROM pre WHERE name=?", (name,))
+            ext_id = row["ext_id"] if row and row["ext_id"] and not row["ext_id"].startswith("dump:") else None
+            if not ext_id:
+                entry = predatabase.lookup(name)
+                ext_id = entry.ext_id if entry else None
+            if ext_id and (data := predatabase.nfo_bytes(ext_id)):
+                yield data
+
+    def torrent_client(self):
+        return torrent.make_client(self.settings)
+
+    # -- library -------------------------------------------------------------------
+    def scan(self, job: Job | None = None) -> str:
+        s = self.settings
+        lib = scanner.sync(self.db, s.library_paths, "library")
+        inbox = scanner.sync(self.db, s.inbox_paths, "inbox")
+        for root in lib["unavailable"]:
+            self.event("error", "library", f"{root} is missing or empty (share not mounted?); nothing was changed")
+        if lib["held"]:
+            self.event("warn", "library", f"{lib['held']} releases seem gone at once; kept in the index until "
+                                          "a later scan confirms it")
+        self.state_set("library_unavailable", lib["unavailable"])
+        self.event("info", "library", f"scan: {lib['seen']} releases ({lib['new']} new, {lib['gone']} gone); "
+                                      f"inbox: {inbox['seen']}")
+        return f"{lib['seen']} releases in the library, {inbox['seen']} in the inbox"
+
+    def repair_waiting(self) -> list[int]:
+        """Library releases with repairs that wait for your OK."""
+        return [r["release_id"] for r in self.db.query(
+            "SELECT DISTINCT f.release_id FROM findings f JOIN releases r ON r.id=f.release_id "
+            "WHERE f.action IN ('replace','retag') AND f.resolved=0 AND r.location='library'")]
+
+    def repair_all(self, job: Job) -> str:
+        ids = self.repair_waiting()
+        done = 0
+        for index, release_id in enumerate(ids):
+            job.progress(index / max(1, len(ids)), f"{index + 1} of {len(ids)}")
+            result = self.check_release(release_id, apply_repairs=True)
+            done += bool(result and any(f.kind.startswith("repaired:") for f in result.findings))
+        return f"{done} of {len(ids)} releases repaired"
+
+    def library_available(self) -> bool:
+        """All library folders are there, and none that held releases is suddenly empty."""
+        return all(scanner.root_available(root, self.db) for root in self.settings.library_paths)
+
+    def enrich_release(self, release_id: int) -> None:
+        """Fill genre, pre time and release date of a release row if they are missing."""
+        row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            return
+        folder = Path(row["path"])
+        if not row["genre"] and folder.is_dir():
+            found = release_info.genre_from_folder(folder, self.settings.genre_aliases)
+            if found is None:
+                pre = self.pre.get(row["name"])
+                found = (pre.genre, "predb") if pre and pre.genre else None
+            if found:
+                self.db.execute("UPDATE releases SET genre=?, genre_exact=?, genre_source=? WHERE id=?",
+                                (genres.main(found[0]), found[0], found[1], release_id))
+        pretime = row["pretime"]
+        if not pretime:
+            info = self.resolver().resolve(row["name"])
+            if info:
+                pretime = info.pretime
+                self.db.execute("UPDATE releases SET pretime=?, pretime_source=? WHERE id=?",
+                                (info.pretime, info.source, release_id))
+        if not row["release_date"] and folder.is_dir():
+            # The pre time tells 05.06. (day first) from 05.06. (month first).
+            found = release_info.release_date_from_folder(folder, pretime)
+            if found:
+                self.db.execute("UPDATE releases SET release_date=?, release_date_source=? WHERE id=?",
+                                (*found, release_id))
+
+    def check_release(self, release_id: int, apply_repairs: bool | None = None) -> CheckResult | None:
+        row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            return None
+        folder = Path(row["path"])
+        if not folder.is_dir():
+            self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
+            return None
+        s = self.settings
+        result = self.checker().check(folder)
+        self._store_srr(folder, result)
+
+        repaired: list[str] = []
+        in_inbox = repair.is_inside(folder, s.inbox_paths)
+        auto = s.auto_repair if apply_repairs is None else apply_repairs
+        if auto and result.to_repair and not in_inbox:
+            if self._still_seeding(folder):
+                for finding in result.to_repair:
+                    finding.action = "review"
+                    finding.detail += " (deferred: the torrent client still seeds this folder)"
+            else:
+                batch = organize.new_batch()
+                fs = self.fs()
+                for finding in result.to_repair:
+                    try:
+                        if finding.action == "retag":
+                            repair.restore_tags(self.db, fs, folder, finding.filename, finding.data, batch)
+                        else:
+                            repair.replace_file(self.db, fs, folder, finding.filename, finding.data,
+                                                self.env.backup_dir, batch)
+                    except (OSError, SafetyError, srs.SrsError) as exc:
+                        finding.action = "review"
+                        finding.detail += f" (not repaired: {exc})"
+                        self.event("warn", "health", f"{finding.filename}: {exc}", row["name"])
+                        continue
+                    finding.action = "keep"
+                    finding.kind = f"repaired:{finding.kind}"
+                    repaired.append(finding.filename)
+                if repaired:
+                    self.event("info", "health", f"repaired {', '.join(repaired)}", row["name"])
+        if s.unknown_files == "backup" and not in_inbox:
+            for finding in result.findings:
+                if finding.kind == "unknown_file":
+                    try:
+                        repair.move_aside(self.fs(), folder, finding.filename)
+                        finding.detail = "moved to the trash folder"
+                    except (OSError, SafetyError) as exc:
+                        finding.detail = f"left in place: {exc}"
+
+        status = result.status
+        if repaired and status == "attention" and not any(
+                f.action in ("replace", "retag", "review", "redownload") for f in result.findings):
+            status = "repaired"
+        elif repaired and status == "ok":
+            status = "repaired"
+        with self.db.tx() as conn:
+            conn.execute("DELETE FROM findings WHERE release_id=?", (release_id,))
+            conn.executemany(
+                "INSERT INTO findings(release_id, filename, kind, action, detail, upload_candidate) VALUES(?,?,?,?,?,?)",
+                [(release_id, f.filename, f.kind, f.action, f.detail, int(f.upload_candidate)) for f in result.findings],
+            )
+            conn.execute("UPDATE releases SET status=?, status_detail=?, checked_at=? WHERE id=?",
+                         (status, result.detail, int(time.time()), release_id))
+        if any(f.action == "redownload" for f in result.findings):
+            self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
+                            (row["name"], "wanted", "damaged audio in library", int(time.time())))
+        return result
+
+    def _store_srr(self, folder: Path, result: CheckResult) -> None:
+        if not result.srr_data or self.settings.srr_store == "off":
+            return
+        if self.settings.srr_store == "release" and result.srr_origin == "srrdb":
+            # Only srrdb's SRR goes into the release folder: it is the scene's own file, SceneShelf's
+            # snapshot is not. A release still seeding in the download folder is left alone.
+            in_folder = folder / f"{folder.name}.srr"
+            if in_folder.exists():
+                return
+            if not repair.is_inside(folder, self.settings.inbox_paths):
+                try:
+                    self.fs().write_new(in_folder, result.srr_data)
+                    return
+                except (OSError, SafetyError) as exc:
+                    log.warning("SRR not stored in %s: %s", folder, exc)
+        own = result.srr_origin != "srrdb"
+        if self.srr_file(folder.name, own) is None:
+            target = self.srr_dir() / f"{folder.name}{'.sceneshelf.srr' if own else '.srr'}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(result.srr_data)
+
+    def _still_seeding(self, folder: Path) -> bool:
+        client = self.torrent_client()
+        if client is None:
+            return False
+        try:
+            return client.find(str(folder)) is not None
+        except Exception as exc:
+            self.event("warn", "torrent", f"cannot ask the torrent client: {exc}")
+            return True  # unsure: do not touch
+
+    def check_all(self, job: Job, only_unchecked: bool = False, older_than_hours: int = 0, before: int = 0) -> str:
+        self.scan()
+        sql = "SELECT id, name FROM releases WHERE location='library'"
+        params: list = []
+        if only_unchecked:
+            sql += " AND checked_at IS NULL"
+        elif older_than_hours or before:
+            sql += " AND (checked_at IS NULL OR checked_at < ?)"
+            params.append(before or int(time.time()) - older_than_hours * 3600)
+        rows = self.db.query(sql + " ORDER BY checked_at IS NOT NULL, checked_at", params)
+        for index, row in enumerate(rows):
+            job.progress(index / max(1, len(rows)), row["name"])
+            try:
+                self.enrich_release(row["id"])
+                self.check_release(row["id"])
+            except Exception as exc:
+                self.db.execute("UPDATE releases SET status='error', status_detail=? WHERE id=?",
+                                (str(exc)[:300], row["id"]))
+                self.event("error", "health", f"check failed: {exc}", row["name"])
+        return f"checked {len(rows)} releases"
+
+    def uploadable(self) -> dict[int, str]:
+        """Intact library releases with something for srrdb: {release id: "files" | "srr"}.
+
+        "srr" only when SceneShelf made an SRR from the verified release; never for a damaged one.
+        """
+        out: dict[int, str] = {}
+        for row in self.db.query(
+                "SELECT r.id, r.name FROM releases r JOIN srrdb_cache c ON c.name = r.name AND c.found = 0 "
+                "WHERE r.location='library' AND r.status NOT IN ('attention','error')"):
+            if self.srr_file(row["name"], own=True):
+                out[row["id"]] = "srr"
+        for row in self.db.query(
+                "SELECT DISTINCT r.id FROM findings f JOIN releases r ON r.id = f.release_id WHERE f.upload_candidate=1 "
+                "AND f.resolved=0 AND r.location='library' AND r.status NOT IN ('attention','error')"):
+            out.setdefault(row["id"], "files")
+        return out
+
+    def srrdb_recheck(self, job: Job, limit: int = 0) -> str:
+        """Compare releases with srrdb again: covers, playlists or whole releases often arrive months later.
+
+        Lookups are free (no daily limit). A release is checked again only when srrdb has changed.
+        """
+        if not self.library_available():
+            return "skipped: the library folder is missing or empty"
+        client = self.srrdb()
+        cutoff = int(time.time()) - max(1, self.settings.srrdb_cache_days) * 86400
+        rows = self.db.query(
+            "SELECT r.id, r.name, c.found, c.payload FROM releases r LEFT JOIN srrdb_cache c ON c.name = r.name "
+            "WHERE r.location='library' AND (c.fetched_at IS NULL OR c.fetched_at < ?) "
+            "ORDER BY c.fetched_at IS NOT NULL, c.fetched_at LIMIT ?", (cutoff, limit or -1))
+        changed = 0
+        for index, row in enumerate(rows):
+            job.progress(index / max(1, len(rows)), row["name"])
+            before = ({(f.name.lower(), f.size, f.crc) for f in Srrdb._parse(json.loads(row["payload"])).files}
+                      if row["found"] and row["payload"] else None)
+            try:
+                details = client.details(row["name"], refresh=True)
+            except SrrdbUnavailable as exc:
+                self.event("warn", "srrdb", f"srrdb is not reachable ({exc}); the comparison goes on next time")
+                break
+            after = {(f.name.lower(), f.size, f.crc) for f in details.files} if details else None
+            if after == before or (before is not None and after is None):
+                continue  # unchanged, or gone from srrdb for now: keep what we know
+            changed += 1
+            if before is None:
+                self.event("info", "srrdb", "the release is on srrdb now", row["name"])
+            else:
+                added = sorted({name for name, _, _ in after} - {name for name, _, _ in before})
+                self.event("info", "srrdb", "srrdb has new files: " + (", ".join(added) or "changed entries"),
+                           row["name"])
+            try:
+                self.check_release(row["id"])
+            except Exception as exc:
+                self.event("error", "health", f"check failed: {exc}", row["name"])
+        return f"{len(rows)} releases compared with srrdb, {changed} with news"
+
+    # -- sorting ---------------------------------------------------------------------
+    def plan(self, release_ids: list[int] | None = None, template: str | None = None,
+             location: str = "library") -> list[organize.Plan]:
+        s = self.settings
+        fs = self.fs()
+        default_root = Path(s.library_paths[0])
+        sql = "SELECT * FROM releases WHERE location=?"
+        params: list = [location]
+        if release_ids:
+            sql += f" AND id IN ({','.join('?' * len(release_ids))})"
+            params += release_ids
+        plans = []
+        rules = self.rules() if s.unwanted_enabled else []
+        for row in self.db.query(sql, params):
+            src = Path(row["path"])
+            # Only folders with a scene release name are moved; anything else stays where you put it.
+            if not organize.sortable_name(src.name):
+                plans.append(organize.Plan(row["id"], src.name, src, src, "kept: not a scene release name"))
+                continue
+            # A library release stays on its own library volume.
+            root = fs.root_of(src, fs.library) if location == "library" else None
+            use = template or s.sort_template
+            exact = row["genre_exact"] or row["genre"]
+            if rules and not any(r.enabled and genres.matches(exact, r.genre, r.match_mode) for r in rules):
+                use = s.unwanted_template
+            plans.append(organize.plan_for(Path(root or default_root), src, use, s.sort_unknown_date, row["genre"],
+                                           row["pretime"], s.timezone, s.sort_unknown_genre, s.genre_slash, row["id"],
+                                           release_date=row["release_date"], genre_exact=exact))
+        return plans
+
+    def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False) -> str:
+        if not self.library_available():
+            self.event("error", "sort", "library folder missing or empty (share not mounted?); nothing was moved")
+            return "nothing moved: the library folder is missing or empty"
+        mover = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir)
+        batch = organize.new_batch()
+        ops: dict[str, int] = {}
+        failed = 0
+        moves = [p for p in plans if p.changes]
+        for index, plan in enumerate(moves):
+            if job:
+                job.progress(index / max(1, len(moves)), plan.name)
+            # Inside the library a plain rename is right, unless a torrent client seeds the folder.
+            mode = self.settings.transfer_mode if from_inbox else "auto"
+            try:
+                op = mover.transfer(plan, mode, batch, from_inbox)
+                self._after_transfer(plan, op)
+                ops[op] = ops.get(op, 0) + 1
+            except Exception as exc:
+                failed += 1
+                self.event("error", "sort", f"{plan.name}: {exc}", plan.name)
+        self.state_set("last_batch", batch)
+        verbs = {"hardlink": "hardlinked", "copy": "copied", "move": "moved", "client": "moved by the torrent client"}
+        summary = ", ".join(f"{n} {verbs.get(op, op)}" for op, n in ops.items()) or "nothing to do"
+        if failed:
+            summary += f", {failed} failed"
+        self.event("error" if failed else "info", "sort", f"batch {batch}: {summary}")
+        return f"{summary} (batch {batch})"
+
+    def _carry_crc_cache(self, src: Path, dst: Path, copy: bool) -> None:
+        """Keep the CRCs of a moved or linked release: otherwise the next check reads every track again."""
+        old, new = f"{src}/", f"{dst}/"
+        with self.db.tx() as conn:
+            rows = conn.execute("SELECT path, size, mtime_ns, crc FROM crc_cache WHERE substr(path, 1, ?) = ?",
+                                (len(old), old)).fetchall()
+            conn.executemany("INSERT OR REPLACE INTO crc_cache(path, size, mtime_ns, crc) VALUES(?,?,?,?)",
+                             [(new + r[0][len(old):], r[1], r[2], r[3]) for r in rows])
+            if not copy:
+                conn.execute("DELETE FROM crc_cache WHERE substr(path, 1, ?) = ?", (len(old), old))
+
+    def housekeeping(self, job: Job | None = None) -> str:
+        """Keep SceneShelf's own data small on a library of many thousand releases."""
+        now = int(time.time())
+        with self.db.tx() as conn:
+            events = conn.execute("DELETE FROM events WHERE ts < ? OR id <= (SELECT MAX(id) FROM events) - 50000",
+                                  (now - 90 * 86400,)).rowcount
+            jobs = conn.execute("DELETE FROM jobs WHERE state NOT IN ('queued','running') AND "
+                                "COALESCE(finished_at, created_at) < ?", (now - 30 * 86400,)).rowcount
+        # CRCs of files whose release is gone (removed, or moved outside SceneShelf)
+        folders = {row["path"] for row in self.db.query("SELECT path FROM releases")}
+        stale = []
+        for (path,) in self.db.execute("SELECT path FROM crc_cache"):
+            parents = Path(path).parents
+            if not any(str(parents[i]) in folders for i in range(min(3, len(parents) - 1))):
+                stale.append((path,))
+        with self.db.tx() as conn:
+            conn.executemany("DELETE FROM crc_cache WHERE path=?", stale)
+        self.db.execute("PRAGMA optimize")
+        return f"removed {events} old log entries, {jobs} old jobs and {len(stale)} stale CRCs"
+
+    def _after_transfer(self, plan: organize.Plan, op: str) -> None:
+        self._carry_crc_cache(plan.src, plan.dst, copy=op in ("hardlink", "copy"))
+        if op in ("hardlink", "copy"):
+            # The inbox row stays for the seeding copy; the library gets its own row.
+            src = self.db.one("SELECT * FROM releases WHERE path=?", (str(plan.src),))
+            self.db.execute(
+                "INSERT INTO releases(name, path, location, artist, title, grp, year, genre, genre_exact, genre_source, "
+                "pretime, pretime_source, files, size, seen_at) SELECT name, ?, 'library', artist, title, grp, year, "
+                "genre, genre_exact, genre_source, pretime, pretime_source, files, size, ? FROM releases WHERE path=? "
+                "ON CONFLICT(path) DO NOTHING", (str(plan.dst), int(time.time()), str(plan.src)))
+            if src:
+                self.db.execute("UPDATE releases SET status='imported' WHERE id=?", (src["id"],))
+        else:
+            self.db.execute("UPDATE releases SET path=?, location='library' WHERE path=?", (str(plan.dst), str(plan.src)))
+
+    # -- duplicates ------------------------------------------------------------------
+    STATUS_RANK = {"ok": 0, "repaired": 1, "unverified": 2, "new": 3, "attention": 4, "error": 5}
+
+    def duplicate_key(self, row) -> tuple:
+        """Sort key for copies of one release: the healthiest first, then the most complete."""
+        return self.STATUS_RANK.get(row["status"], 9), -(row["files"] or 0), -(row["size"] or 0), row["id"]
+
+    def other_copies(self, release_id: int) -> list:
+        row = self.db.one("SELECT name FROM releases WHERE id=?", (release_id,))
+        if row is None:
+            return []
+        return self.db.query("SELECT * FROM releases WHERE location='library' AND lower(name)=lower(?) AND id != ? "
+                             "ORDER BY path", (row["name"], release_id))
+
+    def trash_copy(self, release_id: int) -> str:
+        """Move one copy of a release that is in the library more than once to the trash folder (undo: Sorting)."""
+        row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+        if row is None or row["location"] != "library":
+            raise ValueError("no such release in the library")
+        others = [Path(r["path"]) for r in self.other_copies(release_id)]
+        if not any(p.is_dir() for p in others):
+            raise SafetyError("this is the only copy in the library; SceneShelf keeps it")
+        folder = Path(row["path"])
+        if self._still_seeding(folder):
+            raise SafetyError("the torrent client still seeds this copy; remove the torrent first")
+        batch = organize.new_batch()
+        target = self.fs().to_trash(folder)
+        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                        (batch, "trash", str(folder), str(target), None, int(time.time())))
+        self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
+        self.fs().remove_empty_dirs(folder.parent)
+        self.event("info", "library", f"duplicate moved to the trash folder: {folder} (undo: batch {batch})",
+                   row["name"])
+        return batch
+
+    def undo(self, batch: str) -> list[str]:
+        problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
+        self.scan()
+        self.event("info", "sort", f"undo {batch}: {len(problems)} problem{'s' if len(problems) != 1 else ''}")
+        return problems
+
+    # -- inbox ---------------------------------------------------------------------
+    def import_folder(self, folder: Path, job: Job | None = None) -> str:
+        """Check, enrich and sort one finished download from the inbox."""
+        with self._inbox_lock:
+            s = self.settings
+            if not folder.is_dir():
+                return "gone"
+            name = folder.name
+            row = self.db.one("SELECT id, status FROM releases WHERE path=?", (str(folder),))
+            if row is None:
+                scanner.sync(self.db, s.inbox_paths, "inbox")
+                row = self.db.one("SELECT id, status FROM releases WHERE path=?", (str(folder),))
+            if row is None:
+                return "not a release folder"
+            if row["status"] == "imported":
+                return "already imported"
+            if self.db.one("SELECT 1 FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,)):
+                self.db.execute("UPDATE releases SET status='imported', status_detail='already in library' WHERE id=?",
+                                (row["id"],))
+                return "already in the library"
+            self.enrich_release(row["id"])
+            result = self.check_release(row["id"], apply_repairs=False)
+            if result and s.inbox_require_complete and any(f.action == "redownload" for f in result.findings):
+                self.event("warn", "inbox", "incomplete or damaged audio; not imported yet", name)
+                return "incomplete"
+            plans = self.plan([row["id"]], location="inbox")
+            message = self.apply_plans(plans, job, from_inbox=True)
+            # Repairs happen on the library copy, never on the seeding download.
+            lib = self.db.one("SELECT id FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
+            if lib:
+                self.check_release(lib["id"])
+            refresh = self.db.execute("UPDATE wanted SET state='done', updated_at=? WHERE name=? COLLATE NOCASE",
+                                      (int(time.time()), name))
+            if refresh.rowcount:
+                self.event("info", "missing", "wanted release arrived", name)
+            return message
+
+    def import_inbox(self, job: Job) -> str:
+        s = self.settings
+        scanner.sync(self.db, s.inbox_paths, "inbox")
+        rows = self.db.query("SELECT path FROM releases WHERE location='inbox' AND status NOT IN ('imported')")
+        results = []
+        for index, row in enumerate(rows):
+            job.progress(index / max(1, len(rows)), Path(row["path"]).name)
+            results.append(self.import_folder(Path(row["path"]), None))
+        return f"{len(rows)} inbox folders processed"
+
+    # -- missing releases ----------------------------------------------------------
+    def rules(self) -> list[Rule]:
+        return [Rule.from_row(r) for r in self.db.query("SELECT * FROM rules ORDER BY name COLLATE NOCASE")]
+
+    def report(self, rule_id: int) -> MissingReport | None:
+        row = self.db.one("SELECT * FROM rules WHERE id=?", (rule_id,))
+        return find_missing(self.db, Rule.from_row(row)) if row else None
+
+    def refresh_missing(self, job: Job) -> str:
+        self.nfodbru_for_rules(job)  # only fills the PreDB, so it needs no library
+        if not self.library_available():
+            # Otherwise an unmounted share would make every owned release look missing.
+            self.event("error", "missing", "library folder missing or empty; wanted list not touched")
+            return "skipped: the library folder is missing or empty"
+        added = done = 0
+        for rule in self.rules():
+            if not rule.enabled:
+                continue
+            job.progress(0.1, rule.name)
+            report = find_missing(self.db, rule)
+            a, d = refresh_wanted(self.db, report)
+            added, done = added + a, done + d
+            if rule.auto_grab != "off":
+                self.auto_grab(rule, job)
+        self.event("info", "missing", f"wanted list: {added} new, {done} arrived")
+        return f"{added} new wanted, {done} arrived"
+
+    def nfodbru_for_rules(self, job: Job) -> None:
+        """Without a predataba.se key, read the genres the watch rules need from nfodb.ru.
+
+        The site no longer changes, so every genre is read once; a stopped run goes on
+        at the page where it stopped.
+        """
+        s = self.settings
+        rules = [r for r in self.rules() if r.enabled and r.genre]
+        if not s.nfodbru_enabled or s.predatabase_key or not rules:
+            return
+        client = NfodbRu()
+        try:
+            site = client.genres()
+        except Exception as exc:
+            self.event("warn", "predb", f"nfodb.ru is not reachable: {exc}")
+            return
+        wanted = {gid: name for name, gid in site.items()
+                  if any(genres.matches(genres.normalize(name), r.genre, r.match_mode) for r in rules)}
+        for gid, name in sorted(wanted.items()):
+            key = f"nfodbru.genre.{gid}"
+            state = self.state_get(key) or {"page": 0, "done": False}
+            if state["done"]:
+                continue
+            page, known, new = state["page"], 0, 0
+            try:
+                while True:
+                    entries = client.genre_page(gid, page + 1)
+                    if not entries:
+                        break
+                    with self.db.tx():
+                        k, n = self.pre.merge_nfodbru(entries)
+                    page, known, new = page + 1, known + k, new + n
+                    self.state_set(key, {"page": page, "done": False})
+                    job.progress(0.05, f"{name} from nfodb.ru: page {page}, {known + new:,} releases")
+                    if len(entries) < nfodbru.PER_PAGE:
+                        break
+            except Exception as exc:
+                self.event("warn", "predb", f"nfodb.ru stopped at page {page + 1} of {name}: {exc}; "
+                                            "the next run goes on there")
+                continue
+            self.state_set(key, {"page": page, "done": True})
+            self.event("info", "predb", f"{name} from nfodb.ru: {new:,} new releases, "
+                                        f"{known:,} known ones got a genre")
+
+    def grabs_today(self) -> int:
+        start = int(time.time()) - 86400
+        return int(self.db.scalar("SELECT COUNT(*) FROM wanted WHERE state='grabbed' AND updated_at>?", (start,)) or 0)
+
+    def grab_usenet(self, name: str) -> str:
+        s = self.settings
+        downloader = usenet.make_downloader(s)
+        indexers = usenet.make_indexers(s)
+        if downloader is None or not indexers:
+            raise RuntimeError("set up a Newznab indexer and SABnzbd or NZBGet first")
+        now = int(time.time())
+        for indexer in indexers:
+            try:
+                hit = indexer.find_exact(name)
+            except Exception as exc:
+                self.event("warn", "usenet", f"{indexer.name}: {exc}", name)
+                continue
+            if hit:
+                downloader.add_url(hit.url, name)
+                self.db.execute("INSERT INTO wanted(name, state, attempts, last_try, note, updated_at) "
+                                "VALUES(?,?,1,?,?,?) ON CONFLICT(name) DO UPDATE SET state='grabbed', "
+                                "attempts=attempts+1, last_try=excluded.last_try, note=excluded.note, "
+                                "updated_at=excluded.updated_at", (name, "grabbed", now, f"via {indexer.name}", now))
+                self.event("info", "usenet", f"sent to the downloader via {indexer.name}", name)
+                return f"sent via {indexer.name}"
+        self.db.execute("UPDATE wanted SET attempts=attempts+1, last_try=?, note='not found on usenet', updated_at=? "
+                        "WHERE name=?", (now, now, name))
+        return "not found"
+
+    def auto_grab(self, rule: Rule, job: Job) -> None:
+        if rule.auto_grab != "usenet":
+            return  # Soulseek results need a human eye; only offered in the UI
+        limit = self.settings.grab_daily_limit - self.grabs_today()
+        retry_after = int(time.time()) - 3 * 86400
+        rows = self.db.query("SELECT name FROM wanted WHERE rule_id=? AND state='wanted' AND attempts<5 "
+                             "AND (last_try IS NULL OR last_try<?) ORDER BY id LIMIT ?",
+                             (rule.id, retry_after, max(0, limit)))
+        for row in rows:
+            job.progress(0.5, f"searching {row['name']}")
+            try:
+                self.grab_usenet(row["name"])
+            except Exception as exc:
+                self.event("error", "usenet", str(exc), row["name"])
+                break
+
+    def slskd(self):
+        return slskd_mod.make_slskd(self.settings)
+
+    # -- pre database ----------------------------------------------------------------
+    def _dump_checkpoint(self, kind: str, path: Path) -> tuple[int, Callable[[int], None], Callable[[], None]]:
+        """Where an earlier import of this very file stopped, and how to record progress."""
+        stat = path.stat()
+        key = f"import.{kind}.{path}"
+        mark = {"size": stat.st_size, "mtime": int(stat.st_mtime)}
+        saved = self.state_get(key) or {}
+        start = saved.get("offset", 0) if isinstance(saved, dict) and all(saved.get(k) == v for k, v in mark.items()) else 0
+        return (start, lambda offset: self.state_set(key, {**mark, "offset": offset}),
+                lambda: self.db.execute("DELETE FROM settings WHERE key=?", (f"_state.{key}",)))
+
+    def import_predb_dump(self, path: Path, job: Job) -> str:
+        sections = {s.upper() for s in self.settings.predb_sections}
+        start, save, done = self._dump_checkpoint("predb", path)
+        if start:
+            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+        count = self.pre.import_predb_dump(path, sections, lambda f, m: job.progress(f, m), start, save,
+                                           field_genres=self.settings.genre_from_pre_field)
+        done()
+        self.event("info", "predb", f"imported {count:,} releases from {path.name}")
+        return f"{count:,} releases imported"
+
+    def import_nfo_dump(self, path: Path, job: Job) -> str:
+        start, save, done = self._dump_checkpoint("nfo", path)
+        if start:
+            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+        count = self.pre.import_nfo_dump(path, lambda f, m: job.progress(f, m), start, save)
+        done()
+        self.event("info", "predb", f"read {count:,} genres from {path.name}")
+        return f"{count:,} genres read"
+
+    def import_files_dump(self, path: Path, job: Job) -> str:
+        start, save, done = self._dump_checkpoint("files", path)
+        if start:
+            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+        count = self.pre.import_files_dump(path, lambda f, m: job.progress(f, m), start, save)
+        done()
+        job.progress(0.99, "counting releases with a file list")
+        self.state_set("files.releases", int(self.db.scalar("SELECT COUNT(*) FROM (SELECT DISTINCT predb_id "
+                                                             "FROM pre_file)") or 0))
+        self.event("info", "predb", f"read {count:,} file entries from {path.name}; checks no longer need srrdb "
+                                    "for the releases it covers")
+        return f"{count:,} file entries read"
+
+    def find_nfo(self, name: str, ext_id: str | None = None,
+                 folder: Path | None = None) -> tuple[str | None, str]:
+        """The NFO of a release: your own copy, else predataba.se, else nfodb.ru. Returns (text, where from)."""
+        if folder is None:
+            row = self.db.one("SELECT path FROM releases WHERE name=? COLLATE NOCASE AND location='library'", (name,))
+            folder = Path(row["path"]) if row else None
+        if folder is not None and folder.is_dir():
+            for path in sorted(p for p in folder.iterdir() if p.suffix.lower() == ".nfo" and p.is_file()):
+                return nfo_mod.decode(path.read_bytes()), "your files"
+        client = self.predatabase()
+        if client.has_key:
+            try:
+                if not ext_id or ext_id.startswith("dump:"):
+                    entry = client.lookup(name)
+                    ext_id = entry.ext_id if entry else None
+                if ext_id and (text := client.nfo(ext_id)):
+                    return text, "predataba.se"
+            except Exception as exc:  # a lookup must never break the page
+                log.info("NFO of %s from predataba.se: %s", name, exc)
+        if self.settings.nfodbru_enabled:
+            # nfodb.ru has no daily limit (srrdb has), but some of its names differ from the scene name.
+            try:
+                client = NfodbRu()
+                site_id = int(ext_id[8:]) if ext_id and ext_id.startswith("nfodbru:") else next(
+                    (e.site_id for e in client.search(name) if e.name.lower() == name.lower()), None)
+                if site_id and (data := client.nfo(site_id)):
+                    return nfo_mod.decode(data), "nfodb.ru"
+            except Exception as exc:
+                log.info("NFO of %s from nfodb.ru: %s", name, exc)
+        return None, ""
+
+    def apply_genre_policy(self) -> None:
+        """Without "genres from the pre list", drop those genres: they would hide that the NFO genre is missing."""
+        if not self.settings.genre_from_pre_field:
+            self.db.execute("UPDATE pre SET genre=NULL, genre_source=NULL WHERE genre_source='predb'")
+
+    def clean_genres(self) -> None:
+        """Once: repair genres that kept HTML entity remnants from NFO art ("9474; Hip-Hop")."""
+        if self.state_get("cleanup.genre_entities"):
+            return
+        bad = "genre GLOB '[0-9]*;*' OR genre LIKE '%&#%' OR genre LIKE '%&amp;%' OR genre LIKE '%&nbsp;%'"
+        with self.db.tx() as conn:
+            for table in ("pre", "releases"):
+                for (old,) in conn.execute(f"SELECT DISTINCT genre FROM {table} WHERE {bad}").fetchall():
+                    new = genres.normalize(old)
+                    conn.execute(f"UPDATE {table} SET genre=? WHERE genre=?", (new or None, old))
+        self.state_set("cleanup.genre_entities", True)
+
+    def sync_main_genres(self) -> None:
+        """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""
+        rows = self.db.query("SELECT id, genre, genre_exact FROM releases WHERE genre_exact IS NOT NULL")
+        changed = [(main, row["id"]) for row in rows if (main := genres.main(row["genre_exact"])) != row["genre"]]
+        if changed:
+            with self.db.tx() as conn:
+                conn.executemany("UPDATE releases SET genre=? WHERE id=?", changed)
+
+    def build_search_index(self, job: Job) -> str:
+        return browse.build_index(self.db, lambda f, m: job.progress(f, m))
+
+    def ensure_search_index(self) -> None:
+        """Start building the pre name index if it is not there yet (once, in the background)."""
+        if not browse.index_ready(self.db) and not self.jobs.busy("search-index"):
+            self.jobs.submit("search-index", "Build the pre search index", self.build_search_index)
+
+    # -- after a restart -----------------------------------------------------------
+    # Jobs that only read, or that pick up by themselves where they were, start again on their own.
+    # Jobs that move, repair or grab do not: after a crash you decide; running them again skips
+    # whatever is already done (a moved release is already in its place).
+    RESUMABLE = {"predb-import", "nfo-import", "files-import", "srrdb-recheck", "predb-sync", "scan", "check", "import", "missing", "search-index"}
+
+    def resume_jobs(self) -> list[str]:
+        started = []
+        for row in self.jobs.interrupted:
+            kind, args = row["kind"], json.loads(row["args"] or "{}")
+            func = None
+            if kind in ("predb-import", "nfo-import", "files-import") and args.get("path") \
+                    and Path(args["path"]).is_file():
+                importer = {"predb-import": self.import_predb_dump, "nfo-import": self.import_nfo_dump,
+                            "files-import": self.import_files_dump}[kind]
+                func = (lambda job, p=Path(args["path"]), run=importer: run(p, job))
+            elif kind == "predb-sync":
+                func = self.sync_predb
+            elif kind == "search-index":
+                func = self.build_search_index
+            elif kind == "scan":
+                func = self.scan
+            elif kind == "srrdb-recheck":
+                func = self.srrdb_recheck
+            elif kind == "missing":
+                func = self.refresh_missing
+            elif kind == "check":
+                if args.get("only_unchecked"):
+                    func = lambda job: self.check_all(job, only_unchecked=True)
+                else:  # what this run had not reached yet
+                    func = lambda job, before=row["created_at"]: self.check_all(job, before=before)
+            elif kind == "import" and args.get("folder"):
+                if Path(args["folder"]).is_dir():
+                    func = lambda job, f=Path(args["folder"]): self.import_folder(f, job)
+            elif kind == "import":
+                func = self.import_inbox
+            if func is None:
+                if kind not in self.RESUMABLE:
+                    self.event("warn", "jobs", f"“{row['title']}” was interrupted by a restart. Start it again "
+                               "when you are ready; finished parts are skipped.")
+                continue
+            if self.jobs.submit(kind, f"{row['title']} (continued)", func, key=args.get("folder", ""), args=args):
+                started.append(row["title"])
+        if started:
+            self.event("info", "jobs", f"continued after a restart: {', '.join(started)}")
+        return started
+
+    def sync_predb(self, job: Job) -> str:
+        """New pres per section, every watch rule's genre back to its start date, then NFO genres."""
+        client = self.predatabase()
+        if not client.has_key:
+            return "skipped: no predataba.se API key"
+        s = self.settings
+        now = int(time.time())
+        progress = lambda fraction, message: job.progress(fraction, message)
+        added = 0
+        for section in s.predb_sections:
+            key = f"predatabase_latest.{section.upper()}"
+            since = int(self.state_get(key) or now - 7 * 86400)
+            added += self.pre.sync_latest(client, section, since - 3600, progress)
+            self.state_set(key, now)
+            job.raise_if_cancelled()
+        for rule in self.rules():
+            if not rule.enabled or rule.match_mode == "regex":
+                continue
+            sections = rule.sections or s.predb_sections
+            floor = _day_start(rule.date_from)
+            key = f"predatabase_genre.{rule.genre.lower()}|{','.join(sorted(sections))}"
+            done = self.state_get(key) or {}
+            # A rule whose start date moved back needs the older part as well.
+            if done.get("floor", 0) <= floor and done.get("synced"):
+                since = done["synced"] - 3600
+            else:
+                since = floor
+            added += self.pre.sync_genre(client, rule.genre, sections, since, progress)
+            self.state_set(key, {"floor": min(floor, done.get("floor", floor)), "synced": now})
+            job.raise_if_cancelled()
+        genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress)
+        self.state_set("last_predb_sync", now)
+        message = f"{added:,} pre entries fetched, {genres_found:,} genres read from NFOs"
+        self.event("info", "predb", f"predataba.se: {message}")
+        return message
+
+    def stats(self) -> dict:
+        q = self.db.scalar
+        uploadable = self.uploadable()
+        return {
+            "releases": q("SELECT COUNT(*) FROM releases WHERE location='library'") or 0,
+            "inbox": q("SELECT COUNT(*) FROM releases WHERE location='inbox' AND status!='imported'") or 0,
+            "ok": q("SELECT COUNT(*) FROM releases WHERE location='library' AND status IN ('ok','repaired')") or 0,
+            "attention": q("SELECT COUNT(*) FROM releases WHERE location='library' AND status IN ('attention','error')") or 0,
+            "unverified": q("SELECT COUNT(*) FROM releases WHERE location='library' AND status='unverified'") or 0,
+            "unchecked": q("SELECT COUNT(*) FROM releases WHERE location='library' AND checked_at IS NULL") or 0,
+            "pre": q("SELECT COUNT(*) FROM pre") or 0,
+            "pre_genre": q("SELECT COUNT(*) FROM pre WHERE genre IS NOT NULL") or 0,
+            "file_lists": int(self.state_get("files.releases", 0) or 0),
+            "wanted": q("SELECT COUNT(*) FROM wanted WHERE state IN ('wanted','searching')") or 0,
+            "grabbed": q("SELECT COUNT(*) FROM wanted WHERE state='grabbed'") or 0,
+            "disk": self.disk_use(),
+            "srrdb_today": self.srrdb().downloads_today(),
+            "srrdb_budget": self.settings.srrdb_daily_budget,
+            "srrdb_limit": self.srrdb().limit_reached(),
+            "uploads": sum(1 for kind in uploadable.values() if kind == "files"),
+            "srr_uploads": sum(1 for kind in uploadable.values() if kind == "srr"),
+            "trash": self.fs().trash_size(),
+            "duplicates": self.db.scalar("SELECT COUNT(*) FROM (SELECT 1 FROM releases WHERE location='library' "
+                                         "GROUP BY lower(name) HAVING COUNT(*) > 1)") or 0,
+            "repairs": len(self.repair_waiting()),
+            "library_ok": self.library_available(),
+        }
+
+    def settings_dict(self) -> dict:
+        return asdict(self.settings)
+
+
+def _day_start(date: str | None) -> int:
+    """Unix time of a YYYY-MM-DD date (UTC), 0 for none."""
+    if not date:
+        return 0
+    try:
+        return int(datetime.strptime(date[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return 0
