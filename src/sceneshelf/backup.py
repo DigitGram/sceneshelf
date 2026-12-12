@@ -24,7 +24,7 @@ DB_NAME = "sceneshelf.db"
 MANIFEST = "manifest.json"
 MAX_UPLOAD = 512 * 1024 * 1024  # a backup without the PreDB stays far below this
 # Not backed up: the PreDB (re-imported), caches that refill themselves, and running jobs.
-SKIPPED = {"pre", "pre_file", "discover_cache", "discover_cover", "jobs"}
+SKIPPED = {"discover_cache", "discover_cover", "jobs"}
 STATE_PREFIX = "_state."  # sync cursors, last runs, the session secret: they belong to this install
 
 
@@ -34,7 +34,7 @@ class BackupError(Exception):
 
 def tables(conn: sqlite3.Connection) -> list[str]:
     rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
-    return [r[0] for r in rows if r[0] not in SKIPPED and not r[0].startswith(("sqlite_", "pre_fts"))]
+    return [r[0] for r in rows if r[0] not in SKIPPED and r[0] != "pre" and not r[0].startswith(("sqlite_", "pre_"))]
 
 
 def build(db_path: Path) -> tuple[bytes, dict]:

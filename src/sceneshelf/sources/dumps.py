@@ -191,9 +191,40 @@ def iter_files(path: Path, wanted: Callable[[int], bool], progress: ProgressFn |
                 yield predb_id, unescape(m.group(3)) or "", int(m.group(4))
 
 
+NUKE_ROW = re.compile(rb"\((\d+),(\d+)," + _STR + rb"," + _OPT_STR + rb"," + _OPT_NUM + rb",(-?\d+)\)", re.S)
+
+
+@dataclass(slots=True)
+class NukeRow:
+    id: int
+    predb_id: int
+    status: int  # 1 nuke, 0 unnuke, 3 modnuke, 2 delpre, 4 undelpre
+    reason: str
+    network: str | None
+    ctime: int | None
+
+
+def iter_nukes(path: Path, wanted: Callable[[int], bool], progress: ProgressFn | None = None) -> Iterator[NukeRow]:
+    """Yield the rows of nukehistory.sql for predb ids where ``wanted(id)``.
+
+    The meaning of ``status`` is not documented; it follows from the data: 1 comes with
+    nuke reasons ("bad.audio_get.rerip"), 0 follows a 1 and lifts it ("get.dirfix"), 3
+    replaces a reason, 2 comes with "p2p" or "spam" (the pre was deleted), 4 with "real".
+    """
+    stream, total = open_dump(path)
+    with stream:
+        for m in iter_rows(stream, NUKE_ROW, progress, total, 0, None):
+            predb_id = int(m.group(2))
+            if wanted(predb_id):
+                yield NukeRow(int(m.group(1)), predb_id, int(m.group(6)), unescape(m.group(3)) or "",
+                              unescape(m.group(4)) if m.group(4) != b"NULL" else None, _opt_int(m.group(5)))
+
+
 def dump_kind(path: Path) -> str | None:
-    """What a predataba.se dump file is, from its table: "predb", "nfo", "files" or None (not used)."""
+    """What a predataba.se dump file is, from its table: "predb", "nfo", "files", "nukes" or None (not used)."""
     table = _table_name(path)
+    if table == "nukehistory":
+        return "nukes"
     if table == "predb":
         return "predb"
     if table in ("nfosdb", "nfodb"):

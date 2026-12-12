@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, nuke_chip, tag_chips %}
 {% block title %}PreDB{% endblock %}
 {% block heading %}PreDB{% endblock %}
 {% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
@@ -52,7 +52,7 @@
       <td class="clock">{% if r.source == 'nfodbru' %}<span class="approx" data-tip="From nfodb.ru: the day the NFO was listed, not the exact pre time. Some of its names differ from the scene name.">day</span>{% else %}{{ r.clock }}{% endif %}</td>
       <td class="sec"><a class="chip sec" href="?section={{ r.section|urlquote }}">{{ r.section or '–' }}</a></td>
       <td class="name"><button type="button" class="link nfo-open" data-nfo="{{ base }}/predb/nfo/{{ r.id }}">{{ r.name|wrap }}</button>
-        {% if r.nuked %}<span class="chip error" {% if r.reason %}data-tip="{{ r.reason }}"{% endif %}>{{ 'deleted' if r.reason == 'deleted' else 'nuked' }}{% if r.reason and r.reason != 'deleted' %}: {{ r.reason|truncate(40) }}{% endif %}</span>{% endif %}</td>
+        {{ tag_chips(r.name) }}{{ nuke_chip(r, long=True) }}</td>
       <td class="genre">{% if r.genre %}<a class="chip genre" href="?genre={{ r.genre|urlquote }}">{{ r.genre }}</a>{% endif %}</td>
       <td class="meta">{% if r.size %}{{ r.size }} MB{% endif %}{% if r.size and r.files %}, {% endif %}{% if r.files %}{{ r.files }} files{% endif %}</td>
       <td class="state">{% if r.owned_id %}<a class="have" href="{{ base }}/release/{{ r.owned_id }}" data-tip="In your library" aria-label="In your library">{{ icon('check') }}</a>{% endif %}</td>

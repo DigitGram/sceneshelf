@@ -625,3 +625,31 @@ def test_the_check_reports_a_backup_folder_once_and_ignores_what_is_in_it(db, re
     assert result.status == clean.status
     assert all(not f["name"].startswith("Healthcheck_Backup") for f in release_info.file_list(release))
     assert len(release_info.tracklist(release)) == 2
+
+
+def test_nuke_history_sets_the_current_state(db, tmp_path):
+    import gzip
+    from sceneshelf.sources.dumps import dump_kind
+    store = PreStore(db)
+    store.upsert([
+        ("Grimm-Fixed-WEB-2023-GRP", "MP3", "GRP", 1, None, None, 1, "bad.tags", None, "dump:20"),
+        ("Grimm-Bad-WEB-2023-GRP", "MP3", "GRP", 2, None, None, 0, None, None, "21:abc"),  # from the API
+        ("Grimm-P2P-WEB-2023-GRP", "MP3", "GRP", 3, None, None, 0, None, None, "dump:22"),
+    ], "test")
+    dump = (b"CREATE TABLE `nukehistory` (`id` int);\nINSERT INTO `nukehistory` VALUES\n"
+            b"(1,20,'bad.tags','LocalNet',100,1),(2,20,'get.dirfix','LocalNet',200,0),\n"
+            b"(3,21,'bad.audio_get.rerip',NULL,100,1),(4,21,'bad.audio_get.rerip_it\\'s.ok',NULL,150,3),\n"
+            b"(5,22,'p2p.grp','ZoneNET',100,2),(6,999,'other.section',NULL,100,1);\n")
+    (tmp_path / "nukehistory.sql.gz").write_bytes(gzip.compress(dump))
+    assert dump_kind(tmp_path / "nukehistory.sql.gz") == "nukes"
+    count, changed = store.import_nuke_dump(tmp_path / "nukehistory.sql.gz")
+    assert count == 5  # the pre of id 999 is not in this PreDB
+    state = {r["name"]: (r["nuked"], r["reason"]) for r in db.query("SELECT name, nuked, reason FROM pre")}
+    assert state == {"Grimm-Fixed-WEB-2023-GRP": (0, None),  # unnuked later
+                     "Grimm-Bad-WEB-2023-GRP": (1, "bad.audio_get.rerip_it's.ok"),  # the changed reason
+                     "Grimm-P2P-WEB-2023-GRP": (1, "deleted")}
+    assert changed == 3
+    history = store.nuke_history("dump:20")
+    assert [(h["status"], h["reason"], h["network"]) for h in history] == \
+        [(1, "bad.tags", "LocalNet"), (0, "get.dirfix", "LocalNet")]
+    assert store.import_nuke_dump(tmp_path / "nukehistory.sql.gz") == (5, 0)  # a second run changes nothing

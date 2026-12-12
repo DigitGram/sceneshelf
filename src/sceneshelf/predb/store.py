@@ -205,6 +205,81 @@ class PreStore:
             flush()
         return count
 
+    # -- nuke history (predataba.se nukehistory.sql) -----------------------------------
+    NUKE, UNNUKE, DELPRE, MODNUKE, UNDELPRE = 1, 0, 2, 3, 4
+
+    @staticmethod
+    def predb_id(ext_id: str | None) -> int | None:
+        """predataba.se's id of a pre: ext_id is 'dump:<id>' (dump) or '<id>:<hash>' (API)."""
+        if not ext_id:
+            return None
+        head = ext_id[5:] if ext_id.startswith("dump:") else ext_id.split(":", 1)[0]
+        return int(head) if head.isdigit() else None
+
+    def import_nuke_dump(self, path: Path, progress: Progress | None = None) -> tuple[int, int]:
+        """Read every nuke, unnuke and delete of the music pres, then set each pre's state from its last one.
+
+        Returns (history rows read, pres whose nuke state changed).
+        """
+        ids = dumps.IdSet()
+        for (ext_id,) in self.db.connect().execute("SELECT ext_id FROM pre WHERE ext_id IS NOT NULL"):
+            if (pid := self.predb_id(ext_id)) is not None:
+                ids.add(pid)
+        batch: list[tuple] = []
+        count = 0
+
+        def flush() -> None:
+            with self.db.tx() as conn:
+                conn.executemany("INSERT OR REPLACE INTO pre_nuke(id, predb_id, status, reason, network, ctime) "
+                                 "VALUES(?,?,?,?,?,?)", batch)
+            batch.clear()
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(0.9 * done / total, f"{count:,} nukes of music releases read")
+
+        for row in dumps.iter_nukes(path, ids, on_progress):
+            batch.append((row.id, row.predb_id, row.status, row.reason, row.network, row.ctime))
+            count += 1
+            if len(batch) >= 20000:
+                flush()
+        if batch:
+            flush()
+        if progress:
+            progress(0.95, "setting the nuke state of every pre from its history")
+        return count, self.apply_nuke_state()
+
+    def apply_nuke_state(self) -> int:
+        """Nuked or not, as the last entry of each pre's history says (an unnuke lifts a nuke)."""
+        last = self.db.query(
+            "SELECT n.predb_id, n.status, n.reason FROM pre_nuke n WHERE n.status IN (0,1,2,3,4) AND n.id = ("
+            "SELECT m.id FROM pre_nuke m WHERE m.predb_id = n.predb_id AND m.status IN (0,1,2,3,4) "
+            "ORDER BY COALESCE(m.ctime, 0) DESC, m.id DESC LIMIT 1)")
+        changed = 0
+        with self.db.tx() as conn:
+            for row in last:
+                if row["status"] in (self.NUKE, self.MODNUKE):
+                    nuked, reason = 1, row["reason"] or None
+                elif row["status"] == self.DELPRE:
+                    nuked, reason = 1, "deleted"
+                else:
+                    nuked, reason = 0, None
+                pid = row["predb_id"]
+                for where, params in (("ext_id = ?", (f"dump:{pid}",)),
+                                      ("ext_id >= ? AND ext_id < ?", (f"{pid}:", f"{pid};"))):
+                    changed += conn.execute(
+                        f"UPDATE pre SET nuked=?, reason=? WHERE {where} AND (nuked != ? OR reason IS NOT ?)",
+                        (nuked, reason, *params, nuked, reason)).rowcount
+        return changed
+
+    def nuke_history(self, ext_id: str | None) -> list:
+        """Every nuke, unnuke and delete of one pre, oldest first."""
+        pid = self.predb_id(ext_id)
+        if pid is None:
+            return []
+        return self.db.query("SELECT status, reason, network, ctime FROM pre_nuke WHERE predb_id=? "
+                             "ORDER BY COALESCE(ctime, 0), id", (pid,))
+
     def file_list(self, name: str) -> list[tuple[str, int]]:
         """The released files of a release as (name, size), or [] when files.sql does not know it."""
         return [(r["name"], r["size"]) for r in self.db.query(

@@ -12,19 +12,19 @@
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">
     <h2>Import dumps</h2>
-    <p class="small muted">Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, and the file lists <code>files.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Only the sections {{ settings.predb_sections|join(', ') }} are kept.</p>
+    <p class="small muted">Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Only the sections {{ settings.predb_sections|join(', ') }} are kept.</p>
     {% for d in dumps if d.kind %}
     <form method="post" action="{{ base }}/predb/import" class="row" style="margin-bottom:8px">
       <input type="hidden" name="kind" value="{{ d.kind }}"><input type="hidden" name="path" value="{{ d.path }}">
       <span class="mono" style="flex:1">{{ d.name }} <span class="muted">({{ d.size|size }})</span></span>
-      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': '1. Import pre list', 'nfo': '2. Read genres from NFOs', 'files': '3. Read file lists'}[d.kind] }}</button>
+      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': '1. Import pre list', 'nfo': '2. Read genres from NFOs', 'files': '3. Read file lists', 'nukes': '4. Read nuke history'}[d.kind] }}</button>
     </form>
     {% else %}<p class="small">No dumps found in <code>{{ dump_dir }}</code> yet.</p>{% endfor %}
     {% set unused = dumps|rejectattr('kind')|map(attribute='name')|list %}
     {% if unused %}<p class="small muted">Not used by SceneShelf: {{ unused|join(', ') }}.</p>{% endif %}
     <details class="small"><summary>Other location</summary>
       <form method="post" action="{{ base }}/predb/import" class="row" style="margin-top:8px">
-        <select name="kind"><option value="predb">Pre list</option><option value="nfo">NFO pack</option><option value="files">File lists</option></select>
+        <select name="kind"><option value="predb">Pre list</option><option value="nfo">NFO pack</option><option value="files">File lists</option><option value="nukes">Nuke history</option></select>
         <input type="text" name="path" placeholder="/data/dumps/predb.sql" style="flex:1" required>
         <button class="btn">{{ icon('download') }} Import</button>
       </form>

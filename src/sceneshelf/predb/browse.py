@@ -16,6 +16,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from ..db import Database
+from .store import PreStore
 
 PAGE = 100
 BATCH = 50_000
@@ -155,11 +156,24 @@ def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day]
            f"ORDER BY p.pretime DESC LIMIT ? OFFSET ?")
     rows = db.query(sql, (*params, PAGE + 1, max(0, page - 1) * PAGE))
     has_more = len(rows) > PAGE
+    history = nuke_summary(db, [PreStore.predb_id(r["ext_id"]) for r in rows[:PAGE]])
     days: list[Day] = []
     for row in rows[:PAGE]:
         moment = datetime.fromtimestamp(row["pretime"] or 0, tz)
         label = moment.strftime("%A, %d %B %Y")
         if not days or days[-1].label != label:
             days.append(Day(label))
-        days[-1].rows.append({**dict(row), "clock": moment.strftime("%H:%M")})
+        last = history.get(PreStore.predb_id(row["ext_id"]))
+        days[-1].rows.append({**dict(row), "clock": moment.strftime("%H:%M"),
+                              "lifted": last if last is not None and not row["nuked"] else None})
     return days, has_more, used_index
+
+
+def nuke_summary(db: Database, ids: list[int | None]) -> dict[int, str]:
+    """predb id -> reason of the last history entry, for the pres of one page that have a nuke history."""
+    wanted = sorted({i for i in ids if i is not None})
+    if not wanted:
+        return {}
+    rows = db.query(f"SELECT predb_id, reason FROM pre_nuke WHERE predb_id IN ({','.join('?' * len(wanted))}) "
+                    "ORDER BY COALESCE(ctime, 0), id", wanted)
+    return {r["predb_id"]: r["reason"] or "" for r in rows}

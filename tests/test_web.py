@@ -422,3 +422,17 @@ def test_daily_backups_keep_one_file_per_weekday(client):
     second = core.create_backup("daily")
     assert first.split(":")[0] == second.split(":")[0]
     assert [b["kind"] for b in core.backups()] == ["Daily"]
+
+
+def test_nuke_history_and_release_tags_are_shown(client, release):
+    core = client.core
+    core.db.execute("UPDATE pre SET ext_id='dump:77' WHERE name=?", (NAME,))
+    core.db.execute("INSERT INTO pre_nuke(id, predb_id, status, reason, network, ctime) VALUES"
+                    "(1, 77, 1, 'bad.tags', 'LocalNet', 1686300000), (2, 77, 0, 'get.dirfix', 'LocalNet', 1686400000)")
+    core.pre.upsert([("Other-Album-PROPER-WEB-2023-GRP", "MP3", "GRP", 1686225700, 1, 1, 1, "dupe", "Black Metal", None)],
+                    "test")
+    rid = core.db.one("SELECT id FROM releases")["id"]
+    page = client.get(f"/release/{rid}").text
+    assert "Nuke history" in page and "get.dirfix" in page and "LocalNet" in page and "unnuked" in page
+    listing = client.get("/predb").text
+    assert "unnuked" in listing and "nuked: dupe" in listing and "PROPER" in listing

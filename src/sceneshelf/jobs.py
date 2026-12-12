@@ -51,7 +51,7 @@ class Job:
 
 # Long imports and syncs get their own worker, so inbox imports, checks and sorting never wait behind
 # a dump that takes an hour.
-BULK_KINDS = {"predb-import", "nfo-import", "files-import", "predb-sync", "search-index"}
+BULK_KINDS = {"predb-import", "nfo-import", "files-import", "nuke-import", "predb-sync", "search-index"}
 # Small lookups for the Discover page: a lane of their own, so they never wait behind an hour-long import.
 WEB_KINDS = {"discover", "covers"}
 

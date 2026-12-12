@@ -925,6 +925,12 @@ class SceneShelf:
                                     "for the releases it covers")
         return f"{count:,} file entries read"
 
+    def import_nuke_dump(self, path: Path, job: Job) -> str:
+        count, changed = self.pre.import_nuke_dump(path, lambda f, m: job.progress(f, m))
+        self.event("info", "predb", f"read {count:,} nukes, unnukes and deletes from {path.name}; "
+                                    f"{changed:,} pres changed their nuke state")
+        return f"{count:,} history entries read, {changed:,} pres updated"
+
     def find_nfo(self, name: str, ext_id: str | None = None,
                  folder: Path | None = None) -> tuple[str | None, str]:
         """The NFO of a release: your own copy, else predataba.se, else nfodb.ru. Returns (text, where from)."""

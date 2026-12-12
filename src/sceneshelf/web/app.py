@@ -74,6 +74,30 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             zone = timezone.utc
         return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone).strftime(fmt)
 
+    SCENE_TAGS = {
+        "PROPER": ("t-proper", "proper", "A fixed release that replaces a flawed one"),
+        "REPACK": ("t-proper", "proper", "Packed again by the same group to fix a mistake"),
+        "RERIP": ("t-proper", "proper", "Ripped again to fix a flawed rip"),
+        "DIRFIX": ("t-fix", "repair", "Fixes the folder name of an earlier release"),
+        "NFOFIX": ("t-fix", "repair", "Fixes the NFO of an earlier release"),
+        "PROOFFIX": ("t-fix", "repair", "Adds or fixes the proof picture of an earlier release"),
+        "SAMPLEFIX": ("t-fix", "repair", "Fixes the sample of an earlier release"),
+        "TRACKFIX": ("t-fix", "repair", "Fixes single tracks of an earlier release"),
+        "SFVFIX": ("t-fix", "repair", "Fixes the SFV of an earlier release"),
+        "M3UFIX": ("t-fix", "repair", "Fixes the playlist of an earlier release"),
+        "READ_NFO": ("t-nfo", "nfo", "The group explains something in the NFO"),
+        "INTERNAL": ("t-int", "flag", "An internal release of the group"),
+    }
+
+    def scene_tags(name: str) -> list[tuple[str, str, str, str]]:
+        """(label, css class, icon, tooltip) for the tags in a release name that matter: PROPER, DIRFIX ..."""
+        out = []
+        for tag in names.parse(name or "").tags:
+            if tag in SCENE_TAGS:
+                cls, ic, tip = SCENE_TAGS[tag]
+                out.append((tag.replace("_", " "), cls, ic, tip))
+        return out
+
     def short_date(value: str) -> str:
         """"2027-01-23" -> "Jan 23", "2027-01" -> "Jan 2027", "2027" -> "2027"."""
         parts = (value or "").split("-")
@@ -115,7 +139,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return Markup(re.sub(r"([-_./])", r"\1<wbr>", text))
 
     templates.env.filters.update(hue=lambda text: int(hashlib.md5(str(text).encode()).hexdigest()[:4], 16) % 360,
-                                 source=lambda name: names.parse(name).source, short_date=short_date, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
+                                 source=lambda name: names.parse(name).source, short_date=short_date, scene_tags=scene_tags, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
                                  wrap=breakable)
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
@@ -299,6 +323,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         srr_cached = "srrdb" if folder_srr.is_file() or core.srr_file(row["name"]) else \
             "own" if core.srr_file(row["name"], own=True) else ""
         pre = core.db.one("SELECT * FROM pre WHERE name=?", (row["name"],))
+        nukes = core.pre.nuke_history(pre["ext_id"]) if pre else []
+        nuke_state = {"nuked": pre["nuked"], "reason": pre["reason"],
+                      "lifted": (nukes[-1]["reason"] or "") if nukes and not pre["nuked"] else None} if pre else {}
         folder = Path(row["path"])
         tracks = release_info.tracklist(folder, row["artist"], row["grp"]) if folder.is_dir() else []
         # tracks the check found missing appear as gaps in the list
@@ -328,7 +355,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if copies:  # the copy SceneShelf would keep: the healthiest, then the most complete
             keep = min(copies + [row], key=core.duplicate_key)
         return render(request, "release.html", r=row, findings=findings, plan=plans[0] if plans else None,
-                      srr_cached=srr_cached, pre=pre, settings=core.settings,
+                      srr_cached=srr_cached, pre=pre, settings=core.settings, nukes=nukes, nuke_state=nuke_state,
                       upload_kind=upload_kind, upload_files=upload_files, copies=copies, keep=keep,
                       tracks=tracks, has_cover=has_cover, wanted=wanted, files=files, file_notes=file_notes,
                       length=sum(t["length"] for t in tracks), present=[t for t in tracks if not t.get("missing")],
@@ -781,7 +808,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                     except (OSError, EOFError):
                         kind = None
                     dumps.append({"name": f.name, "path": str(f), "size": f.stat().st_size, "kind": kind})
-        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2}.get(d["kind"], 3), d["name"].casefold()))
+        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2, "nukes": 3}.get(d["kind"], 4),
+                                  d["name"].casefold()))
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir)
 
@@ -797,6 +825,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         elif kind == "files":
             core.jobs.submit("files-import", f"Read file lists from {dump.name}",
                              lambda job: core.import_files_dump(dump, job), args={"path": str(dump)})
+        elif kind == "nukes":
+            core.jobs.submit("nuke-import", f"Read nuke history from {dump.name}",
+                             lambda job: core.import_nuke_dump(dump, job), args={"path": str(dump)})
         else:
             core.jobs.submit("nfo-import", f"Read genres from {dump.name}", lambda job: core.import_nfo_dump(dump, job),
                              args={"path": str(dump)})

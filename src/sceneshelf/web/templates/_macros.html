@@ -37,6 +37,10 @@
 {%- elif name == 'hdd' %}<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13M7 16.5h.01"/>
 {%- elif name == 'tag' %}<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>
 {%- elif name == 'flag' %}<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>
+{%- elif name == 'nuke' %}<circle cx="12" cy="12" r="1.2"/><path d="M8.5 12H3a9 9 0 0 1 4.5-7.8l2.7 4.8A3.5 3.5 0 0 0 8.5 12zM13.8 9l2.7-4.8A9 9 0 0 1 21 12h-5.5a3.5 3.5 0 0 0-1.7-3zM13.8 15l2.7 4.8a9 9 0 0 1-9 0l2.7-4.8a3.5 3.5 0 0 0 3.6 0z"/>
+{%- elif name == 'unnuke' %}<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/>
+{%- elif name == 'modnuke' %}<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>
+{%- elif name == 'proper' %}<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/>
 {%- elif name == 'discover' %}<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>
 {%- elif name == 'logout' %}<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>
 {%- elif name == 'list' %}<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>
@@ -45,6 +49,19 @@
 {%- endif %}</svg>
 {%- endmacro %}
 {% macro chip(value, cls=None) -%}<span class="chip {{ cls or value }}">{{ value|replace('_', ' ') }}</span>{%- endmacro %}
+
+{# Nuke state of a pre row (nuked, reason, lifted): nuked, deleted, or nuked once and lifted since. #}
+{% macro nuke_chip(r, long=False) -%}
+{%- if r.nuked and r.reason == 'deleted' %}<span class="chip nk-del" data-tip="The pre was deleted (delpre)">{{ icon('trash') }}deleted</span>
+{%- elif r.nuked %}<span class="chip nk-nuke" {% if r.reason %}data-tip="Nuked: {{ r.reason }}"{% endif %}>{{ icon('nuke') }}nuked{% if long and r.reason %}: {{ r.reason|truncate(40) }}{% endif %}</span>
+{%- elif r.lifted is defined and r.lifted is not none %}<span class="chip nk-un" data-tip="Nuked once, unnuked since{% if r.lifted %}: {{ r.lifted }}{% endif %}">{{ icon('unnuke') }}unnuked</span>
+{%- endif %}
+{%- endmacro %}
+
+{# PROPER, DIRFIX and the like from the release name. #}
+{% macro tag_chips(name) -%}
+{%- for label, cls, ic, tip in name|scene_tags %}<span class="chip {{ cls }}" data-tip="{{ tip }}">{{ icon(ic) }}{{ label }}</span>{% endfor %}
+{%- endmacro %}
 
 {# Status of a release as a coloured pill; the check's own words are the tooltip. #}
 {% macro status_pill(status, detail='') -%}

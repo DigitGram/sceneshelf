@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chip, icon, status_pill %}
+{% from "_macros.html" import chip, icon, nuke_chip, status_pill, tag_chips %}
 {% block title %}{{ r.name }}{% endblock %}
 {% set source_text = {'nfo': 'from the NFO', 'tag': 'from the tags', 'name': 'year from the name', 'id3': 'from the tags'} %}
 {% set exact = r.genre_exact if r.genre_exact and r.genre_exact|lower != (r.genre or '')|lower else '' %}
@@ -19,7 +19,8 @@
         {{ status_pill(r.status, r.status_detail) }}
         {% if r.genre %}<a class="chip genre" href="{{ base }}/library?genre={{ r.genre|urlquote }}" data-tip="{% if exact %}Main genre for “{{ exact }}” {{ source_text.get(r.genre_source, 'from ' ~ (r.genre_source or 'unknown')) }}{% else %}Genre {{ source_text.get(r.genre_source, 'from ' ~ (r.genre_source or 'unknown')) }}{% endif %}. Click for every release of this genre.">{{ r.genre }}</a>{% endif %}
         {% if pre and pre.section %}<span class="chip" data-tip="Scene section at pre time">{{ pre.section }}</span>{% endif %}
-        {% if pre and pre.nuked %}<span class="chip error" data-tip="{{ pre.reason or 'Nuked by the scene' }}">Nuked</span>{% endif %}
+        {% if pre %}{{ nuke_chip(nuke_state) }}{% endif %}
+        {{ tag_chips(r.name) }}
         {% if copies %}<span class="chip attention" data-tip="This release is in your library {{ copies|length + 1 }} times">Duplicate</span>{% endif %}
       </div>
       <h1 class="hero-title">{{ r.title.replace('_', ' ') if r.title else r.name }}</h1>
@@ -178,13 +179,29 @@
         <dt>Pre time</dt><dd>{{ r.pretime|time('%Y-%m-%d %H:%M:%S') }}{% if r.pretime_source %} <span class="muted small">from {{ r.pretime_source }}</span>{% endif %}</dd>
         <dt>Released</dt><dd>{{ r.release_date or '–' }}{% if r.release_date_source %} <span class="muted small">{{ source_text.get(r.release_date_source, r.release_date_source) }}</span>{% endif %}</dd>
         {% if pre and pre.files %}<dt>At pre time</dt><dd>{{ pre.files }} files{% if pre.size %}, {{ pre.size }} MB{% endif %}</dd>{% endif %}
-        {% if pre and pre.nuked %}<dt>Nuke</dt><dd><span class="chip error">nuked</span> {{ pre.reason or '' }}</dd>{% endif %}
+        {% if pre and pre.nuked and not nukes %}<dt>Nuke</dt><dd>{{ nuke_chip(nuke_state) }} {{ pre.reason if pre.reason != 'deleted' else '' }}</dd>{% endif %}
         <dt>Files</dt><dd>{{ r.files }}</dd>
         <dt>Size</dt><dd>{{ r.size|size }}</dd>
         <dt>Checked</dt><dd>{{ r.checked_at|time }}</dd>
         <dt>Folder</dt><dd class="path">{{ r.path }}</dd>
       </dl>
     </div>
+
+    {% if nukes %}
+    {% set what = {1: ('Nuked', 'nk-nuke', 'nuke'), 0: ('Unnuked', 'nk-un', 'unnuke'), 3: ('Nuke changed', 'nk-mod', 'modnuke'),
+                   2: ('Pre deleted', 'nk-del', 'trash'), 4: ('Pre restored', 'nk-un', 'undo')} %}
+    <div class="card nuke-history">
+      <h2>{{ icon('nuke') }} Nuke history <span class="hint">{{ nukes|length }}</span></h2>
+      <ol class="nuke-line">
+        {% for n in nukes %}{% set label, cls, ic = what.get(n.status, ('Other entry', 'nk-other', 'info')) %}
+        <li class="{{ cls }}"><span class="dot">{{ icon(ic) }}</span>
+          <div><b>{{ label }}</b>{% if n.reason %} <span class="mono small">{{ n.reason }}</span>{% endif %}
+            <div class="small muted">{% if n.ctime %}{{ n.ctime|time('%Y-%m-%d %H:%M') }}{% else %}date unknown{% endif %}{% if n.network %}, by {{ n.network }}{% endif %}</div></div></li>
+        {% endfor %}
+      </ol>
+      <p class="small muted">From predataba.se's nuke history.</p>
+    </div>
+    {% endif %}
 
     {% if plan %}
     <div class="card">

@@ -164,6 +164,16 @@ SCHEMA = [
     CREATE TABLE discover_cache (key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched_at INTEGER NOT NULL);
     CREATE TABLE discover_cover (key TEXT PRIMARY KEY, data BLOB, fetched_at INTEGER NOT NULL);
     """,
+    # 10: every nuke, unnuke and delete of a pre over time (predataba.se nukehistory.sql)
+    """
+    CREATE TABLE pre_nuke (
+        id INTEGER PRIMARY KEY,      -- the id in predataba.se's nukehistory
+        predb_id INTEGER NOT NULL,   -- pre.ext_id = 'dump:<id>' or '<id>:<hash>'
+        status INTEGER NOT NULL,     -- 1 nuke, 0 unnuke, 3 modnuke, 2 delpre, 4 undelpre, other: unknown
+        reason TEXT, network TEXT, ctime INTEGER
+    );
+    CREATE INDEX pre_nuke_predb ON pre_nuke(predb_id);
+    """,
 ]
 
 
