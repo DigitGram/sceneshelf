@@ -151,7 +151,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                                  settings_sections=SETTINGS_SECTIONS)
 
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
-        flash = request.session.pop("flash", None) if "session" in request.scope else None
+        # A part loaded into a page (an NFO, a shelf) leaves the message to the page around it.
+        partial = name.startswith("_")
+        flash = request.session.pop("flash", None) if "session" in request.scope and not partial else None
         running = core.db.query("SELECT * FROM jobs WHERE state IN ('queued','running') ORDER BY id")
         return templates.TemplateResponse(request, name, {"flash": flash, "running_jobs": running,
                                                           "nav": name.split(".")[0],

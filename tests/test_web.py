@@ -479,3 +479,11 @@ def test_saving_an_upload_never_overwrites(tmp_path):
     except FileExistsError:
         pass
     assert target.read_bytes() == b"first" and [p.name for p in tmp_path.iterdir()] == ["predb.sql"]
+
+
+def test_parts_loaded_into_a_page_leave_its_message(client):
+    client.post("/wanted/add", data={"name": "Other-Missing_Album-WEB-2023-GRP"}, headers={"referer": "/discover"},
+                follow_redirects=False)
+    rid = client.core.db.scalar("SELECT id FROM releases")
+    client.get(f"/release/{rid}/nfo")  # a part, as a page loads it after itself
+    assert "wanted list" in client.get("/missing").text.split('class="flash', 1)[1][:200]
