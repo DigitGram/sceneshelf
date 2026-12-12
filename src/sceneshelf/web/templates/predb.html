@@ -18,7 +18,9 @@
     {% if f.active %}<a class="btn" href="{{ base }}/predb">Clear</a>{% endif %}
   </div>
   <div class="filter-grid">
-    <label><span>Genre</span><input type="text" name="genre" value="{{ f.genre }}" list="genre-list" placeholder="any" autocomplete="off"></label>
+    <label><span>Genre</span><input type="text" name="genre" value="{{ f.genre }}" list="genre-list" placeholder="any, or several: House, Black Metal" autocomplete="off" data-tip="Several genres split by commas; each also finds its subgenres"></label>
+    <label><span>Genre known</span><select name="no_genre">
+      <option value="">all</option><option value="1" {{ 'selected' if f.no_genre }}>only unknown</option></select></label>
     <label><span>Section</span><select name="section"><option value="">all</option>
       {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{{ sec }}{{ ' and subsections' if '-' not in sec }}</option>{% endfor %}</select></label>
     <label><span>Group</span><input type="text" name="group" value="{{ f.group }}" placeholder="any"></label>
@@ -36,6 +38,10 @@
   </div>
   {% endif %}
 </form>
+
+{% if unknown %}
+<div class="note info">{{ icon('info') }}<span>{{ "{:,}".format(unknown) }} release{{ 's' if unknown != 1 }} that match{{ 'es' if unknown == 1 }} the other filters {{ 'has' if unknown == 1 else 'have' }} no genre yet, so the genre filter cannot find {{ 'it' if unknown == 1 else 'them' }}. <a href="?{% for k, v in params.items() if k != 'genre' %}{{ k }}={{ v|urlquote }}&amp;{% endfor %}no_genre=1">Show {{ 'it' if unknown == 1 else 'them' }}</a>. Genres come from the NFOs; comparing these days with m2v.ru (PreDB → Sources) can fill many of them in.</span></div>
+{% endif %}
 
 {% if not index_ready %}
 <div class="note info">{{ icon('info') }}<span>The search index is still being built in the background. Name searches work, but slowly, until it is ready.</span></div>

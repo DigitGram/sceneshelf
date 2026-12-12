@@ -693,6 +693,24 @@ def test_nuke_history_sets_the_current_state(db, tmp_path):
     assert store.import_nuke_dump(tmp_path / "nukehistory.sql.gz") == (5, 0)  # a second run changes nothing
 
 
+def test_pre_browser_takes_several_genres_and_counts_the_unknown_ones(db):
+    from sceneshelf.predb import browse
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    day = 1420070400  # 2015-01-01
+    store.upsert([("A-House_One-WEB-2015-GRP", "MP3", "GRP", day + 3600, 1, 1, 0, None, "Deep House", None),
+                  ("B-Black_One-WEB-2015-GRP", "MP3", "GRP", day + 7200, 1, 1, 0, None, "Black Metal", None),
+                  ("C-Techno_One-WEB-2015-GRP", "MP3", "GRP", day + 9000, 1, 1, 0, None, "Techno", None),
+                  ("D-Unknown-WEB-2015-GRP", "MP3", "GRP", day + 9500, 1, 1, 0, None, None, None),
+                  ("E-Unknown-WEB-2016-GRP", "MP3", "GRP", day + 400 * 86400, 1, 1, 0, None, None, None)], "test")
+    f = browse.Filters(genre="House, Black Metal", date_from="2015-01-01", date_to="2015-12-31")
+    names = [r["name"] for d in browse.search(db, f, 1, "UTC")[0] for r in d.rows]
+    assert names == ["B-Black_One-WEB-2015-GRP", "A-House_One-WEB-2015-GRP"]
+    assert browse.without_genre(db, f, "UTC") == 1  # only the one inside the dates
+    f = browse.Filters(no_genre="1", date_from="2015-01-01", date_to="2015-12-31")
+    assert [r["name"] for d in browse.search(db, f, 1, "UTC")[0] for r in d.rows] == ["D-Unknown-WEB-2015-GRP"]
+
+
 def test_nfodbru_finds_a_release_listed_without_its_group():
     from datetime import date
     from sceneshelf.sources.nfodbru import Entry, best_match

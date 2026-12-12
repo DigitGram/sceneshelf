@@ -725,18 +725,21 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     @app.get("/predb", response_class=HTMLResponse)
     def predb(request: Request, q: str = "", genre: str = "", section: str = "", group: str = "",
               date_from: str = Query("", alias="from"), date_to: str = Query("", alias="to"), nuked: str = "",
-              have: str = "", month: str = "", page: int = 1):
+              have: str = "", month: str = "", no_genre: str = "", page: int = 1):
         if re.fullmatch(r"\d{4}-\d{2}", month):  # a whole month, e.g. to compare with a YYYY/MM folder
             year, mon = map(int, month.split("-"))
             date_from = f"{month}-01"
             date_to = f"{month}-{calendar.monthrange(year, mon)[1]:02d}"
-        filters = browse.Filters(q=q, genre=genre, section=section, group=group, date_from=date_from,
-                                 date_to=date_to, nuked=nuked, have=have)
+        filters = browse.Filters(q=q, genre=genre, no_genre="1" if no_genre else "", section=section, group=group,
+                                 date_from=date_from, date_to=date_to, nuked=nuked, have=have)
         days, has_more, _ = browse.search(core.db, filters, max(1, page), core.settings.timezone)
+        # A genre filter cannot find releases whose genre is unknown: say how many it leaves out.
+        unknown = (browse.without_genre(core.db, filters, core.settings.timezone)
+                   if filters.genres and not filters.no_genre and page <= 1 else 0)
         params = {k: v for k, v in request.query_params.items() if k != "page" and v}
         return render(request, "predb.html", days=days, f=filters, month=month, page=max(1, page), has_more=has_more,
                       params=params, facets=pre_facets(), stats=core.stats(), settings=core.settings,
-                      index_ready=browse.index_ready(core.db))
+                      index_ready=browse.index_ready(core.db), unknown=unknown)
 
     @app.get("/predb/nfo/{pre_id}", response_class=HTMLResponse)
     def predb_nfo(request: Request, pre_id: int):

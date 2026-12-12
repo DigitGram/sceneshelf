@@ -82,7 +82,8 @@ def fts_query(text: str) -> str:
 @dataclass
 class Filters:
     q: str = ""
-    genre: str = ""
+    genre: str = ""  # one genre or several, split by commas: "House, Black Metal"
+    no_genre: str = ""  # "1": only releases whose genre is still unknown
     section: str = ""  # "MP3" includes MP3-WEB etc.; "MP3-WEB" is exact
     group: str = ""
     date_from: str = ""  # YYYY-MM-DD
@@ -93,6 +94,10 @@ class Filters:
     @property
     def active(self) -> bool:
         return any(getattr(self, f) for f in self.__dataclass_fields__)
+
+    @property
+    def genres(self) -> list[str]:
+        return [g.strip() for g in self.genre.split(",") if g.strip()]
 
 
 @dataclass
@@ -109,9 +114,11 @@ def _day_bounds(value: str, tz: ZoneInfo, end: bool = False) -> int | None:
     return int(day.timestamp()) + (86400 if end else 0)
 
 
-def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day], bool, bool]:
-    """One page of releases, newest first, grouped by day. Returns (days, has_more, used_index)."""
-    tz = ZoneInfo(tz_name)
+OWNED = "EXISTS (SELECT 1 FROM releases r WHERE r.name = p.name COLLATE NOCASE AND r.location='library')"
+
+
+def _where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> tuple[str, list[str], list, bool]:
+    """The join, conditions and parameters for the filters. Returns (join, clauses, params, used_index)."""
     # Some pres carry impossible future times (nuked as "invalid.time"); they would top the list forever.
     clauses, params = ["p.pretime <= ?"], [int(time.time()) + 86400]
     join = ""
@@ -127,9 +134,12 @@ def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day]
             for word in re.split(r"\s+", f.q.strip()):
                 clauses.append("p.name LIKE ?")
                 params.append(f"%{word}%")
-    if f.genre.strip():
-        clauses.append("p.genre LIKE ?")
-        params.append(f"%{f.genre.strip()}%")
+    if with_genre:
+        if f.no_genre:
+            clauses.append("(p.genre IS NULL OR p.genre_source = 'search')")
+        elif f.genres:
+            clauses.append("(" + " OR ".join("p.genre LIKE ?" for _ in f.genres) + ")")
+            params += [f"%{g}%" for g in f.genres]
     if f.section:
         clauses.append("(p.section = ? OR p.section LIKE ?)")
         params += [f.section.upper(), f.section.upper() + "-%"]
@@ -146,11 +156,27 @@ def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day]
         clauses.append("p.nuked != 0")
     elif f.nuked == "no":
         clauses.append("p.nuked = 0")
-    owned = "EXISTS (SELECT 1 FROM releases r WHERE r.name = p.name COLLATE NOCASE AND r.location='library')"
     if f.have == "yes":
-        clauses.append(owned)
+        clauses.append(OWNED)
     elif f.have == "no":
-        clauses.append("NOT " + owned)
+        clauses.append("NOT " + OWNED)
+    return join, clauses, params, used_index
+
+
+def without_genre(db: Database, f: Filters, tz_name: str) -> int:
+    """How many releases the other filters would show whose genre is still unknown.
+
+    A genre filter cannot find them, so the page says how many it leaves out.
+    """
+    join, clauses, params, _ = _where(db, f, ZoneInfo(tz_name), with_genre=False)
+    clauses.append("(p.genre IS NULL OR p.genre_source = 'search')")
+    return int(db.scalar(f"SELECT COUNT(*) FROM pre p {join} WHERE {' AND '.join(clauses)}", tuple(params)) or 0)
+
+
+def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day], bool, bool]:
+    """One page of releases, newest first, grouped by day. Returns (days, has_more, used_index)."""
+    tz = ZoneInfo(tz_name)
+    join, clauses, params, used_index = _where(db, f, tz)
     sql = (f"SELECT p.*, (SELECT r.id FROM releases r WHERE r.name = p.name COLLATE NOCASE "
            f"AND r.location='library' LIMIT 1) AS owned_id FROM pre p {join} WHERE {' AND '.join(clauses)} "
            f"ORDER BY p.pretime DESC LIMIT ? OFFSET ?")
