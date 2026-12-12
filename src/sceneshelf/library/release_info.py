@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..scene import dates, genres, names, nfo
-from .scanner import AUDIO_EXTS
+from .scanner import AUDIO_EXTS, foreign_dirs
 
 
 def genre_from_folder(folder: Path, aliases: dict[str, str] | None = None) -> tuple[str, str] | None:
@@ -136,11 +136,13 @@ FILE_KINDS = {".nfo": "Info", ".sfv": "Checksums", ".m3u": "Playlist", ".m3u8": 
 
 
 def file_list(folder: Path) -> list[dict]:
-    """Every file of a release folder, subfolders (CD1, CD2) included; hidden files are left out."""
+    """Every file of a release folder, subfolders (CD1, CD2) included; hidden files and folders
+    that are no part of the release (an old script's backup folder) are left out."""
     out = []
+    skip = set(foreign_dirs(folder))
     for path in sorted(folder.rglob("*"), key=lambda p: str(p).lower()):
         rel = path.relative_to(folder)
-        if any(part.startswith(".") for part in rel.parts) or not path.is_file():
+        if any(part.startswith(".") for part in rel.parts) or rel.parts[0] in skip or not path.is_file():
             continue
         ext = path.suffix.lower()
         out.append({"name": rel.as_posix(), "size": path.stat().st_size,
@@ -168,7 +170,9 @@ def tracklist(folder: Path, artist: str | None = None, group: str | None = None)
     except ImportError:  # pragma: no cover
         mutagen = None
     tracks = []
-    for path in sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTS and p.is_file()):
+    skip = set(foreign_dirs(folder))  # old copies in a backup folder are no tracks of the release
+    for path in sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTS and p.is_file()
+                       and p.relative_to(folder).parts[0] not in skip):
         entry = {"file": path.relative_to(folder).as_posix(), "size": path.stat().st_size,
                  "number": "", "title": "", "artist": "", "length": 0, "bitrate": 0}
         try:

@@ -30,7 +30,8 @@ class FoundRelease:
 
 # Sub-folders that belong to the release around them.
 DISC_RE = re.compile(r"^(cd|disc|disk|dvd|vinyl|side|part)[\s._-]*[0-9a-z]{1,3}$", re.IGNORECASE)
-EXTRA_DIRS = {"sample", "samples", "proof", "proofs", "cover", "covers", "artwork", "scans", "scan"}
+EXTRA_DIRS = {"sample", "samples", "proof", "proofs", "cover", "covers", "artwork", "scans", "scan",
+              "bonus", "extra", "extras", "booklet"}
 # Scan results that would drop more than this many releases at once are held back.
 GONE_LIMIT_ABS, GONE_LIMIT_SHARE = 25, 0.2
 
@@ -38,6 +39,33 @@ GONE_LIMIT_ABS, GONE_LIMIT_SHARE = 25, 0.2
 def _subdirs(entries: list[os.DirEntry]) -> list[os.DirEntry]:
     return [e for e in entries if e.is_dir(follow_symlinks=False) and e.name not in SKIP_DIRS
             and not e.name.startswith(".")]
+
+
+def _foreign(subdirs: list[os.DirEntry]) -> list[os.DirEntry]:
+    """Sub-folders that are neither discs (CD1, Disc 2 ...) nor extras (Sample, Proof ...)."""
+    return [d for d in subdirs if not DISC_RE.match(d.name) and d.name.lower() not in EXTRA_DIRS]
+
+
+def foreign_dirs(folder: Path) -> list[str]:
+    """Names of the sub-folders of a release that are no part of it, such as an old script's backup folder."""
+    try:
+        with os.scandir(folder) as entries:
+            return sorted((d.name for d in _foreign(_subdirs(list(entries)))), key=str.lower)
+    except OSError:
+        return []
+
+
+def _holds_release(path: str, depth: int = 3) -> bool:
+    """True when a release-named folder sits in ``path`` or up to ``depth`` levels below it."""
+    try:
+        with os.scandir(path) as entries:
+            subdirs = _subdirs(list(entries))
+    except OSError:
+        return True  # unreadable: better not to call its parent a release
+    for d in subdirs:
+        if names.is_music_name(d.name) or (depth > 1 and _holds_release(d.path, depth - 1)):
+            return True
+    return False
 
 
 def _has_marker(path: str) -> bool:
@@ -51,12 +79,20 @@ def _classify(folder: Path, entries: list[os.DirEntry]) -> str:
     """"release", or "folder" to look inside.
 
     A folder with sub-folders other than discs (CD1, Disc 2 ...) or extras
-    (Sample, Proof ...) is never a release itself, even with stray audio files
-    in it: moving it would move everything below it.
+    (Sample, Proof ...) is a release only when it carries a scene release name,
+    has its music right in it, and no release hides anywhere below the extra
+    folders (an old script's "Healthcheck_Backup", say). Anything else is a
+    plain folder, even with stray audio files in it: moving it would move
+    everything below it.
     """
     subdirs = _subdirs(entries)
-    if any(not DISC_RE.match(d.name) and d.name.lower() not in EXTRA_DIRS for d in subdirs):
-        if any(e.is_file() and os.path.splitext(e.name)[1].lower() in MARKER_EXTS for e in entries):
+    foreign = _foreign(subdirs)
+    if foreign:
+        has_music = any(e.is_file() and os.path.splitext(e.name)[1].lower() in MARKER_EXTS for e in entries)
+        if has_music and names.is_music_name(folder.name) and not any(
+                names.is_music_name(d.name) or _holds_release(d.path) for d in foreign):
+            return "release"
+        if has_music:
             log.warning("%s has audio files and sub-folders; treated as a plain folder, not a release", folder)
         return "folder"
     if any(e.is_file() and os.path.splitext(e.name)[1].lower() in MARKER_EXTS for e in entries):
@@ -66,10 +102,13 @@ def _classify(folder: Path, entries: list[os.DirEntry]) -> str:
     return "folder"
 
 
-def _measure(folder: Path) -> tuple[int, int]:
+def measure(folder: Path) -> tuple[int, int]:
+    """Files and bytes of the release itself; folders that are no part of it are not counted."""
     count, size = 0, 0
+    skip = set(foreign_dirs(folder))
     for root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                   and not (root == str(folder) and d in skip)]
         for name in files:
             try:
                 size += os.lstat(os.path.join(root, name)).st_size
@@ -89,7 +128,7 @@ def walk(root: Path, max_depth: int = 8) -> Iterator[FoundRelease]:
         except OSError:
             continue
         if folder != root and _classify(folder, entries) == "release":
-            files, size = _measure(folder)
+            files, size = measure(folder)
             yield FoundRelease(folder, files, size)
             continue
         if depth >= max_depth:

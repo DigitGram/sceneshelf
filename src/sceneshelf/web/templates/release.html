@@ -140,7 +140,7 @@
           <td class="nowrap">{{ chip(f.kind, 'info') }}</td>
           <td class="nowrap">{{ chip(f.action) }}{% if f.upload_candidate %} <span class="chip grabbed" data-tip="srrdb does not have this file yet">for srrdb</span>{% endif %}</td>
           <td class="small">{{ f.detail }}</td>
-          <td class="nowrap">{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="Hide this finding; the file stays as it is">{{ icon('check') }} Accept as is</button></form>{% endif %}</td>
+          <td class="nowrap">{% if not f.resolved and f.kind == 'foreign_folder' and r.location == 'library' %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/trash" data-confirm="Move {{ f.filename }} to the trash folder?" data-confirm-text="The folder goes, with everything in it, to the trash folder of the library. The release stays as it is. Sorting → History can put it back." data-confirm-ok="Move to trash"><button class="btn small" data-tip="Move this folder with everything in it to the trash folder">{{ icon('trash') }} To trash</button></form> {% endif %}{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="Hide this finding; the file stays as it is">{{ icon('check') }} Accept as is</button></form>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>

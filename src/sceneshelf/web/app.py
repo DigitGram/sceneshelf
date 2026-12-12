@@ -224,6 +224,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "predb-sync": ("predb-sync", "Sync predataba.se", core.sync_predb),
             "repair-all": ("repair", "Repair releases", core.repair_all),
             "discover": ("discover", "Look up upcoming releases", core.refresh_discover),
+            "trash-foreign": ("trash-foreign", "Move foreign folders to the trash", core.trash_all_foreign),
         }
         if action not in titles:
             raise HTTPException(404)
@@ -250,6 +251,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         elif status == "duplicates":
             clauses.append("lower(name) IN (SELECT lower(name) FROM releases WHERE location='library' "
                            "GROUP BY lower(name) HAVING COUNT(*) > 1)")
+        elif status == "foreign":
+            clauses.append("id IN (SELECT release_id FROM findings WHERE kind='foreign_folder' AND resolved=0)")
         elif status == "upload":
             clauses.append("id IN (SELECT value FROM json_each(?))")
             params.append(json.dumps(list(core.uploadable())))
@@ -272,7 +275,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "SELECT status, COUNT(*) n FROM releases WHERE location='library' GROUP BY status")}
         response = render(request, "library.html", rows=rows, total=total, page=page, pages=max(1, math.ceil(total / PAGE_SIZE)),
                       status=status, q=q, genre=genre, sort=sort, counts=counts, view=view,
-                      repairable=len(core.repair_waiting()),
+                      repairable=len(core.repair_waiting()), foreign=core.foreign_folders() if status == "foreign" else [],
+                      foreign_n=core.stats_foreign(),
                       uploadable=len(core.uploadable()) if core.settings.srrdb_uploads else 0,
                       duplicates=core.db.scalar("SELECT COUNT(*) FROM releases WHERE location='library' AND lower(name) IN "
                                                 "(SELECT lower(name) FROM releases WHERE location='library' "
@@ -415,6 +419,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         client.details(row["name"], refresh=True)
         core.event("info", "srrdb", f"uploaded {', '.join(sent) or 'nothing'}", row["name"])
         return f"Uploaded to srrdb: {', '.join(sent)}." if sent else "srrdb accepted none of the files."
+
+    @app.post("/finding/{finding_id}/trash")
+    def trash_finding_folder(request: Request, finding_id: int):
+        try:
+            batch = core.trash_foreign(finding_id)
+        except (ValueError, SafetyError, OSError) as exc:
+            flash(request, f"Not moved: {exc}", "error")
+            return back(request)
+        flash(request, f"The folder is in the trash folder now. Sorting → History can put it back (run {batch}).")
+        return back(request)
 
     @app.post("/finding/{finding_id}/resolve")
     def resolve_finding(request: Request, finding_id: int):

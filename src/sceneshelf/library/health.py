@@ -25,7 +25,7 @@ from .. import APP_NAME, __version__
 from ..db import Database
 from ..scene import compare, jpeg, m3u, sfv, srr, srs
 from ..sources.srrdb import Srrdb, SrrdbLimitReached, SrrdbRelease, SrrdbUnavailable
-from .scanner import AUDIO_EXTS
+from .scanner import AUDIO_EXTS, foreign_dirs
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +58,14 @@ class CheckResult:
     @property
     def to_repair(self) -> list[Finding]:
         return [f for f in self.findings if f.action in REPAIR_ACTIONS and f.data is not None]
+
+
+def _size(n: float) -> str:
+    for unit in ("bytes", "KB", "MB"):
+        if n < 1024:
+            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
 
 
 class HealthChecker:
@@ -136,7 +144,14 @@ class HealthChecker:
     # -- main ----------------------------------------------------------------
     def check(self, folder: Path, allow_download: bool = True) -> CheckResult:
         name = folder.name
-        local = self.local_files(folder)
+        local_all = self.local_files(folder)
+        foreign = foreign_dirs(folder)  # an old script's backup folder and the like: no part of the release
+
+        def without(dirs: list[str]) -> dict[str, Path]:
+            skip = {d.lower() for d in dirs}
+            return {k: p for k, p in local_all.items() if k.split("/", 1)[0] not in skip or "/" not in k}
+
+        local = without(foreign)
         findings: list[Finding] = []
         details: SrrdbRelease | None = None
         srrdb_error = ""
@@ -195,6 +210,17 @@ class HealthChecker:
                     for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
                         prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
                         reference[(prefix + fname).lower()] = (None, crc)
+
+        # A sub-folder the reference lists files in belongs to the release after all.
+        listed_dirs = {k.split("/", 1)[0] for k in reference if "/" in k}
+        foreign = [d for d in foreign if d.lower() not in listed_dirs]
+        local = without(foreign)
+        for d in foreign:
+            inside = [p for k, p in local_all.items() if k.startswith(d.lower() + "/")]
+            size = sum(p.stat().st_size for p in inside)
+            findings.append(Finding(d + "/", "foreign_folder", "info",
+                                    f"a folder that is no part of the release: {len(inside)} file"
+                                    f"{'s' if len(inside) != 1 else ''}, {_size(size)}"))
 
         def load_srr() -> srr.Srr | None:
             nonlocal srr_obj, downloaded

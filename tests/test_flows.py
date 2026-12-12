@@ -3,7 +3,7 @@ import os
 import time
 from pathlib import Path
 
-from sceneshelf.library import organize, scanner
+from sceneshelf.library import organize, release_info, scanner
 from sceneshelf.library.health import HealthChecker
 from sceneshelf.library.safefs import SafeFS
 from sceneshelf.predb.missing import Rule, find_missing
@@ -578,3 +578,50 @@ def test_moves_keep_crcs_and_housekeeping_trims_old_data(tmp_path, release):
     summary = core.housekeeping()
     assert "1 old log entries, 1 old jobs and 1 stale CRCs" in summary
     assert core.db.scalar("SELECT COUNT(*) FROM crc_cache") == 1  # the moved release keeps its CRC
+
+
+def _backup_folder(release):
+    """What the old healthcheck script left behind: Healthcheck_Backup/<time>/ with an old copy of a track."""
+    backup = release / "Healthcheck_Backup" / "2021-03-04-101500"
+    backup.mkdir(parents=True)
+    (backup / "01-nordlicht-eiskalt-grp.mp3").write_bytes(b"ID3 old copy" * 500)
+    (backup / "old.sfv").write_bytes(b"01-nordlicht-eiskalt-grp.mp3 00000000\n")
+    return backup
+
+
+def test_a_release_with_a_backup_folder_inside_is_still_a_release(db, release):
+    _backup_folder(release)
+    counts = scanner.sync(db, [str(release.parent)])
+    rows = db.query("SELECT name, files, size FROM releases")
+    assert counts["seen"] == 1 and [r["name"] for r in rows] == [release.name]  # not the backup's time folder
+    assert rows[0]["files"] == 6  # the backup is not counted
+    assert scanner.foreign_dirs(release) == ["Healthcheck_Backup"]
+
+
+def test_folders_with_releases_below_stay_plain_folders(db, tmp_path):
+    artist = tmp_path / "library" / "Nordlicht"  # loose tracks next to an album folder: not a release
+    album = artist / "Nordlicht-Frostgrab-WEB-2023-GRP"
+    album.mkdir(parents=True)
+    (artist / "single.mp3").write_bytes(b"ID3")
+    (album / "01-track.mp3").write_bytes(b"ID3")
+    named = tmp_path / "library" / "Other-Album-WEB-2024-GRP"  # a release name, but another release hides below
+    hidden = named / "stuff" / "Other-Album-WEB-2024-GRP2"
+    hidden.mkdir(parents=True)
+    (named / "01-track.mp3").write_bytes(b"ID3")
+    (hidden / "01-track.mp3").write_bytes(b"ID3")
+    scanner.sync(db, [str(tmp_path / "library")])
+    assert sorted(r["name"] for r in db.query("SELECT name FROM releases")) == \
+        ["Nordlicht-Frostgrab-WEB-2023-GRP", "Other-Album-WEB-2024-GRP2"]
+
+
+def test_the_check_reports_a_backup_folder_once_and_ignores_what_is_in_it(db, release, tmp_path):
+    clean = HealthChecker(db, None, tmp_path / "srr").check(release)
+    _backup_folder(release)
+    result = HealthChecker(db, None, tmp_path / "srr2").check(release)
+    foreign = [f for f in result.findings if f.kind == "foreign_folder"]
+    assert [(f.filename, f.action) for f in foreign] == [("Healthcheck_Backup/", "info")]
+    assert "2 files" in foreign[0].detail
+    assert not any("healthcheck_backup" in f.filename.lower() for f in result.findings if f.kind != "foreign_folder")
+    assert result.status == clean.status
+    assert all(not f["name"].startswith("Healthcheck_Backup") for f in release_info.file_list(release))
+    assert len(release_info.tracklist(release)) == 2

@@ -592,6 +592,57 @@ class SceneShelf:
                    row["name"])
         return batch
 
+    FOREIGN = "SELECT f.id, f.filename, r.id release_id, r.name, r.path FROM findings f JOIN releases r ON r.id=f.release_id " \
+              "WHERE f.kind='foreign_folder' AND f.resolved=0 AND r.location='library'"
+
+    def foreign_folders(self) -> list:
+        """Folders inside library releases that are no part of them, as the last check found them."""
+        return self.db.query(self.FOREIGN + " ORDER BY r.name COLLATE NOCASE, f.filename")
+
+    def stats_foreign(self) -> int:
+        """Library releases with at least one folder that is no part of them."""
+        return self.db.scalar("SELECT COUNT(DISTINCT release_id) FROM (" + self.FOREIGN + ")") or 0
+
+    def trash_foreign(self, finding_id: int, batch: str | None = None) -> str:
+        """Move a folder that is no part of its release, with everything in it, to the trash folder.
+
+        Undo: Sorting → History. Only a direct sub-folder that is still foreign is moved.
+        """
+        row = self.db.one(self.FOREIGN + " AND f.id=?", (finding_id,))
+        if row is None:
+            raise ValueError("no such folder in the library")
+        folder = Path(row["path"])
+        name = row["filename"].rstrip("/")
+        target = folder / name
+        if "/" in name or name in ("", ".", "..") or target.is_symlink() or not target.is_dir():
+            raise SafetyError(f"{target} is not a folder inside the release")
+        if name not in scanner.foreign_dirs(folder):
+            raise SafetyError(f"{name} looks like a part of the release; SceneShelf leaves it")
+        batch = batch or organize.new_batch()
+        trashed = self.fs().to_trash(target)
+        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                        (batch, "trash", str(target), str(trashed), None, int(time.time())))
+        self.db.execute("DELETE FROM findings WHERE id=?", (finding_id,))
+        files, size = scanner.measure(folder)
+        self.db.execute("UPDATE releases SET files=?, size=? WHERE id=?", (files, size, row["release_id"]))
+        self.event("info", "library", f"moved {name}/ to the trash folder (undo: batch {batch})", row["name"])
+        return batch
+
+    def trash_all_foreign(self, job: Job) -> str:
+        rows = self.foreign_folders()
+        batch, moved, problems = organize.new_batch(), 0, 0
+        for i, row in enumerate(rows):
+            job.raise_if_cancelled()
+            job.progress(i / max(1, len(rows)), f"{row['name']}/{row['filename']}")
+            try:
+                self.trash_foreign(row["id"], batch)
+                moved += 1
+            except (ValueError, SafetyError, OSError) as exc:
+                problems += 1
+                self.event("warn", "library", f"{row['filename']} left in place: {exc}", row["name"])
+        return f"{moved} folder{'s' if moved != 1 else ''} moved to the trash folder" + \
+            (f", {problems} left in place (see Activity)" if problems else "") + f"; undo: batch {batch}"
+
     def undo(self, batch: str) -> list[str]:
         problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
         self.scan()
@@ -981,6 +1032,7 @@ class SceneShelf:
             "duplicates": self.db.scalar("SELECT COUNT(*) FROM (SELECT 1 FROM releases WHERE location='library' "
                                          "GROUP BY lower(name) HAVING COUNT(*) > 1)") or 0,
             "repairs": len(self.repair_waiting()),
+            "foreign": self.stats_foreign(),
             "library_ok": self.library_available(),
         }
 

@@ -680,3 +680,8 @@ table.data td.name, code, .mono { font-size: 14px; }
               linear-gradient(135deg, hsl(var(--h) 55% 28%), hsl(calc(var(--h) + 60) 50% 16%)); color: #fff; }
 .cc-empty.art b { font-size: 46px; line-height: 1; font-weight: 800; opacity: .9; margin-top: 18px; }
 .cc-empty.art span { font-size: 12.5px; font-weight: 650; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Library: folders inside releases that are no part of them */
+.foreign-list .foreign-folders { list-style: none; margin: 10px 0 14px; padding: 0; max-height: 260px; overflow: auto; }
+.foreign-list .foreign-folders li { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.foreign-list .foreign-folders code { margin-left: 6px; }

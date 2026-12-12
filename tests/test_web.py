@@ -330,3 +330,36 @@ def test_new_in_scene_shows_each_album_once_with_a_clean_title(db):
     items = new_in_scene(db, ["Black Metal"])
     assert [(i.artist, i.title) for i in items] == [("Eye of Solitude Marche Funebre", "Collapse Darkness"),
                                                     ("Gwot Lik", "Blood Sweat Tears and Magic")]
+
+
+def test_foreign_folders_are_listed_and_go_to_the_trash_on_request(client, release):
+    core = client.core
+    backup = release / "Healthcheck_Backup" / "2021-03-04-101500"
+    backup.mkdir(parents=True)
+    (backup / "01-old.mp3").write_bytes(b"ID3 old" * 100)
+    core.scan()
+    rid = core.db.one("SELECT id FROM releases")["id"]
+    core.check_release(rid)
+    assert core.stats()["foreign"] == 1
+    assert "Foreign folders" in client.get("/").text
+    page = client.get("/library?status=foreign").text
+    assert "Healthcheck_Backup/" in page and "Move all to the trash folder" in page
+    finding = core.db.one("SELECT id FROM findings WHERE kind='foreign_folder'")["id"]
+    assert "To trash" in client.get(f"/release/{rid}").text
+
+    client.post(f"/finding/{finding}/trash")
+    assert not (release / "Healthcheck_Backup").exists() and next(release.glob("*.mp3")).is_file()
+    assert core.stats()["foreign"] == 0
+    batch = core.db.one("SELECT batch FROM journal WHERE op='trash'")["batch"]
+    assert core.undo(batch) == []
+    assert (backup / "01-old.mp3").is_file()
+
+    # all at once, as the job does it; a disc folder is never touched
+    (release / "CD1").mkdir()
+    core.check_release(rid)
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    assert core.trash_all_foreign(Job()).startswith("1 folder moved")
+    assert not (release / "Healthcheck_Backup").exists() and (release / "CD1").is_dir()

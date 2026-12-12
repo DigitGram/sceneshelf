@@ -14,11 +14,22 @@
   <a href="?status=issues&q={{ q|urlquote }}" class="{{ 'on' if status == 'issues' }}">Issues<span class="n">{{ counts.get('attention', 0) + counts.get('error', 0) }}</span></a>
   <a href="?status=repairable&q={{ q|urlquote }}" class="{{ 'on' if status == 'repairable' }}" data-tip="Releases SceneShelf can repair from an SRR">Repairable<span class="n">{{ repairable }}</span></a>
   {% if duplicates or status == 'duplicates' %}<a href="?status=duplicates&q={{ q|urlquote }}" class="{{ 'on' if status == 'duplicates' }}" data-tip="Releases that are in your library more than once">Duplicates<span class="n">{{ duplicates }}</span></a>{% endif %}
+  {% if foreign_n or status == 'foreign' %}<a href="?status=foreign&q={{ q|urlquote }}" class="{{ 'on' if status == 'foreign' }}" data-tip="Releases with a folder inside that is no part of the release, such as an old script's backup folder">Foreign folders<span class="n">{{ foreign_n }}</span></a>{% endif %}
   {% if uploadable or status == 'upload' %}<a href="?status=upload&q={{ q|urlquote }}" class="{{ 'on' if status == 'upload' }}" data-tip="Intact releases with files srrdb lacks, or that srrdb does not know at all">For srrdb<span class="n">{{ uploadable }}</span></a>{% endif %}
   {% for st in ['ok', 'repaired', 'unverified', 'new'] %}
   <a href="?status={{ st }}&q={{ q|urlquote }}" class="{{ 'on' if status == st }}">{{ {'ok': 'OK', 'repaired': 'Repaired', 'unverified': 'Partly verified', 'new': 'Not checked'}[st] }}<span class="n">{{ counts.get(st, 0) }}</span></a>
   {% endfor %}
 </div>
+{% if status == 'foreign' and foreign %}
+<div class="card foreign-list">
+  <h2>{{ icon('folder') }} Folders that are no part of their release <span class="hint">{{ foreign|length }} folder{{ 's' if foreign|length != 1 }}</span></h2>
+  <p class="small muted">Leftovers inside release folders, such as the backup folders of an old script. They are not checked and not counted in the release size. Moving them to the trash folder deletes nothing, and <i>Sorting → History</i> can put them back.</p>
+  <ul class="foreign-folders">
+    {% for f in foreign %}<li><a href="{{ base }}/release/{{ f.release_id }}">{{ f.name|wrap }}</a> <code>{{ f.filename }}</code></li>{% endfor %}
+  </ul>
+  <form class="inline" method="post" action="{{ base }}/actions/trash-foreign" data-confirm="Move {{ foreign|length }} folder{{ 's' if foreign|length != 1 }} to the trash folder?" data-confirm-text="Each folder goes, with everything in it, to the trash folder of its library. The releases themselves stay. Nothing is deleted." data-confirm-ok="Move to trash"><button class="btn">{{ icon('trash') }} Move all to the trash folder</button></form>
+</div>
+{% endif %}
 <form class="row" method="get" style="margin-bottom:14px">
   <input type="hidden" name="status" value="{{ status }}">
   <input type="search" name="q" value="{{ q }}" placeholder="Search release names…" style="max-width:380px">
