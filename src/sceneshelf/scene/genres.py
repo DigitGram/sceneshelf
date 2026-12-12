@@ -1,0 +1,228 @@
+"""Genre normalisation and matching.
+
+Pre sites tend to squash "Atmospheric Black Metal" into "Metal". SceneShelf keeps
+the genre exactly as the NFO states it, only cleaned up, and offers token based
+matching so that a "Black Metal" watch rule also finds "Black/Death Metal" or
+"Raw Black Metal".
+
+For folders and filters each release also gets a main genre: one of the 192 ID3v1
+genres (the Winamp list, in its original spelling), see ``main()``.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+
+from mutagen.id3 import TCON
+
+# Spellings that mean the same genre. Keys are lower case, values canonical.
+ALIASES = {
+    "blackmetal": "black metal",
+    "black-metal": "black metal",
+    "deathmetal": "death metal",
+    "death-metal": "death metal",
+    "heavymetal": "heavy metal",
+    "heavy-metal": "heavy metal",
+    "thrashmetal": "thrash metal",
+    "doommetal": "doom metal",
+    "powermetal": "power metal",
+    "hiphop": "hip-hop",
+    "hip hop": "hip-hop",
+    "rnb": "r&b",
+    "r & b": "r&b",
+    "r and b": "r&b",
+    "drum n bass": "drum & bass",
+    "drum and bass": "drum & bass",
+    "drum'n'bass": "drum & bass",
+    "drumnbass": "drum & bass",
+    "dnb": "drum & bass",
+}
+UPPER_WORDS = {"ebm", "idm", "uk", "us", "nwobhm", "dj", "r&b", "aor", "nsbm", "rac", "edm", "lo-fi"}
+SMALL_WORDS = {"and", "n", "of", "the", "in"}
+
+# Ordered: the first family whose keyword occurs in the genre wins.
+FAMILIES: list[tuple[str, tuple[str, ...]]] = [
+    ("Metal", ("metal", "grind", "doom", "sludge", "djent", "nsbm", "deathcore", "metalcore")),
+    ("Punk", ("punk", "hardcore", "oi", "crust", "d-beat", "screamo")),
+    ("Rock", ("rock", "grunge", "emo", "shoegaze", "post-rock", "aor", "stoner")),
+    ("Electronic", (
+        "techno", "house", "trance", "electro", "dubstep", "drum & bass", "breakbeat", "breaks",
+        "idm", "ambient", "synth", "ebm", "industrial", "darkwave", "edm", "electronic", "dance",
+        "hardstyle", "jungle", "garage", "downtempo", "chillout", "lounge", "dub", "minimal",
+        "gabber", "goa",
+    )),
+    ("Hip-Hop", ("hip-hop", "rap", "trap", "grime", "drill")),
+    ("Pop", ("pop", "schlager", "chanson", "disco")),
+    ("Jazz & Blues", ("jazz", "blues", "swing", "bebop")),
+    ("Soul & Funk", ("soul", "funk", "r&b", "gospel")),
+    ("Folk & Country", ("folk", "country", "bluegrass", "americana", "celtic")),
+    ("Classical", ("classical", "baroque", "opera", "orchestral", "symphon")),
+    ("Reggae", ("reggae", "ska", "dancehall", "roots")),
+    ("Soundtrack", ("soundtrack", "score", "musical")),
+    ("World", ("world", "latin", "afro", "salsa", "flamenco", "oriental")),
+    ("Noise", ("noise", "drone", "experimental", "avantgarde", "avant-garde")),
+]
+
+# Words that show a value really is a genre (used for weak NFO keys like "Type").
+GENRE_WORDS = {kw for _, kws in FAMILIES for kw in kws} | {
+    "gothic", "wave", "new age", "spoken", "comedy", "children", "instrumental", "acoustic",
+    "alternative", "indie", "crossover", "oldies", "easy listening", "vocal", "electronica",
+}
+NOT_A_GENRE = {
+    "", "-", "n/a", "na", "none", "unknown", "other", "various", "misc", "album", "ep", "single",
+    "lp", "demo", "compilation", "live", "music", "mp3", "flac", "audio", "cd", "web", "vinyl",
+    "id3", "unk", "?", "??", "genre", "style",
+}
+
+
+def _title(word: str) -> str:
+    if word in UPPER_WORDS:
+        return word.upper()
+    if word in SMALL_WORDS:
+        return word
+    return "-".join(part[:1].upper() + part[1:] for part in word.split("-"))
+
+
+def normalize(raw: str, aliases: dict[str, str] | None = None) -> str:
+    """Clean an NFO genre into a canonical display form, e.g. ``"Black/Death Metal"``."""
+    # NFO art leaks in as entities or their remnants: "&#9474; Hip-Hop", "160;rock", "│ Rap".
+    text = html.unescape(raw)
+    text = re.sub(r"^(?:\s*&?\s*#?\d{2,5};)+", "", text)
+    text = re.sub(r"^[^\w(]+|[^\w)!+]+$", "", text.strip())
+    text = text.strip().strip(".:;,|*~=_-").strip()
+    text = re.sub(r"\s*\((?:id3|id3v\d)[^)]*\)\s*", " ", text, flags=re.I)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s*/\s*", "/", text)
+    text = re.sub(r"\s*&\s*", " & ", text)
+    lowered = text.lower()
+    table = {**ALIASES, **{k.lower(): v.lower() for k, v in (aliases or {}).items()}}
+    lowered = table.get(lowered, lowered)
+    for alias, canonical in table.items():
+        lowered = re.sub(rf"(?<![\w-]){re.escape(alias)}(?![\w-])", canonical, lowered)
+    words = []
+    for chunk in lowered.split(" "):
+        words.append("/".join(_title(piece) for piece in chunk.split("/")))
+    result = " ".join(words).strip()
+    if words:
+        result = result[:1].upper() + result[1:]
+    return result
+
+
+def primary(genre: str) -> str:
+    """First genre of a comma list: "Progressive House, IDM" -> "Progressive House"."""
+    return genre.split(",")[0].strip()
+
+
+def is_plausible(value: str, strict: bool = False) -> bool:
+    """Reject obvious non-genres. ``strict`` demands a known genre word."""
+    low = value.strip().lower()
+    if low in NOT_A_GENRE or len(low) < 2 or len(low) > 60:
+        return False
+    if not re.search(r"[a-z]", low):
+        return False
+    if re.fullmatch(r"[\d\s:./-]+", low) or re.search(r"\b\d{2,3}\s?kbps\b|\bvbr\b|\bkhz\b", low):
+        return False
+    if strict:
+        return any(word in low for word in GENRE_WORDS)
+    return True
+
+
+def family(genre: str) -> str:
+    low = genre.lower()
+    for name, keywords in FAMILIES:
+        if any(kw in low for kw in keywords):
+            return name
+    return "Other"
+
+
+def tokens(value: str) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9&]+", value.lower()) if t}
+
+
+def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
+    """Does ``genre`` satisfy a watch-rule ``pattern``?
+
+    ``exact``: same genre after normalisation. ``contains``: every word of the
+    pattern occurs in the genre ("Black Metal" matches "Raw Black Metal" and
+    "Black/Death Metal", not "Blackened Death Metal"). ``regex``: Python regex,
+    case-insensitive.
+    """
+    if not genre:
+        return False
+    if mode == "exact":
+        return normalize(genre).lower() == normalize(pattern).lower()
+    if mode == "regex":
+        try:
+            return re.search(pattern, genre, flags=re.I) is not None
+        except re.error:
+            return False
+    return tokens(normalize(pattern)) <= tokens(normalize(genre))
+
+
+def folder_safe(genre: str, slash: str = "-") -> str:
+    """Make a genre usable as one path segment."""
+    value = genre.replace("/", slash)
+    return re.sub(r'[<>:"\\|?*\x00-\x1f]', "", value).strip(" .") or "Unknown"
+
+
+# -- main genre ------------------------------------------------------------------------
+# The ID3v1 list (0-191, Winamp's extension included) is the newest common list: ID3v2 and
+# FLAC's Vorbis comments take any text. Wikipedia writes it in sentence case; this is the
+# original spelling ("Black Metal").
+ID3_GENRES: tuple[str, ...] = tuple(TCON.GENRES)
+_ID3_BY_LOWER = {g.lower(): g for g in ID3_GENRES}
+# Common spellings of ID3 genres the list writes differently.
+_ID3_SPELLINGS = {
+    "alternative rock": "Alt. Rock", "alt rock": "Alt. Rock", "psychedelic trance": "Psytrance",
+    "psy trance": "Psytrance", "psy-trance": "Psytrance", "synth pop": "Synthpop", "synth-pop": "Synthpop",
+    "rock and roll": "Rock & Roll", "rock n roll": "Rock & Roll", "rock'n'roll": "Rock & Roll",
+    "j-pop": "JPop", "britpop": "BritPop", "trip hop": "Trip-Hop", "lofi": "Lo-Fi", "lo fi": "Lo-Fi",
+    "world": "World Music", "dancehall": "Dance Hall", "post rock": "Post-Rock", "post punk": "Post-Punk",
+    "avant-garde": "Avantgarde", "drum & bass": "Drum & Bass", "jazz funk": "Jazz+Funk",
+    "neo-classical": "Neoclassical", "neo classical": "Neoclassical", "euro dance": "Eurodance",
+    "blackgaze": "Black Metal", "euro house": "Euro-House", "gangsta": "Gangsta Rap", "psychadelic": "Psychedelic",
+    "a capella": "A Cappella", "acapella": "A Cappella", "contemporrary christian": "Contemporary Christian",
+    "newage": "New Age", "top40": "Top 40", "chill out": "Chillout", "chill-out": "Chillout",
+    "jumpstyle": "Electronic", "makina": "Electronic", "nu skool": "Breakbeat", "nuskool": "Breakbeat", "euro techno": "Euro-Techno", "big beat": "Big Beat", "nu breakz": "Nu-Breakz",
+}
+_PATTERNS = sorted({**_ID3_BY_LOWER, **_ID3_SPELLINGS}.items(), key=lambda kv: -len(kv[0]))
+_FAMILY_TO_ID3 = {"Jazz & Blues": "Jazz", "Soul & Funk": "Soul", "Folk & Country": "Folk", "World": "World Music"}
+
+
+def _best_id3(part: str) -> str | None:
+    """The ID3 genre named last in ``part``; among those ending there, the longest.
+
+    English puts the genre noun last: "super duper evil Black Metal" and "Experimental
+    Rock" give Black Metal and Rock; "Post-Rock" beats "Rock" by length.
+    """
+    best: tuple[int, int, str] | None = None
+    for words, genre in _PATTERNS:
+        for hit in re.finditer(rf"(?<![a-z0-9]){re.escape(words)}(?![a-z0-9])", part):
+            score = (hit.end(), len(words), genre)
+            if best is None or score[:2] > best[:2]:
+                best = score
+    return best[2] if best else None
+
+
+def main(genre: str | None) -> str | None:
+    """Main genre for folders and filters: always one of ``ID3_GENRES``.
+
+    "super duper evil Black Metal" -> "Black Metal", "Black/Death Metal" -> "Black Metal",
+    "Melodic Death Metal, Folk" -> "Death Metal", "Synthwave" -> "Electronic" (by its family),
+    anything else -> "Other".
+    """
+    if not genre or not genre.strip():
+        return None
+    text = normalize(genre).lower()
+    if text in _ID3_BY_LOWER:
+        return _ID3_BY_LOWER[text]
+    if text in _ID3_SPELLINGS:
+        return _ID3_SPELLINGS[text]
+    # "black/death metal" -> "black metal/death metal"
+    text = re.sub(r"\b([a-z-]+)/([a-z-]+) ([a-z-]+)\b", r"\1 \3/\2 \3", text)
+    for part in re.split(r"\s*[,;|/]\s*|\s+-\s+", text):
+        if part and (hit := _best_id3(part)):
+            return hit
+    name = family(text)
+    return _FAMILY_TO_ID3.get(name, name)  # every other family name is an ID3 genre, "Other" too

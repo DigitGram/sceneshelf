@@ -1,0 +1,111 @@
+"""Read and write SRR files (the ReScene container srrdb.com serves).
+
+An SRR is a sequence of RAR-style blocks::
+
+    HEAD_CRC(2) HEAD_TYPE(1) HEAD_FLAGS(2) HEAD_SIZE(2) [ADD_SIZE(4) if flags & 0x8000]
+
+Music releases are not packed, so their SRRs hold an SRR header block and one
+"stored file" block per small file (.sfv, .nfo, .m3u, .jpg, and .srs track
+signatures). RAR blocks, if present, are skipped: SceneShelf only needs the
+stored files.
+"""
+
+from __future__ import annotations
+
+import io
+import struct
+from dataclasses import dataclass
+from pathlib import Path
+
+SRR_HEADER = 0x69
+SRR_STORED_FILE = 0x6A
+SRR_OSO_HASH = 0x6B
+SRR_RAR_PADDING = 0x6C
+SRR_RAR_FILE = 0x71
+LONG_BLOCK = 0x8000
+APP_NAME_PRESENT = 0x0001
+
+
+class SrrError(ValueError):
+    pass
+
+
+@dataclass(slots=True)
+class StoredFile:
+    name: str
+    data: bytes
+
+    @property
+    def size(self) -> int:
+        return len(self.data)
+
+
+@dataclass(slots=True)
+class Srr:
+    app_name: str
+    stored: list[StoredFile]
+
+    def get(self, name: str) -> StoredFile | None:
+        low = name.lower()
+        for item in self.stored:
+            if item.name.lower() == low or item.name.lower().rsplit("/", 1)[-1] == low:
+                return item
+        return None
+
+    def by_extension(self, ext: str) -> list[StoredFile]:
+        return [s for s in self.stored if s.name.lower().endswith(ext.lower())]
+
+
+def read(data: bytes) -> Srr:
+    stream = io.BytesIO(data)
+    app_name = ""
+    stored: list[StoredFile] = []
+    first = True
+    while True:
+        head = stream.read(7)
+        if not head:
+            break
+        if len(head) < 7:
+            raise SrrError("truncated block header")
+        _crc, kind, flags, size = struct.unpack("<HBHH", head)
+        if first and kind != SRR_HEADER:
+            raise SrrError("not an SRR file")
+        first = False
+        if size < 7:
+            raise SrrError("invalid block size")
+        rest = stream.read(size - 7)
+        if len(rest) < size - 7:
+            raise SrrError("truncated block")
+        if kind == SRR_HEADER:
+            if flags & APP_NAME_PRESENT and len(rest) >= 2:
+                (length,) = struct.unpack_from("<H", rest)
+                app_name = rest[2 : 2 + length].decode("utf-8", errors="replace")
+        elif kind == SRR_STORED_FILE:
+            (add_size, length) = struct.unpack_from("<IH", rest)
+            name = rest[6 : 6 + length].decode("utf-8", errors="replace")
+            payload = stream.read(add_size)
+            if len(payload) < add_size:
+                raise SrrError(f"truncated stored file {name}")
+            stored.append(StoredFile(name.replace("\\", "/"), payload))
+        # OSO hashes, padding, RAR volume markers and RAR headers carry no data
+        # we need. RAR file headers keep ADD_SIZE but the packed data is
+        # stripped from SRRs, so only the header is skipped.
+    return Srr(app_name, stored)
+
+
+def read_file(path: Path) -> Srr:
+    return read(path.read_bytes())
+
+
+def write(stored: list[StoredFile], app_name: str) -> bytes:
+    out = io.BytesIO()
+    name = app_name.encode()
+    out.write(struct.pack("<HBHH", 0x6969, SRR_HEADER, APP_NAME_PRESENT, 7 + 2 + len(name)))
+    out.write(struct.pack("<H", len(name)) + name)
+    for item in stored:
+        encoded = item.name.replace("\\", "/").encode()
+        size = 7 + 4 + 2 + len(encoded)
+        out.write(struct.pack("<HBHH", 0x6A6A, SRR_STORED_FILE, LONG_BLOCK, size))
+        out.write(struct.pack("<IH", len(item.data), len(encoded)) + encoded)
+        out.write(item.data)
+    return out.getvalue()
