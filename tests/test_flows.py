@@ -849,6 +849,25 @@ class FakeM2v:
         return self.nfos.get(site_id)
 
 
+class FakeNfodb:
+    """nfodb.ru: ``listed`` maps a name to (site id, listed genre), ``nfos`` a site id to NFO bytes."""
+    def __init__(self, listed=None, nfos=None):
+        self.listed, self.nfos, self.finds, self.asked = listed or {}, nfos or {}, 0, set()
+
+    def find(self, name):
+        from datetime import date
+        from sceneshelf.sources.nfodbru import Entry
+        self.finds += 1
+        self.asked.add(name)
+        if name not in self.listed:
+            return None
+        site_id, genre = self.listed[name]
+        return Entry(site_id, name, date(2015, 3, 10), genre)
+
+    def nfo(self, site_id):
+        return self.nfos.get(site_id)
+
+
 def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, monkeypatch):
     from datetime import date
     from sceneshelf import core as core_mod
@@ -860,6 +879,7 @@ def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, 
                       "dump:1")], "dump")
     fake = FakeM2v({"2015-03-10": M2V_DAY}, {12: "ARTIST : Missing\nGENRE  : Black Metal\n"})
     monkeypatch.setattr(core_mod, "M2v", lambda: fake)
+    monkeypatch.setattr(core_mod, "NfodbRu", lambda: FakeNfodb())  # nfodb.ru lacks it: m2v.ru reads it
 
     class Job:
         def raise_if_cancelled(self): pass
@@ -879,6 +899,54 @@ def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, 
     core.check_m2v_range("2015-03-10", "2015-03-10", Job())
     assert fake.nfo_reads == 1
     assert core.state_get("m2v.check")["next"] == "2015-03-11"
+
+
+def m2v_rows(day, names):
+    return "<table><tbody>" + "".join(
+        f'<tr><td class="rname"><a href="/r/{site_id}" title="{name}">{name}</a></td>'
+        f'<td class="rgrp"><a href="/g/GRP">GRP</a></td><td class="rsize">1,00 MB</td>'
+        f'<td class="rfiles">1</td><td class="rdate">{day}</td></tr>'
+        for site_id, name in names.items()) + "</tbody></table>"
+
+
+def test_m2v_and_nfodbru_look_up_genres_side_by_side(tmp_path, monkeypatch):
+    from sceneshelf import core as core_mod
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    names = {1: "Both-Know-WEB-2015-GRP", 2: "Listed-Only-WEB-2015-GRP", 3: "M2v-Only-WEB-2015-GRP",
+             4: "Nowhere-WEB-2015-GRP", 5: "Nfo-There-WEB-2015-GRP", 6: "Lossless-Album-CD-FLAC-2015-GRP"}
+    m2v = FakeM2v({"2015-03-10": m2v_rows("2015-03-10", names), "2023-03-10": m2v_rows("2023-03-10", {
+        9: "Too-New-WEB-2023-GRP"})},
+        {1: "GENRE : Black Metal\n", 2: "no genre line\n", 3: "GENRE : Doom Metal\n", 6: "GENRE : Jazz\n", 9: "GENRE : House\n"})
+    nfodb = FakeNfodb({"Both-Know-WEB-2015-GRP": (11, "Black Metal"), "Listed-Only-WEB-2015-GRP": (12, "Hardcore"),
+                       "Nowhere-WEB-2015-GRP": (14, "Other"), "Lossless-Album-CD-FLAC-2015-GRP": (16, "Rock"), "Nfo-There-WEB-2015-GRP": (15, "Rock")},
+                      {11: b"GENRE : Black Metal\n", 12: b"no genre line\n", 15: b"GENRE : Thrash Metal\n"})
+    monkeypatch.setattr(core_mod, "M2v", lambda: m2v)
+    monkeypatch.setattr(core_mod, "NfodbRu", lambda: nfodb)
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    message = core.check_m2v_range("2015-03-10", "2015-03-10", Job())
+    assert "6 missing pres added, 5 genres" in message
+    got = {r["name"]: (r["genre"], r["genre_source"], r["m2v_tried"]) for r in core.db.query(
+        "SELECT name, genre, genre_source, m2v_tried FROM pre")}
+    assert got == {
+        "Both-Know-WEB-2015-GRP": ("Black Metal", "nfo", 1),
+        "Listed-Only-WEB-2015-GRP": ("Hardcore", "nfodbru", 1),  # no NFO genre anywhere: the listed one
+        "M2v-Only-WEB-2015-GRP": ("Doom Metal", "nfo", 1),  # not on nfodb.ru: m2v.ru reads it
+        "Nowhere-WEB-2015-GRP": (None, None, 1),  # "Other" is no genre
+        "Nfo-There-WEB-2015-GRP": ("Thrash Metal", "nfo", 1),  # the NFO wins over the listed genre
+        "Lossless-Album-CD-FLAC-2015-GRP": ("Jazz", "nfo", 1)}
+    assert "Lossless-Album-CD-FLAC-2015-GRP" not in nfodb.asked  # nfodb.ru has no FLAC
+    assert m2v.nfo_reads >= 1 and nfodb.finds >= 1  # both sites took a share
+    reads, finds = m2v.nfo_reads, nfodb.finds
+    core.check_m2v_range("2015-03-10", "2015-03-10", Job())
+    assert (m2v.nfo_reads, nfodb.finds) == (reads, finds)  # nothing is read twice
+    core.check_m2v_range("2023-03-10", "2023-03-10", Job())
+    assert nfodb.finds == finds and m2v.nfo_reads == reads + 1  # nfodb.ru ends in July 2022
+    assert core.pre.get("Too-New-WEB-2023-GRP").genre == "House"
 
 
 def test_m2v_follow_up_stops_at_its_nfo_budget_and_goes_on_later(tmp_path, monkeypatch):

@@ -9,6 +9,8 @@ import logging
 import re
 import threading
 import time
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -1472,26 +1474,87 @@ class SceneShelf:
     # -- m2v.ru: new pres without a key, pres a dump lacks, genres from NFOs -------------------
     def _m2v_day(self, client: M2v, day, budget: int, job: Job | None,
                  fraction: float = 0.0) -> tuple[int, int, int, bool]:
-        """One day of m2v.ru: add the pres the PreDB lacks, then read genres from up to ``budget`` NFOs.
+        """One day of m2v.ru: add the pres the PreDB lacks, then look up the genres of up to ``budget`` of them.
 
-        Returns (pres added, genres found, NFO pages read, whether the day is complete).
+        For days nfodb.ru covers (up to July 2022) it reads the NFOs of MP3 releases from nfodb.ru
+        while m2v.ru reads the others: each site keeps its own pace, so both work at the same time.
+        An MP3 release that one site has no genre for is tried on the other. Only the main thread
+        writes to the database.
+
+        Returns (pres added, genres found, releases looked up, whether the day is complete).
         """
-        entries = list(client.day(day, on_page=lambda page: job.progress(fraction, f"m2v.ru {day}: page {page}")
-                                  if job else None))
+        def note(text: str) -> None:
+            if job:
+                job.progress(fraction, f"m2v.ru {day}: {text}")
+
+        entries = list(client.day(day, on_page=lambda page: note(f"page {page}")))
         added = self.pre.add_m2v(entries)
         need = self.pre.without_genre([e.name for e in entries])
         todo = [e for e in entries if e.name.lower() in need]
-        found = 0
-        for index, entry in enumerate(todo[:budget]):
-            if job:
-                job.raise_if_cancelled()
-                if index % 10 == 0:
-                    job.progress(fraction, f"m2v.ru {day}: NFO {index + 1} of {len(todo)}")
+
+        # A fetch returns (genre, genre source) or None, and whether the release is settled
+        # (no point in asking the other site).
+        def from_m2v(entry) -> tuple[tuple[str, str] | None, bool]:
             text = client.nfo(entry.site_id)
             hit = nfo_mod.extract_genre(text) if text else None
-            if hit and self.pre.set_genre(entry.name, hit.genre, "nfo"):
-                found += 1
-            self.db.execute("UPDATE pre SET m2v_tried=1 WHERE name=?", (entry.name,))
+            return ((hit.genre, "nfo"), True) if hit else (None, False)  # nfodb.ru may still list a genre
+
+        def from_nfodbru(entry) -> tuple[tuple[str, str] | None, bool]:
+            try:
+                listed = nfodb.find(entry.name)
+                data = nfodb.nfo(listed.site_id) if listed else None
+                hit = nfo_mod.extract_genre(nfo_mod.decode(data)) if data else None
+            except Exception as exc:  # nfodb.ru failing leaves the release to m2v.ru
+                log.info("nfodb.ru lookup of %s: %s", entry.name, exc)
+                return None, False
+            if hit:
+                return (hit.genre, "nfo"), True
+            if listed and genres.is_plausible(listed.genre):
+                return (genres.normalize(listed.genre), "nfodbru"), True
+            return None, data is not None  # an NFO without a genre reads the same on m2v.ru
+
+        fetchers = {"m2v": from_m2v}
+        if self.settings.nfodbru_enabled and day < datetime.fromtimestamp(nfodbru.LAST_ADDED, timezone.utc).date():
+            nfodb = NfodbRu()
+            fetchers["nfodbru"] = from_nfodbru
+        # nfodb.ru holds MP3 releases only: FLAC goes to m2v.ru alone, which takes it first.
+        def sources_for(entry) -> list[str]:
+            return [s for s in fetchers if s == "m2v" or entry.section != "FLAC"]
+        mp3 = deque(e for e in todo[:budget] if len(sources_for(e)) > 1)
+        only_m2v = deque(e for e in todo[:budget] if len(sources_for(e)) == 1)
+        queues = {"m2v": (only_m2v, mp3), "nfodbru": (mp3,)}
+        retry: dict[str, deque] = {source: deque() for source in fetchers}
+        tried: dict[str, set[str]] = {}
+        running: dict[Future, tuple[str, object]] = {}
+        found = settled = 0
+        with ThreadPoolExecutor(max_workers=len(fetchers)) as pool:
+            while True:
+                if job:
+                    job.raise_if_cancelled()
+                busy = {source for source, _ in running.values()}
+                for source, fetch in fetchers.items():
+                    queue = next((q for q in (retry[source], *queues[source]) if q), None)
+                    if source in busy or queue is None:
+                        continue
+                    entry = queue.popleft()
+                    tried.setdefault(entry.name, set()).add(source)
+                    running[pool.submit(fetch, entry)] = (source, entry)
+                if not running:
+                    break
+                for future in wait(running, return_when=FIRST_COMPLETED).done:
+                    source, entry = running.pop(future)
+                    genre, done = future.result()
+                    if genre and self.pre.set_genre(entry.name, genre[0], genre[1]):
+                        found += 1
+                    left = [other for other in sources_for(entry) if other not in tried[entry.name]]
+                    if genre or done or not left:
+                        # m2v_tried: the genre was looked up, on whichever site, so it is not read again
+                        self.db.execute("UPDATE pre SET m2v_tried=1 WHERE name=?", (entry.name,))
+                        settled += 1
+                        if settled % 10 == 0:
+                            note(f"NFO {settled} of {len(todo)}")
+                    else:
+                        retry[left[0]].append(entry)
         return added, found, min(len(todo), budget), len(todo) <= budget
 
     # -- NGP.re: new pres with exact times, with a free key ------------------------------

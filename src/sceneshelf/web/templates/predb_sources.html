@@ -79,7 +79,7 @@
     <form class="inline" method="post" action="{{ base }}/actions/m2v-sync"><button class="btn">{{ icon('refresh') }} Follow m2v.ru now</button></form>
   </div>
   <h3 style="margin-top:16px">Look for gaps</h3>
-  <p class="small muted">Compares a stretch of days with m2v.ru, adds the pres your PreDB lacks and reads the genres it is missing. A dump has few gaps (a day in 2015 lacked 6 of 206 pres, one in 2024 lacked 1 of 645), so pick the years you care about: m2v.ru is read slowly, about half a minute per day plus three seconds per NFO.</p>
+  <p class="small muted">Compares a stretch of days with m2v.ru, adds the pres your PreDB lacks and reads the genres it is missing. A dump has few gaps (a day in 2015 lacked 6 of 206 pres, one in 2024 lacked 1 of 645), so pick the years you care about: m2v.ru is read slowly, about half a minute per day plus three seconds per NFO. For days up to July 2022{% if settings.nfodbru_enabled %}, nfodb.ru reads the NFOs of MP3 releases at the same time{% else %}, switching nfodb.ru on in Settings → Pre Data reads the NFOs of MP3 releases from there at the same time{% endif %}.</p>
   <form method="post" action="{{ base }}/predb/m2v-check" class="row">
     <label class="small">From <input type="date" name="date_from" required value="{{ m2v_check['from'] if m2v_check else '' }}"></label>
     <label class="small">to <input type="date" name="date_to" required value="{{ m2v_check['to'] if m2v_check else '' }}"></label>
