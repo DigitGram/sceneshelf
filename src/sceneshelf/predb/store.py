@@ -25,14 +25,16 @@ log = logging.getLogger(__name__)
 GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, None: 0}
 # Sources whose date is only the day a release was listed, not its pre time. They fill
 # the pre browser and watch rules, but never sort a release into a folder.
-APPROXIMATE = {"nfodbru", "m2v"}
+APPROXIMATE = {"nfodbru", "m2v", "daylist"}
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
 # Checked against nZEDb's IRC captures of 2014 to 2024 (see timefix.py): predb.net's times are
 # off by an hour or two from 2013 to mid-2016 and in some later months, NGP.re's often until
 # mid-2015. Such a time sorts a release only when the folder would be the same anywhere within
 # a few hours, and predataba.se (corrected) replaces it.
 SHAKY = {"predbnet": (1356998400, 1704067200),  # 2013-01-01 to 2024-01-01 UTC
-         "ngp": (1325376000, 1435708800)}       # 2012-01-01 to 2015-07-01 UTC
+         "ngp": (1325376000, 1435708800),       # 2012-01-01 to 2015-07-01 UTC
+         # An older dump from another pre database: in its own time zone once nZEDb's local times spread.
+         "olddump": (timefix.FIRST, 1 << 40)}
 SHAKY_HOURS = 5
 _SHAKY_ROW = " OR ".join(f"(pre.source='{s}' AND pre.pretime >= {a} AND pre.pretime < {b})"
                          for s, (a, b) in sorted(SHAKY.items()))
@@ -68,7 +70,7 @@ def uncertain_reason(source: str | None, pretime: int | None) -> str | None:
         return None
     if timefix.unsure(pretime):
         return "The sources disagree by a few hours on the pre times of these days, and none can be checked."
-    name = {"predbnet": "predb.net", "ngp": "NGP.re"}.get(source or "", source)
+    name = {"predbnet": "predb.net", "ngp": "NGP.re", "olddump": "an older dump"}.get(source or "", source)
     return f"From {name}, whose times of these years can be off by a few hours. predataba.se replaces it."
 
 
@@ -184,6 +186,81 @@ class PreStore:
                 self.upsert([(e.name, e.section, e.group or None, e.timestamp, e.size_mb, e.files, 0, None, None,
                               f"m2v:{e.site_id}") for e in new], "m2v")
         return len(new)
+
+    def import_old_pres(self, path: Path, sections: set[str], progress: Progress | None = None,
+                        start: int = 0, checkpoint: Callable[[int], None] | None = None) -> tuple[int, int]:
+        """Add the pres an older dump or day list has and the PreDB lacks; known pres stay as they are.
+        Returns (pres read, pres added).
+
+        A day list fills only the days the PreDB lacks: those it has under a tenth as many pres of as
+        the list. On other days the pres only the list knows are mostly garbled copies of known
+        names ("Beastie_BoYs", "FM-25-01-213") or file names.
+        A list may also carry the day a pre was copied into it instead of the day of the pre: nZEDb
+        took in hundreds of thousands of old releases in 2012 and April 2014 and dated them then.
+        Such a day shows in the pres the PreDB knows from earlier; on it, only pres whose name
+        carries that year are added."""
+        day_list = dumps.is_day_list(path)
+        gaps, backfill = self._day_list_days(path, sections, progress) if day_list else (set(), set())
+        batch: list[tuple] = []
+        read = added = 0
+
+        def flush() -> None:
+            nonlocal added
+            if batch:
+                with self.db.tx() as conn:
+                    added += conn.executemany(
+                        "INSERT OR IGNORE INTO pre(name, section, grp, pretime, size, files, nuked, reason, genre, "
+                        "genre_source, source) VALUES(?,?,?,?,?,?,?,?,?,CASE WHEN ?9 IS NULL THEN NULL ELSE "
+                        "'search' END,?)", batch).rowcount
+                batch.clear()
+
+        def on_chunk(offset: int) -> None:
+            flush()
+            if checkpoint:
+                checkpoint(offset)
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(done / total, f"{read:,} music pres read, {added:,} of them new")
+
+        for pre in dumps.iter_old_pres(path, sections, on_progress, start, on_chunk):
+            read += 1
+            day = pre.pretime // 86400
+            if day_list and (day not in gaps or (day in backfill and
+                                                 dumps.name_year(pre.name) != time.gmtime(pre.pretime).tm_year)):
+                continue
+            genre = genres.normalize(pre.genre) if pre.genre and genres.is_plausible(pre.genre) else None
+            batch.append((pre.name, pre.section, pre.group, pre.pretime, pre.size, pre.files, int(pre.nuked),
+                          pre.reason, genre, "olddump" if pre.exact else "daylist"))
+            if len(batch) >= 20000:
+                flush()
+        flush()
+        return read, added
+
+    BACKFILL_MIN = 25  # pres a day list dates at least two days after the PreDB does, in one day
+    GAP_MIN = 20  # pres a day list must give for a day to fill it: a lone old pre is more likely misdated
+
+    def _day_list_days(self, path: Path, sections: set[str], progress: Progress | None) -> tuple[set[int], set[int]]:
+        """Unix days a day list may fill (the PreDB has under a tenth as many pres of the day as
+        the list), and days on which it dated many pres the PreDB knows from earlier."""
+        listed: dict[int, list[int]] = {}  # day: [pres, known on that day, known from earlier]
+        conn = self.db.connect()
+        have = dict(conn.execute("SELECT pretime / 86400, COUNT(*) FROM pre WHERE source != 'daylist' "
+                                 "AND pretime > 0 GROUP BY pretime / 86400").fetchall())
+
+        def on_progress(done: int, total: int) -> None:
+            if progress and total:
+                progress(done / total, "Comparing the list's days with the PreDB")
+
+        for pre in dumps.iter_old_pres(path, sections, on_progress):
+            counts = listed.setdefault(pre.pretime // 86400, [0, 0, 0])
+            counts[0] += 1
+            row = conn.execute("SELECT pretime FROM pre WHERE name=? AND source != 'daylist'", (pre.name,)).fetchone()
+            if row and row[0]:
+                counts[2 if row[0] < pre.pretime - 2 * 86400 else 1] += 1
+        gaps = {day for day, (pres, _, late) in listed.items()
+                if pres - late >= self.GAP_MIN and have.get(day, 0) * 10 < pres - late}
+        return gaps, {day for day, (_, _, late) in listed.items() if late >= self.BACKFILL_MIN}
 
     def without_genre(self, names: list[str]) -> set[str]:
         """Which of these releases still lack a genre from an NFO and were not looked up on m2v.ru yet."""

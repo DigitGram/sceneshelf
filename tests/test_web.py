@@ -485,6 +485,21 @@ def test_uploaded_dumps_are_recognised_saved_once_and_imported(client):
     r = client.post("/predb/upload", files={"file": ("../evil.sh", b"rm -rf /")}, follow_redirects=True)
     assert "is not a dump" in r.text
     assert sorted(p.name for p in saved.parent.iterdir()) == ["nukehistory.sql.gz"]
+    # an older day list fills gaps
+    r = client.post("/predb/upload", files={"file": ("nzedb.csv", b"2014-03-02;Day_Only-Album-WEB-2014-GRP;MP3;;\n")},
+                    follow_redirects=True)
+    assert "recognised as the older pre list" in r.text
+    assert core.db.one("SELECT kind, title FROM jobs ORDER BY id DESC LIMIT 1")[:] == ("oldpre-import",
+                                                                                     "Fill gaps from nzedb.csv")
+    assert "Add missing pres" in client.get("/predb/sources").text
+
+    class Job:
+        def progress(self, *a): pass
+    core.pre.GAP_MIN = 1
+    assert "1 music pres read, 1 of them were missing" in core.import_old_pres(saved.parent / "nzedb.csv", Job())
+    page = client.get("/predb", params={"from": "2014-03-02", "to": "2014-03-02"}).text
+    assert "From an older day list" in page
+    (saved.parent / "nzedb.csv").unlink()
     # the page's own upload gets an empty answer and shows the message after its reload
     r = client.post("/predb/upload", files={"file": ("x.sql", b"CREATE TABLE `tracer` (x);")}, headers={"X-Upload": "1"})
     assert r.status_code == 204

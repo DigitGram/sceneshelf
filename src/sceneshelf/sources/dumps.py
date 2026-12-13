@@ -7,6 +7,10 @@ compiled regular expression, which runs at C speed.
 * ``predb``: ``(id, section, rlsname, grp, status, reason, network, ctime, size, files, genre)``
 * ``nfosdb``: ``(id, predbid, filename, data)`` where ``data`` is a hex blob in
   MySQL ``COMPRESS()`` format: 4-byte little-endian length + zlib stream.
+
+Older pre lists only fill gaps ("oldpre"): MySQL dumps of other pre databases, whose
+columns are read from their ``CREATE TABLE`` (such as ``name, timestamp, section, ...``),
+and day lists as CSV, one ``date;name;section;...`` per line.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import re
 import struct
 import zlib
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
@@ -224,8 +229,11 @@ KINDS = {"predb": "predb", "nfosdb": "nfo", "nfodb": "nfo", "files": "files", "n
 
 
 def dump_kind(path: Path) -> str | None:
-    """What a predataba.se dump file is, from its table: "predb", "nfo", "files", "nukes" or None (not used)."""
-    return KINDS.get(_table_name(path) or "")
+    """What a dump file is: "predb", "nfo", "files", "nukes", "oldpre" or None (not used)."""
+    stream, _ = open_dump(path)
+    with stream:
+        head = stream.read(256 * 1024)
+    return _kind_in(head)
 
 
 def sniff_kind(head: bytes) -> str | None:
@@ -235,7 +243,160 @@ def sniff_kind(head: bytes) -> str | None:
             head = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(head, 256 * 1024)
         except zlib.error:
             return None
-    return KINDS.get(_table_in(head) or "")
+    return _kind_in(head)
+
+
+def _kind_in(head: bytes) -> str | None:
+    if _DAY_LINE.search(head[:64 * 1024]):
+        return "oldpre"
+    table = _table_in(head)
+    if table and _old_columns(head, table):
+        return "oldpre"
+    return KINDS.get(table or "")
+
+
+# -- older pre lists -------------------------------------------------------------------
+_FIELD = rb"(NULL|'(?:[^'\\]|\\.)*'|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)"
+_DAY_LINE = re.compile(rb"^(\d{4}-\d{2}-\d{2});([^;\r\n]+);([A-Za-z][^;\r\n]*)(?:;[^\r\n]*)?\r?\n", re.M)
+NAME_COLUMNS = ("name", "rlsname", "release", "releasename", "dirname", "title")
+TIME_COLUMNS = ("timestamp", "pretime", "unixtime", "time", "ctime", "pred", "date", "datetime", "added")
+SECTION_COLUMNS = ("section", "type", "category", "cat")
+
+
+def _old_columns(head: bytes, table: str) -> list[str] | None:
+    """The columns of another pre database's table, if it has a name and a time (not predataba.se's)."""
+    m = re.search(rb"CREATE TABLE `?" + re.escape(table.encode()) + rb"`?\s*\((.*?)\n\)", head, re.S)
+    if not m:
+        return None
+    columns = [c.decode().lower() for c in re.findall(rb"^\s*`(\w+)`", m.group(1), re.M)]
+    if "rlsname" in columns and "ctime" in columns:
+        return None  # predataba.se's own pre list
+    if any(c in columns for c in NAME_COLUMNS) and any(c in columns for c in TIME_COLUMNS):
+        return columns
+    return None
+
+
+@dataclass(slots=True)
+class OldPre:
+    name: str
+    section: str
+    group: str | None
+    pretime: int
+    exact: bool  # False: only the day is known (noon UTC stands for it)
+    size: float | None = None
+    files: int | None = None
+    nuked: bool = False
+    reason: str | None = None
+    genre: str | None = None
+
+
+_IRC_CODES = re.compile(r"[\x00-\x1f\x7f]")
+_BLANK = re.compile(r"\s")
+_CUT = re.compile(r"-(?:19|20)\d\d$")
+
+
+def clean_name(raw: str) -> tuple[str, str | None] | None:
+    """A pre bot's name as the scene name and the genre it may carry, or None if it is no scene name.
+
+    nZEDb's list keeps a few IRC leftovers: colour codes, and a genre after " ]-[" in some channels.
+    """
+    name = _IRC_CODES.sub("", raw).strip()
+    genre = None
+    if " ]-[" in name:
+        name, genre = (part.strip() for part in name.split(" ]-[", 1))
+    if not name or _BLANK.search(name):
+        return None
+    return name, genre or None
+
+
+def _wanted(section: str, wanted: set[str]) -> bool:
+    upper = section.upper()
+    return upper in wanted or upper.split("-", 1)[0] in wanted
+
+
+def _group(name: str) -> str | None:
+    return name.rsplit("-", 1)[1] if "-" in name else None
+
+
+def _noon(day: str) -> int | None:
+    try:
+        moment = datetime.strptime(day, "%Y-%m-%d").replace(hour=12, tzinfo=timezone.utc)
+    except ValueError:
+        return None  # "0000-00-00"
+    return int(moment.timestamp()) if moment.year >= 1980 else None  # 1970-01-01: no date
+
+
+def _time(raw: str | None) -> tuple[int, bool] | None:
+    if not raw:
+        return None
+    if raw.isdigit():
+        return (int(raw), True) if int(raw) >= 315532800 else None  # before 1980: no time
+    try:
+        moment = datetime.strptime(raw[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        return int(moment.timestamp()), True
+    except ValueError:
+        noon = _noon(raw[:10])
+        return (noon, False) if noon else None
+
+
+def _first(row: dict, names: tuple[str, ...]) -> str | None:
+    return next((row[c] for c in names if row.get(c) not in (None, "")), None)
+
+
+def _number(raw: str | None) -> float | None:
+    try:
+        value = float(raw) if raw else 0
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def is_day_list(path: Path) -> bool:
+    stream, _ = open_dump(path)
+    with stream:
+        return bool(_DAY_LINE.search(stream.read(64 * 1024)))
+
+
+NAME_YEAR = re.compile(r"-((?:19|20)\d\d)-[^-]*$")
+
+
+def name_year(name: str) -> int | None:
+    """The year a scene name carries before its group ("...-WEB-2014-GRP"), if any."""
+    m = NAME_YEAR.search(name)
+    return int(m.group(1)) if m else None
+
+
+def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = None, start: int = 0,
+                  on_chunk: Callable[[int], None] | None = None) -> Iterator[OldPre]:
+    """The pres of another pre database's dump or of a day list, in the wanted sections."""
+    wanted = {s.upper() for s in sections}
+    stream, total = open_dump(path)
+    with stream:
+        head = stream.read(256 * 1024)
+        stream.seek(0)
+        table = _table_in(head)
+        columns = _old_columns(head, table) if table and not _DAY_LINE.search(head[:64 * 1024]) else None
+        if columns is None:
+            for m in iter_rows(stream, _DAY_LINE, progress, total, start, on_chunk):
+                section, cleaned = unescape(m.group(3)) or "", clean_name(unescape(m.group(2)) or "")
+                noon = _noon(m.group(1).decode())
+                # nZEDb's list cuts some names before the group ("...-CD-FLAC-1998"): no scene name.
+                if cleaned and noon and _wanted(section, wanted) and not _CUT.search(cleaned[0]):
+                    yield OldPre(cleaned[0], section.upper(), _group(cleaned[0]), noon, False, genre=cleaned[1])
+            return
+        row_re = re.compile(rb"\(" + rb",".join([_FIELD] * len(columns)) + rb"\)", re.S)
+        for m in iter_rows(stream, row_re, progress, total, start, on_chunk):
+            row = dict(zip(columns, (unescape(v) for v in m.groups())))
+            cleaned, section = clean_name(_first(row, NAME_COLUMNS) or ""), _first(row, SECTION_COLUMNS) or ""
+            when = _time(_first(row, TIME_COLUMNS))
+            if not cleaned or not when or not _wanted(section, wanted):
+                continue
+            name = cleaned[0]
+            nuke = (row.get("nuked") or row.get("nuke") or row.get("status") or "").lower()
+            yield OldPre(name, section.upper(), row.get("grp") or row.get("group") or _group(name), when[0], when[1],
+                         size=_number(row.get("size")), files=int(_number(row.get("files")) or 0) or None,
+                         nuked=nuke not in ("", "0", "no", "unnuked"), reason=row.get("reason") or None,
+                         genre=row.get("genre") or cleaned[1])
 
 
 def nfo_format(path: Path) -> str:

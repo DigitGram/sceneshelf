@@ -189,6 +189,89 @@ def test_dump_import_and_nfo_genres(db, tmp_path):
     assert (row["pretime"], row["time_fixed"]) == (1686225600 - 7200, 1)
 
 
+OLD_PREDB = (b"-- MySQL dump 10.13\nCREATE TABLE `predb` (\n  `name` varchar(150) NOT NULL,\n  `timestamp` int(10) NOT NULL,\n"
+             b"  `section` varchar(12) NOT NULL,\n  `files` int(5) DEFAULT '0',\n  `size` decimal(10,2) NOT NULL,\n"
+             b"  `genre` varchar(20) DEFAULT NULL,\n  `nuked` enum('no','nuked','unnuked') NOT NULL DEFAULT 'no',\n"
+             b"  `reason` varchar(100) DEFAULT NULL,\n  `nuketime` int(10) DEFAULT '0',\n  PRIMARY KEY (`name`)\n"
+             b") ENGINE=MyISAM;\nINSERT INTO `predb` VALUES ('Missing_Artist-Lost_Album-2013-GRP',1365000000,'MP3',12,"
+             b"'81.50','Black Metal','nuked','bad.tags',0),('Known-Album-WEB-2013-GRP',1365000500,'MP3',0,'0.00','',"
+             b"'no','',0),('Some.Game-RELOADED',1365000600,'GAMES',0,'0.00','','no','',0),('It\\'s_A-Clip-2013-GRP',"
+             b"1365000700,'MVID',1,'50.00',NULL,'unnuked','',0);\n")
+DAY_LIST = (b"2014-03-02;Day_Only-Album-WEB-2014-GRP;MP3;NULL;NULL\n0000-00-00;No_Date-Album-2003-GRP;MP3;NULL;NULL\n"
+            b"2014-03-02;Some.Show.S01E01.720p-GRP;TV;NULL;NULL\n2014-03-03;Known-Album-WEB-2013-GRP;MP3;NULL;NULL\n"
+            b"2014-03-04;Mark--Morning_Breaks-DVBS-02-03-2014-OMA ]-[Drum & Bass;MP3;NULL;NULL\n"
+            b"2014-03-04;2_Eivissa Amigo-CDM-FLAC-2005-WRE;MP3;NULL;NULL\n2014-03-04;Known-Album-WEB-2013-GRP\x02;MP3;;\n"
+            b"2014-03-04;Cut_Off-Album-CD-FLAC-1998;FLAC;;\n")
+
+
+def test_older_pre_lists_only_fill_gaps(db, tmp_path):
+    import gzip
+    from sceneshelf.predb.store import uncertain_hours
+    from sceneshelf.sources.dumps import dump_kind, sniff_kind
+    (tmp_path / "supertorrents.sql").write_bytes(OLD_PREDB)
+    (tmp_path / "nzedb.csv.gz").write_bytes(gzip.compress(DAY_LIST))
+    (tmp_path / "predb.sql").write_bytes(b"CREATE TABLE `predb` (\n  `id` int,\n  `rlsname` varchar(255),\n"
+                                         b"  `ctime` int\n);\n")
+    assert dump_kind(tmp_path / "supertorrents.sql") == "oldpre" and sniff_kind(OLD_PREDB) == "oldpre"
+    assert dump_kind(tmp_path / "nzedb.csv.gz") == "oldpre" and sniff_kind(gzip.compress(DAY_LIST)) == "oldpre"
+    assert dump_kind(tmp_path / "predb.sql") == "predb"  # predataba.se's own list stays what it is
+    assert sniff_kind(b"2017-11-28;Name-GRP;1511894779;;GRP\n") is None  # a time instead of a section
+    store = PreStore(db)
+    store.GAP_MIN = 1  # a real gap day lists hundreds of pres
+    store.upsert([("Known-Album-WEB-2013-GRP", "MP3", "GRP", 1365009999, None, None, 0, None, None, "dump:1")], "dump")
+    sections = {"MP3", "MVID"}
+    assert store.import_old_pres(tmp_path / "supertorrents.sql", sections) == (3, 2)
+    row = db.one("SELECT * FROM pre WHERE name='Missing_Artist-Lost_Album-2013-GRP'")
+    assert (row["pretime"], row["source"], row["grp"], row["size"], row["files"]) == (1365000000, "olddump", "GRP",
+                                                                                       81.5, 12)
+    assert (row["nuked"], row["reason"], row["genre"], row["genre_source"]) == (1, "bad.tags", "Black Metal", "search")
+    clip = db.one("SELECT * FROM pre WHERE name=?", ("It's_A-Clip-2013-GRP",))
+    assert (clip["section"], clip["nuked"], clip["genre"]) == ("MVID", 0, None)
+    known = db.one("SELECT pretime, source FROM pre WHERE name='Known-Album-WEB-2013-GRP'")
+    assert tuple(known) == (1365009999, "dump")  # a known pre stays as it is
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE name LIKE 'Some.Game%'") == 0
+    # IRC leftovers: a genre after " ]-[" is kept as a provisional one, colour codes go, names with blanks are no pres.
+    assert store.import_old_pres(tmp_path / "nzedb.csv.gz", sections) == (4, 2)
+    day = db.one("SELECT pretime, source, grp FROM pre WHERE name='Day_Only-Album-WEB-2014-GRP'")
+    assert tuple(day) == (1393761600, "daylist", "GRP")  # noon UTC stands for the day
+    clip = db.one("SELECT grp, genre, genre_source FROM pre WHERE name='Mark--Morning_Breaks-DVBS-02-03-2014-OMA'")
+    assert tuple(clip) == ("OMA", "Drum & Bass", "search")
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE name LIKE '%Eivissa%' OR name LIKE '%' || char(2) "
+                     "OR name LIKE 'Cut_Off%'") == 0
+    assert uncertain_hours("daylist", day["pretime"]) == 0  # a day only: approximate, never sorts a folder
+    assert uncertain_hours("olddump", 1365000000) == 0 and uncertain_hours("olddump", 1500000000) == 5
+    assert store.import_old_pres(tmp_path / "supertorrents.sql", sections) == (3, 0)  # twice adds nothing
+    # A pre list from predataba.se gives the exact time to a day-only pre later.
+    store.upsert([("Day_Only-Album-WEB-2014-GRP", "MP3", "GRP", 1393790000, None, None, 0, None, None, "dump:9")],
+                 "dump")
+    assert db.one("SELECT source FROM pre WHERE name='Day_Only-Album-WEB-2014-GRP'")["source"] == "dump"
+
+
+def test_a_day_list_skips_old_pres_on_its_backfill_days(db, tmp_path):
+    store = PreStore(db)
+    store.GAP_MIN = 1
+    # nZEDb took in 25 releases the PreDB knows from 2010 and dated them 2014-04-01.
+    store.upsert([(f"Known_{i}-Album-2010-GRP", "MP3", "GRP", 1270000000 + i, None, None, 0, None, None, None)
+                  for i in range(25)], "dump")
+    lines = [f"2014-04-01;Known_{i}-Album-2010-GRP;MP3;NULL;NULL" for i in range(25)]
+    lines += ["2014-04-01;Unknown-Old_Album-2009-GRP;MP3;NULL;NULL",  # most likely taken in with them
+              "2014-04-01;Unknown-New_Album-WEB-2014-GRP;MP3;NULL;NULL",  # a pre of that day
+              "2014-04-02;Unknown-Oldie-1993-GRP;MP3;NULL;NULL"]  # an ordinary gap day keeps everything
+    # A day the PreDB has: what only the list knows is a garbled copy, not a missing pre.
+    store.upsert([(f"Day_Pre_{i}-Album-WEB-2014-GRP", "MP3", "GRP", 1396699200 + i, None, None, 0, None, None, None)
+                  for i in range(3)], "dump")
+    lines += [f"2014-04-05;Day_Pre_{i}-Album-WEB-2014-GRP;MP3;;" for i in range(3)]
+    lines += ["2014-04-05;Day_PrE_0-Album-WEB-2014-GRP;MP3;;"]
+    (tmp_path / "list.csv").write_text("\n".join(lines) + "\n")
+    assert store.import_old_pres(tmp_path / "list.csv", {"MP3"}) == (32, 2)
+    assert {r[0] for r in db.query("SELECT name FROM pre WHERE source='daylist'")} == {
+        "Unknown-New_Album-WEB-2014-GRP", "Unknown-Oldie-1993-GRP"}
+    assert store.import_old_pres(tmp_path / "list.csv", {"MP3"}) == (32, 0)
+    # A lone pre on an empty day is more likely misdated than a gap.
+    (tmp_path / "lone.csv").write_text("1998-08-01;Lone-Oldie-1998-GRP;MP3;;\n")
+    assert PreStore(db).import_old_pres(tmp_path / "lone.csv", {"MP3"}) == (1, 0)
+
+
 def test_newer_nfo_pack_in_base64(db, tmp_path):
     import base64
     import gzip

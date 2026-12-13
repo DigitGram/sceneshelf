@@ -870,13 +870,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         dumps = []
         if dump_dir.is_dir():
             for f in sorted(dump_dir.iterdir()):
-                if f.is_file() and f.name.lower().endswith((".sql", ".sql.gz")):
+                if f.is_file() and f.name.lower().endswith((".sql", ".sql.gz", ".csv", ".csv.gz")):
                     try:
                         kind = dump_files.dump_kind(f)
                     except (OSError, EOFError):
                         kind = None
                     dumps.append({"name": f.name, "path": str(f), "size": f.stat().st_size, "kind": kind})
-        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2, "nukes": 3}.get(d["kind"], 4),
+        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2, "nukes": 3, "oldpre": 4}.get(d["kind"], 5),
                                   d["name"].casefold()))
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir,
@@ -915,6 +915,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         elif kind == "nukes":
             core.jobs.submit("nuke-import", f"Read nuke history from {dump.name}",
                              lambda job: core.import_nuke_dump(dump, job), args={"path": str(dump)})
+        elif kind == "oldpre":
+            core.jobs.submit("oldpre-import", f"Fill gaps from {dump.name}",
+                             lambda job: core.import_old_pres(dump, job), args={"path": str(dump)})
         else:
             core.jobs.submit("nfo-import", f"Read genres from {dump.name}", lambda job: core.import_nfo_dump(dump, job),
                              args={"path": str(dump)})
@@ -930,7 +933,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return back(request)
 
     DUMP_UPLOAD_MAX = 1024 ** 3  # the pre list (about 400 MB) and the file lists fit; the NFO packs go via the folder
-    DUMP_NAME = re.compile(r"[\w.+-]+\.sql(\.gz)?", re.I)
+    DUMP_NAME = re.compile(r"[\w.+-]+\.(sql|csv)(\.gz)?", re.I)
 
     @app.post("/predb/upload")
     async def predb_upload(request: Request):
@@ -952,14 +955,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return done()
         name = Path(upload.filename).name
         if not DUMP_NAME.fullmatch(name):
-            flash(request, f"{name} is not a dump: SceneShelf reads .sql and .sql.gz files.", "error")
+            flash(request, f"{name} is not a dump: SceneShelf reads .sql and .csv files, plain or .gz.", "error")
             return done()
         head = await upload.read(64 * 1024)
         await upload.seek(0)
         kind = dump_files.sniff_kind(head)
         if kind is None:
             flash(request, f"{name} holds nothing SceneShelf uses (it reads the pre list, the NFO packs, "
-                           "files.sql and nukehistory.sql). Nothing was saved.", "error")
+                           "files.sql, nukehistory.sql and older pre lists). Nothing was saved.", "error")
             return done()
         dump_dir = core.env.config_dir / "dumps"
         dump_dir.mkdir(parents=True, exist_ok=True)
@@ -973,7 +976,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, f"{name} could not be saved: {exc}", "error")
             return done()
         start_dump_import(kind, target)
-        label = {"predb": "pre list", "nfo": "NFO pack", "files": "file lists", "nukes": "nuke history"}[kind]
+        label = {"predb": "pre list", "nfo": "NFO pack", "files": "file lists", "nukes": "nuke history",
+                 "oldpre": "older pre list"}[kind]
         flash(request, f"{name} is saved and recognised as the {label}; its import has started.")
         return done()
 
