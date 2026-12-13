@@ -830,10 +830,15 @@ def test_shaky_pre_times_sort_only_when_the_folder_is_certain(tmp_path):
     assert uncertain_hours("predbnet", 1735689600) == 0  # 2025: exact again
     assert uncertain_hours("dump", end_of_march) == 0
     assert uncertain_hours("ngp", end_of_march) == 0 and uncertain_hours("ngp", 1420000000) == 5  # 2016 / 2014
-    # Before mid-2014 and next to a change of period no source can be checked: uncertain, but no lookup.
-    assert uncertain_hours("dump", 1370000000) == 5 and not better_elsewhere("predbnet", 1370000000)
-    assert uncertain_hours("dump", 1461888000) == 5  # 2016-04-29, nZEDb's move to German time
-    assert uncertain_hours("m2v", 1370000000) == 0  # a day only: handled as approximate
+    # Before mid-2014 the dump is real UTC; predb.net is off from 2013 on and NGP.re too.
+    assert uncertain_hours("dump", 1370000000) == 0 and better_elsewhere("predbnet", 1370000000)
+    assert uncertain_hours("predbnet", 1340000000) == 0 and uncertain_hours("ngp", 1340000000) == 5  # 2012
+    # Next to a change of period no source can be checked: uncertain, but no lookup elsewhere.
+    assert uncertain_hours("dump", 1461888000) == 5 and not better_elsewhere("predbnet", 1461888000)
+    assert uncertain_hours("dump", 1401580800) == 0  # 2014-06-01: the first limit lies in the dump's gap
+    assert uncertain_hours("dump", 1572141600) == 5  # 2019-10-27 02:00 German time happened twice
+    assert uncertain_hours("dump", 1572148800) == 0  # 04:00 did not
+    assert uncertain_hours("m2v", 1461888000) == 0  # a day only: handled as approximate
     plan = organize.plan_for(tmp_path, tmp_path / NAME, "{year}/{month}/{release}", "_Unsorted/{release}", None,
                              end_of_march, "UTC", "_Unknown", "-", margin_hours=5)
     assert plan.dst == tmp_path / "_Unsorted" / NAME and "too close" in plan.reason
@@ -890,7 +895,9 @@ def test_predatabase_local_times_become_utc():
     assert timefix.fix(ts("2022-06-01 12:00")) == ts("2022-06-01 10:00")
     assert timefix.fix(ts("2022-12-01 12:00")) == ts("2022-12-01 12:00")
     assert timefix.fix(ts("2023-06-01 12:00")) == ts("2023-06-01 10:00")
-    for same in (ts("2013-05-01 12:00"), ts("2024-06-01 12:00"), ts("2022-03-10 12:00"), 0, None):
+    assert timefix.fix(ts("2014-06-28 15:00")) == ts("2014-06-28 19:00")  # the dump's first day after its gap
+    for same in (ts("2013-05-01 12:00"), ts("2014-01-10 12:00"), ts("2024-06-01 12:00"), ts("2022-03-10 12:00"),
+                 0, None):
         assert timefix.fix(same) == same
     from sceneshelf.sources.predatabase import PreDatabase
     entry = PreDatabase._entry({"rlsname": "A-B-WEB-2017-GRP", "ctime": ts("2017-01-14 12:00"), "id": 1, "hash": "h"})
@@ -918,6 +925,16 @@ def test_old_predatabase_times_are_corrected_once(tmp_path):
     core.fix_dump_times()  # never twice
     assert core.pre.get("Dump-Album-WEB-2017-GRP").pretime == winter - 3600
     assert core.db.scalar("SELECT pretime FROM releases") == winter - 3600
+    # The first version started on 2014-06-30: a library it fixed gets only the days added before that.
+    june = 1403967600  # 2014-06-28 15:00 as stored, 19:00 UTC
+    core.db.execute("INSERT INTO releases(name, path, pretime, pretime_source, seen_at) VALUES(?,?,?,?,0)",
+                    ("June-Album-WEB-2014-GRP", str(library / "June-Album-WEB-2014-GRP"), june, "dump"))
+    core.state_set("cleanup.fix_dump_times", True)
+    core.fix_dump_times()
+    assert core.db.scalar("SELECT pretime FROM releases WHERE name LIKE 'June%'") == june + 4 * 3600
+    assert core.db.scalar("SELECT pretime FROM releases WHERE name LIKE 'Dump%'") == winter - 3600
+    core.fix_dump_times()
+    assert core.db.scalar("SELECT pretime FROM releases WHERE name LIKE 'June%'") == june + 4 * 3600
     # New predataba.se rows come in corrected and marked.
     core.pre.upsert([("New-Album-WEB-2017-GRP", "MP3", "GRP", winter - 3600, None, None, 0, None, None, "1:h")],
                     "predatabase")

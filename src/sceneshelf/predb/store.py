@@ -28,10 +28,10 @@ GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, Non
 APPROXIMATE = {"nfodbru", "m2v"}
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
 # Checked against nZEDb's IRC captures of 2014 to 2024 (see timefix.py): predb.net's times are
-# off by an hour or two until mid-2016 and in some later months, NGP.re's until mid-2015. Such a
-# time sorts a release only when the folder would be the same anywhere within a few hours, and
-# predataba.se (corrected) replaces it.
-SHAKY = {"predbnet": (1325376000, 1704067200),  # 2012-01-01 to 2024-01-01 UTC
+# off by an hour or two from 2013 to mid-2016 and in some later months, NGP.re's often until
+# mid-2015. Such a time sorts a release only when the folder would be the same anywhere within
+# a few hours, and predataba.se (corrected) replaces it.
+SHAKY = {"predbnet": (1356998400, 1704067200),  # 2013-01-01 to 2024-01-01 UTC
          "ngp": (1325376000, 1435708800)}       # 2012-01-01 to 2015-07-01 UTC
 SHAKY_HOURS = 5
 _SHAKY_ROW = " OR ".join(f"(pre.source='{s}' AND pre.pretime >= {a} AND pre.pretime < {b})"

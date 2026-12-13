@@ -1330,17 +1330,22 @@ class SceneShelf:
         """Turn predataba.se's local-time pre times of 2014 to 2023 into UTC (see predb/timefix.py).
 
         PreDB rows carry their own mark, so this is cheap once done and also catches rows an older
-        PreDB backup brings back. The library's copies are fixed once."""
+        PreDB backup brings back. The library's copies are fixed once; the state keeps where that
+        started, so a correction reaching further back later fixes only the stretch it added."""
         fixed = self.pre.fix_times()
-        if self.state_get("cleanup.fix_dump_times"):
+        done_from = self.state_get("cleanup.fix_dump_times")
+        if done_from is True:
+            done_from = 1404086400  # 2014-06-30, where the first version started
+        until = int(done_from) if done_from else timefix.LAST
+        if until <= timefix.FIRST:
             return
         marks = ",".join("?" * len(CORRECTED))
         rows = self.db.query(f"SELECT id, pretime FROM releases WHERE pretime_source IN ({marks}) "
-                             "AND pretime >= ? AND pretime < ?", (*CORRECTED, timefix.FIRST, timefix.LAST))
+                             "AND pretime >= ? AND pretime < ?", (*CORRECTED, timefix.FIRST, until))
         changed = [(new, row["id"]) for row in rows if (new := timefix.fix(row["pretime"])) != row["pretime"]]
         with self.db.tx() as conn:
             conn.executemany("UPDATE releases SET pretime=? WHERE id=?", changed)
-        self.state_set("cleanup.fix_dump_times", True)
+        self.state_set("cleanup.fix_dump_times", timefix.FIRST)
         if fixed or changed:
             self.event("info", "predb", f"Corrected the pre times predataba.se stores in local time: {fixed:,} pres, "
                        f"{len(changed):,} releases in the library. Check the sorting preview for releases "
