@@ -109,7 +109,7 @@
 </fieldset>
 <fieldset><legend>Genres</legend>
   {% call row('genre_aliases', 'Genre spellings', 'One per line: <code>spelling = genre</code>.') %}<input type="hidden" name="has_genre_aliases" value="1">
-    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="bm = black metal">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
+    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="BM = Black Metal">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
 {% endfor %}</textarea>{% endcall %}
 </fieldset>
 
