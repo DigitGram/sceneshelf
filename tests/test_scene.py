@@ -91,6 +91,22 @@ def test_jpeg_detection():
     assert jpeg.check(b"PNG...").status == "not_jpeg"
 
 
+def test_jpeg_damage_that_still_loads():
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.effect_noise((400, 400), 60).convert("RGB").save(buf, "JPEG", quality=90)
+    good = buf.getvalue()
+    half = len(good) // 2
+    cut = jpeg.check(good[:half] + b"\xff\xd9")  # cut off, then given an end marker
+    assert cut.status == "grey_filled" and "pixel rows are plain grey" in cut.detail
+    hole = good[:half // 2] + b"\x00" * 16384 + good[half // 2 + 16384:]  # a torrent piece never arrived
+    assert jpeg.check(hole).status == "zero_filled"
+    flat = io.BytesIO()  # a picture that is grey on purpose is fine
+    Image.new("RGB", (64, 64), (128, 128, 128)).save(flat, "JPEG")
+    assert jpeg.check(flat.getvalue()).ok
+
+
 class TestCompare:
     ref = NFO_TEXT.encode("cp437")
 

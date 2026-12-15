@@ -25,7 +25,7 @@
 
 ## What it does
 
-- **Health checks against srrdb.** Every release is compared with its [srrdb](https://www.srrdb.com) file list: missing tracks, wrong sizes, bad CRCs, truncated NFOs, cut-off or zero-filled JPGs.
+- **Health checks against srrdb.** Every release is compared with its [srrdb](https://www.srrdb.com) file list: missing tracks, wrong sizes, bad CRCs, truncated NFOs, and JPGs that are cut off, zero-filled or grey at the bottom where the picture data ends early.
 - **Careful repairs, with your OK.** A file is only replaced when its *content* is wrong, never because of a different hash alone. An SFV written by another tool, an NFO with other line endings or an M3U with other comments stays as it is, so every release stays identical to the copies others share. Repairs wait for a click unless you switch on automatic repairs, never touch files in the download folder, and keep every replaced file.
 - **Restore changed MP3 tags.** When a player or tagger has rewritten the tags of a track, the audio is still intact. SceneShelf spots that through the track's SRS (stored in the SRR) and puts the original tags back, bit for bit, checked against the original CRC.
 - **Works within the srrdb daily limit.** Checks use srrdb's file lists, which cost nothing. An SRR is only downloaded when a file really needs repairing, and only once per release. For releases srrdb does not know, SceneShelf saves its own snapshot (`<release>.sceneshelf.srr`, built like [pyReScene](https://github.com/srrDB/pyrescene) builds music SRRs, with one SRS per MP3 track), so later damage still shows up and can be repaired.
