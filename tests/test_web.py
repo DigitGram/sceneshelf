@@ -636,3 +636,22 @@ def test_ngp_card_and_key_check(client, monkeypatch):
     monkeypatch.setattr(core, "ngp", lambda: type("K", (), {"check": lambda self: "the key works."})())
     r = client.post("/settings/test/ngp", follow_redirects=True)
     assert "NGP.re: the key works." in r.text
+
+
+def test_settings_keys_info_panel_and_client_fields(client):
+    core = client.core
+    page = client.get("/settings/predb").text
+    assert 'id="test-ngp"' in page  # the Test key button has a form to send
+    assert 'form="clear-ngp_key"' not in page  # nothing stored, nothing to remove
+    core.settings_store.save({"ngp_key": "test"})
+    page = client.get("/settings/predb").text
+    assert "Key stored" in page and 'id="clear-ngp_key"' in page and "Remove the stored NGP.re key?" in page
+    r = client.post("/settings/clear/ngp_key", follow_redirects=True)
+    assert "The NGP.re key is removed." in r.text and core.settings.ngp_key == ""
+    assert client.post("/settings/clear/api_key").status_code == 400
+    page = client.get("/settings/health").text
+    # A long explanation sits in the side panel behind an i, the field keeps a one-line hint.
+    assert 'data-info="g-auto_repair"' in page and "What gets repaired" in page and 'id="info-panel"' in page
+    assert "Off: repairs wait for your OK. On: they run right after a check." in page
+    page = client.get("/settings/clients").text
+    assert 'data-when="f-usenet_client" data-is="sabnzbd"' in page and 'data-is="qbittorrent transmission"' in page

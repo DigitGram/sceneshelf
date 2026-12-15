@@ -24,9 +24,10 @@
     <label><span>Section</span><select name="section"><option value="">all</option>
       {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{{ sec }}{{ ' and subsections' if '-' not in sec }}</option>{% endfor %}</select></label>
     <label><span>Group</span><input type="text" name="group" value="{{ f.group }}" placeholder="any"></label>
-    <label><span>Month</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
-    <label><span>From</span><input type="date" name="from" value="{{ '' if month else f.date_from }}"></label>
-    <label><span>To</span><input type="date" name="to" value="{{ '' if month else f.date_to }}"></label>
+    <label data-tip="A whole month in one click, instead of From and To"><span>Month</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
+    <div class="range"><span>From – to</span><div class="range-inputs">
+      <input type="date" name="from" aria-label="From" value="{{ '' if month else f.date_from }}"><span class="dash" aria-hidden="true">–</span>
+      <input type="date" name="to" aria-label="To" value="{{ '' if month else f.date_to }}"></div></div>
     <label><span>Nukes</span><select name="nuked">
       <option value="">all</option><option value="no" {{ 'selected' if f.nuked == 'no' }}>hide nuked</option><option value="yes" {{ 'selected' if f.nuked == 'yes' }}>only nuked</option></select></label>
     <label><span>In your library</span><select name="have">

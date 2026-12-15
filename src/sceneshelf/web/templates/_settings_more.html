@@ -1,0 +1,226 @@
+{#- The longer explanation of a setting, shown in the side panel when you click the i beside it.
+    A setting without an entry here has only its one-line hint. -#}
+{% macro more(key, base='', backup_dir='') -%}
+{%- if key == 'transfer_mode' -%}
+<p class="lead">How a finished download gets from the inbox into the library.</p>
+<dl class="opts">
+  <dt>Automatic</dt><dd>A hardlink when inbox and library are on the same volume: seeding goes on and no extra space is used. Otherwise the torrent client moves the torrent, or SceneShelf copies the folder.</dd>
+  <dt>Hardlink</dt><dd>Always a hardlink. Fails when the two folders are on different volumes.</dd>
+  <dt>Let the torrent client move it</dt><dd>The client moves the files and keeps seeding from the new place.</dd>
+  <dt>Move</dt><dd>The folder leaves the inbox. A torrent still seeding it stops finding its files.</dd>
+  <dt>Copy</dt><dd>The inbox keeps its copy, the library gets a second one.</dd>
+</dl>
+<div class="callout"><b>Hardlinks in Docker</b>Mount one common parent folder, such as <code>/data</code>, into the container. Two separate mounts count as two volumes, even on the same disk.</div>
+{%- elif key == 'sort_template' -%}
+<p class="lead">Where in the library a release goes, built from tokens.</p>
+<dl class="opts">
+  <dt><code>{year}</code> <code>{month}</code></dt><dd>The pre date.</dd>
+  <dt><code>{rel_year}</code> <code>{rel_month}</code></dt><dd>The official release date.</dd>
+  <dt><code>{genre}</code></dt><dd>One of the 192 ID3 genres.</dd>
+  <dt><code>{genre_full}</code></dt><dd>The genre exactly as the NFO states it.</dd>
+</dl>
+<p>The <a href="{{ base }}/sorting">Sorting</a> page has every token and a live preview of your library.</p>
+{%- elif key == 'sort_unknown_genre' -%}
+<p class="lead">The folder name for <code>{genre}</code> while a release has no genre yet.</p>
+<ul class="ticks">
+  <li><code>{genre}</code> is always one of the 192 ID3 genres: “Atmospheric Black Metal” becomes “Black Metal”.</li>
+  <li><code>{genre_full}</code> keeps the genre exactly as the NFO states it.</li>
+</ul>
+<p>Once a genre is known, the sorting preview offers to move the release.</p>
+{%- elif key == 'genre_aliases' -%}
+<p class="lead">Your own spellings of a genre, mapped to the genre you want in folder names and filters.</p>
+<p>NFOs spell genres in many ways. SceneShelf already knows the common ones; add the rest here, one per line.</p>
+<div class="example-box"><code>bm = black metal</code><code>dnb = drum &amp; bass</code><code>melodeath = melodic death metal</code></div>
+<ul class="ticks">
+  <li>Used for the genre of releases in your library, read from their NFO or tags.</li>
+  <li>Matches whole words, so <code>bm</code> does not change “Bmx”.</li>
+  <li>Takes effect for releases whose genre is read from now on.</li>
+</ul>
+{%- elif key == 'unknown_files' -%}
+<p class="lead">Files in a release folder that are not part of the release, such as <code>.url</code> or <code>.txt</code> files from a download.</p>
+<dl class="opts">
+  <dt>Only report them</dt><dd>The release page lists them. Nothing moves.</dd>
+  <dt>Move them to the trash folder</dt><dd>They leave the release folder, so it matches the scene release again.</dd>
+</dl>
+<div class="callout ok"><b>Nothing is deleted</b>The trash folder is emptied by you, never by SceneShelf.</div>
+{%- elif key == 'auto_repair' -%}
+<p class="lead">What happens when a check finds something SceneShelf can repair.</p>
+<dl class="opts">
+  <dt>Off</dt><dd>Repairs wait for your OK on the dashboard and the release page.</dd>
+  <dt>On</dt><dd>Repairs run right after a check.</dd>
+</dl>
+<h4>What gets repaired</h4>
+<ul class="ticks">
+  <li>NFO, SFV, M3U and JPG files that are provably cut off or damaged</li>
+  <li>Changed MP3 tags, restored from the SRS, only when the result matches the original CRC exactly</li>
+</ul>
+<h4>What stays as it is</h4>
+<ul class="dots"><li>Files that differ only cosmetically. This keeps a release identical to the copies others share.</li></ul>
+<div class="callout ok"><b>Nothing is lost</b>Every replaced file is backed up first, and the changed file goes to the trash folder.</div>
+{%- elif key == 'jpeg_policy' -%}
+<p class="lead">Every cover is checked for damage, with or without srrdb. This setting only decides between two intact covers.</p>
+<h4>Found as damaged</h4>
+<ul class="ticks">
+  <li><b>Cut off</b>: the end of the file is missing</li>
+  <li><b>Zero-filled</b>: a torrent piece that never arrived</li>
+  <li><b>Grey at the bottom</b>: the picture data ends early, the rest shows as flat grey</li>
+  <li><b>Broken</b>: the picture cannot be read at all</li>
+</ul>
+<p>A damaged cover is replaced when srrdb's copy is intact. Without one, the release page shows the finding.</p>
+<h4>Two intact covers that differ</h4>
+<dl class="opts">
+  <dt>Keep the larger file</dt><dd>Usually the better picture.</dd>
+  <dt>Keep the local file</dt><dd>Your cover stays.</dd>
+  <dt>Take srrdb's file</dt><dd>The cover the release was pred with.</dd>
+</dl>
+{%- elif key == 'srr_store' -%}
+<p class="lead">An SRR from srrdb holds the small files of a release and the data to restore its MP3 tags.</p>
+<ul class="ticks">
+  <li>Downloaded only when a repair needs it, about 1 MB per release.</li>
+  <li>Kept, it saves the download the next time.</li>
+</ul>
+<dl class="opts">
+  <dt>In a folder of their own</dt><dd>All SRRs in one folder, set below.</dd>
+  <dt>Inside the release folder</dt><dd>Saved as <code>&lt;release&gt;.srr</code> next to the music, the way many collectors keep it. Releases still in the download folder are left alone.</dd>
+  <dt>Do not keep them</dt><dd>Downloaded again when needed.</dd>
+</dl>
+{%- elif key == 'srr_folder' -%}
+<p class="lead">Where the SRR files go when they are kept in a folder of their own.</p>
+<ul class="ticks">
+  <li>Empty: SceneShelf's config folder, <code>/config/srr</code>.</li>
+  <li>Or a folder of your own, such as <code>/data/srr</code>, outside the library and download folders.</li>
+  <li>SceneShelf's own SRRs always go here: they are not part of the scene release.</li>
+  <li>Files already saved stay where they are and are still found.</li>
+</ul>
+<div class="callout"><b>How many files?</b>One SRR per release that needed a repair, plus your own SRRs if you create them. Even 20,000 files in one folder are no problem for Linux or for Windows over the network; Explorer only takes a moment longer to list them.</div>
+{%- elif key == 'srr_create_own' -%}
+<p class="lead">Your own SRR for a release that srrdb does not have, so SceneShelf can still repair it later.</p>
+<ul class="ticks">
+  <li>Built like pyReScene: the small files plus one SRS per MP3 track with its tags.</li>
+  <li>About 1 MB per release, mostly the cover.</li>
+  <li>Only for releases that were verified complete.</li>
+</ul>
+{%- elif key == 'srr_own_for_srrdb' -%}
+<p class="lead">Your own SRR also for releases srrdb has.</p>
+<ul class="ticks">
+  <li>Saves the srrdb download for a later repair.</li>
+  <li>Costs about 1 MB per release: some 10 GB for 10,000 releases.</li>
+</ul>
+<p>Off is right for most libraries.</p>
+{%- elif key == 'srrdb_daily_budget' -%}
+<p class="lead">How many SRR downloads SceneShelf may use per day.</p>
+<dl class="opts">
+  <dt>0</dt><dd>Download until srrdb reports its daily limit, about 1,000 a day or 2,000 with an account, then go on the next day.</dd>
+  <dt>A number</dt><dd>Stop there, to keep some downloads for yourself.</dd>
+</dl>
+<p>Lookups never count, only downloads.</p>
+{%- elif key == 'srrdb_recheck' -%}
+<p class="lead">srrdb often gets covers, playlists or whole releases months after the pre.</p>
+<ul class="ticks">
+  <li>Once a day SceneShelf looks up the releases whose last lookup is older than the time below.</li>
+  <li>A release is checked again when srrdb has something new.</li>
+  <li>Lookups are free; only repairs count against the daily limit.</li>
+</ul>
+{%- elif key == 'srrdb_uploads' -%}
+<p class="lead">Give back to srrdb: an upload button on intact releases.</p>
+<ul class="ticks">
+  <li>For files srrdb lacks, or the whole SRR when srrdb does not know the release.</li>
+  <li>Needs an srrdb account.</li>
+</ul>
+<div class="callout ok"><b>Only on your click</b>Nothing is uploaded on its own, and never any music.</div>
+{%- elif key == 'predatabase_key' -%}
+<p class="lead">predataba.se gives you an API key in return for a <a href="https://predataba.se" target="_blank" rel="noopener">donation</a>.</p>
+<h4>With a key SceneShelf fetches</h4>
+<ul class="ticks">
+  <li>New pres as they come in</li>
+  <li>Everything your watch rules cover, back to their start date</li>
+  <li>Genres from the NFOs</li>
+</ul>
+{%- elif key == 'ngp_key' -%}
+<p class="lead">NGP.re is free with an <a href="https://ngp.re" target="_blank" rel="noopener">account</a>: create the key in your profile there.</p>
+<h4>With a key SceneShelf</h4>
+<ul class="ticks">
+  <li>Follows new pres with their exact time, size and file count</li>
+  <li>Looks up the time of a release in your library</li>
+</ul>
+<div class="callout"><b>No older years</b>NGP.re asks not to read its whole database, so a first run reaches back 30 days at most. Older years come from a dump or m2v.ru.</div>
+{%- elif key == 'm2v_enabled' -%}
+<p class="lead">m2v.ru is a free pre list with the NFO of each release.</p>
+<ul class="ticks">
+  <li>Keeps your PreDB current without a predataba.se key</li>
+  <li>Finds pres a dump lacks</li>
+  <li>Reads missing genres from the NFOs</li>
+</ul>
+<div class="callout"><b>A day, not a time</b>m2v.ru shows the day of a pre, so these pres never sort a folder by their time. It is read slowly, one page every three seconds.</div>
+{%- elif key == 'nfodbru_enabled' -%}
+<p class="lead">nfodb.ru is a free NFO archive from 2001 to July 2022, with a genre for every MP3 release.</p>
+<ul class="ticks">
+  <li>Without a predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks.</li>
+  <li>When you compare days up to July 2022 with m2v.ru, it reads the NFOs of MP3 releases at the same time. It has no FLAC.</li>
+</ul>
+<div class="callout"><b>Dates</b>Its dates are the day an NFO was listed, so they never sort your library.</div>
+{%- elif key == 'genre_from_pre_field' -%}
+<p class="lead">Where genres come from when a release has no NFO.</p>
+<dl class="opts">
+  <dt>Off</dt><dd>Genres come only from NFOs, so “Atmospheric Black Metal” stays exact.</dd>
+  <dt>On</dt><dd>Releases without an NFO get the pre list's own tags. These are loose (“Tribalhouse/Electroacoustic”) or only the main genre.</dd>
+</dl>
+<p>An NFO genre always wins. Turning it on takes effect at the next import of <code>predb.sql</code>.</p>
+{%- elif key == 'predb_sources' -%}
+<p class="lead">Asked from left to right when a release needs a pre time.</p>
+<ul class="ticks">
+  <li>Drag to reorder, or use the arrow keys.</li>
+  <li>Click a source to switch it off.</li>
+  <li>predataba.se and NGP.re need a key; predb.net is free.</li>
+</ul>
+<p>While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.</p>
+{%- elif key == 'torrent_client' -%}
+<p class="lead">SceneShelf asks your torrent client before it touches a release.</p>
+<ul class="ticks">
+  <li>Moves seeding torrents across volumes</li>
+  <li>Never repairs files a torrent still seeds</li>
+</ul>
+<div class="callout"><b>Same paths</b>The client must see the files under the same paths as SceneShelf.</div>
+{%- elif key == 'slskd_api_key' -%}
+<p class="lead">Soulseek through <a href="https://github.com/slskd/slskd" target="_blank" rel="noopener">slskd</a>.</p>
+<ul class="ticks">
+  <li>Set the key under <code>web.authentication.api_keys</code> in slskd's config.</li>
+  <li>Search results are shown for you to pick. Only a request downloads on its own, and only a folder that fits exactly.</li>
+</ul>
+<div class="callout"><b>Nicotine+</b>It has no interface other programs can use, so SceneShelf cannot search with it. Add its download folder as an inbox folder instead: whatever you download there is checked and sorted in.</div>
+{%- elif key == 'backup_daily' -%}
+<p class="lead">One backup per weekday, so the last seven days are always there.</p>
+<h4>A backup holds</h4>
+<ul class="ticks"><li>Your settings and the login</li><li>The library state and findings</li><li>Rules, the wanted list and the history</li></ul>
+<p>The PreDB has a backup of its own. Backups are kept in <code>{{ backup_dir }}</code>.</p>
+{%- elif key == 'backup_predb_weekly' -%}
+<p class="lead">The PreDB in one file: the pres with their genres, the nuke history, the file lists and where each sync stopped.</p>
+<ul class="ticks">
+  <li>Written once a week, as it is large.</li>
+  <li>Only the last two are kept.</li>
+</ul>
+<div class="callout ok"><b>Worth it</b>Building a PreDB without a predataba.se key takes a long time. This backup keeps that work.</div>
+{%- elif key == 'discover' -%}
+<p class="lead">A page of new music for your genres.</p>
+<ul class="ticks">
+  <li>Upcoming albums from MusicBrainz, looked up once a day</li>
+  <li>The newest pres from your PreDB</li>
+  <li>The Deezer charts for your genres</li>
+</ul>
+<p>Covers come from the Cover Art Archive, Deezer and Apple's iTunes search, and are kept as small previews for 30 days.</p>
+{%- elif key == 'artist_info' -%}
+<p class="lead">A card with the band's photo, origin, genres, a short Wikipedia text and links such as Metal Archives, Bandcamp and Discogs.</p>
+<ul class="ticks">
+  <li>From MusicBrainz, Wikipedia and Deezer, no account needed</li>
+  <li>Stored for 30 days</li>
+</ul>
+<div class="callout ok"><b>Private</b>SceneShelf fetches the photos itself, so your browser never contacts these sites.</div>
+{%- elif key == 'timezone' -%}
+<p class="lead">An IANA name such as <code>Europe/Berlin</code>.</p>
+<ul class="ticks">
+  <li>Used to show times</li>
+  <li>Decides the year and month in folder names: a pre at 00:30 on 1 January in Berlin was still 31 December in UTC.</li>
+</ul>
+<p>Pre times are always stored in UTC.</p>
+{%- endif -%}
+{%- endmacro %}

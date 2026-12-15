@@ -9,8 +9,9 @@
       <option value="{{ key }}" {{ 'selected' if rule and rule.match_mode == key }}>{{ label }}</option>{% endfor %}
     </select></label>
     <label class="field"><span>Sections</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>Comma-separated, e.g. MP3,FLAC.<br>MP3 includes MP3-WEB, MP3-VINYL and so on.</small></label>
-    <label class="field"><span>From</span><input type="date" name="date_from" value="{{ rule.date_from or '' if rule else '' }}"></label>
-    <label class="field"><span>To</span><input type="date" name="date_to" value="{{ rule.date_to or '' if rule else '' }}"></label>
+    <div class="field range"><span>From – to</span><div class="range-inputs">
+      <input type="date" name="date_from" aria-label="From" value="{{ rule.date_from or '' if rule else '' }}"><span class="dash" aria-hidden="true">–</span>
+      <input type="date" name="date_to" aria-label="To" value="{{ rule.date_to or '' if rule else '' }}"></div></div>
   </div>
   <label class="field"><span>Exclude</span><input type="text" name="exclude" value="{{ rule.exclude|join(', ') if rule else '' }}" placeholder="_vinyl-, -bootleg-, re:-(DE|FR)-">
     <small>Comma-separated parts of release names; prefix with <code>re:</code> for a regular expression.</small></label>

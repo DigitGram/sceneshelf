@@ -327,3 +327,67 @@ document.querySelectorAll("form[data-upload]").forEach((form) => {
     xhr.send(new FormData(form));
   });
 });
+
+// Settings: the i beside a setting shows its longer explanation in the side panel (a drawer on small screens).
+(() => {
+  const panel = document.getElementById("info-panel");
+  if (!panel) return;
+  const body = document.getElementById("info-body");
+  const intro = [...body.childNodes];
+  let current = null;
+  const close = () => {
+    body.replaceChildren(...intro);
+    panel.classList.remove("open", "showing");
+    if (current) {
+      current.classList.remove("info-on");
+      current.querySelector(".info-btn")?.classList.remove("on");
+    }
+    current = null;
+  };
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest(".info-btn");
+    if (button) {
+      const group = document.getElementById(button.dataset.info);
+      const more = group?.querySelector("template.more");
+      if (!more || group === current) { close(); return; }
+      close();
+      body.replaceChildren(more.content.cloneNode(true));
+      group.classList.add("info-on");
+      button.classList.add("on");
+      current = group;
+      panel.classList.add("open", "showing");
+      panel.querySelector(".info-card").scrollTop = 0;
+      return;
+    }
+    if (event.target.closest("[data-info-close]")) close();
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && current) close(); });
+})();
+
+// Settings: the fields of a download client show only while that client is chosen.
+document.querySelectorAll("[data-when]").forEach((box) => {
+  const select = document.getElementById(box.dataset.when);
+  if (!select) return;
+  const show = () => { box.hidden = !box.dataset.is.split(" ").includes(select.value); };
+  select.addEventListener("change", show);
+  show();
+});
+
+// Settings: "Save changes" shows only once something differs from what is saved.
+(() => {
+  const form = document.getElementById("settings-form");
+  const save = document.querySelector(".save-float");
+  if (!form || !save) return;
+  // Every field counts, also the indexer rows and the pill pickers' hidden values.
+  const state = () => [...form.elements].filter((el) => el.name)
+    .map((el) => `${el.name}=${el.type === "checkbox" || el.type === "radio" ? el.checked : el.value}`).join("\u0001");
+  const saved = state();
+  let queued = false;
+  const check = () => {
+    queued = false;
+    save.hidden = state() === saved;
+  };
+  const later = () => { if (!queued) { queued = true; setTimeout(check, 0); } };
+  ["input", "change", "click", "pointerup", "keyup"].forEach((type) => form.addEventListener(type, later));
+  check();
+})();

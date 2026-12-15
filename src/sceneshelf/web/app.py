@@ -62,6 +62,14 @@ SETTINGS_SECTIONS = [
     ("general", "General", "Time zone, login, API key and autobrr."),
 ]
 
+# What a stored secret is called in "Remove the stored …?".
+SECRET_NAMES = {
+    "srrdb_password": "srrdb password", "predatabase_key": "predataba.se key", "ngp_key": "NGP.re key",
+    "sabnzbd_api_key": "SABnzbd API key", "nzbget_password": "NZBGet password", "slskd_api_key": "slskd API key",
+    "qbittorrent_password": "qBittorrent password", "transmission_password": "Transmission password",
+}
+
+
 def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     app = FastAPI(title="SceneShelf", version=__version__, docs_url=None, redoc_url=None)
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -1007,7 +1015,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if section not in {key for key, _, _ in SETTINGS_SECTIONS}:
             raise HTTPException(404)
         return render(request, "settings.html", section=section, s=core.settings,
-                      secret=core.settings_store.public(), api_key=core.settings.api_key,
+                      secret=core.settings_store.public(), api_key=core.settings.api_key, secret_names=SECRET_NAMES,
                       indexer_categories=INDEXER_CATEGORIES,
                       backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir,
                       predb_backups=core.predb_backups() if section == "backup" else [])
@@ -1186,7 +1194,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if key not in SECRET_FIELDS or key in ("auth_password_hash", "api_key"):
             raise HTTPException(400)
         core.settings_store.save({key: ""})
-        flash(request, "Removed.")
+        flash(request, f"The {SECRET_NAMES.get(key, key)} is removed.")
         return back(request)
 
     @app.post("/settings/test/{service}")
@@ -1242,7 +1250,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except HTTPException:
             raise
         except Exception as exc:
-            flash(request, f"{'predataba.se' if service == 'predatabase' else service}: {exc}", "error")
+            names = {"predatabase": "predataba.se", "ngp": "NGP.re", "torrent": "Torrent client", "usenet": "Usenet",
+                     "indexers": "Indexers", "folders": "Folders"}
+            flash(request, f"{names.get(service, service)}: {exc}", "error")
         return back(request)
 
     # -- JSON API ------------------------------------------------------------------------
