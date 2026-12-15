@@ -1257,3 +1257,55 @@ def test_predataba_se_nfo_reads_skip_other_sites_ids(db):
             return None
     store.enrich_from_nfos(Client(), ["MP3"], 10)
     assert asked == ["12:abc"]
+
+
+def test_predatabase_finds_a_name_that_lost_its_brackets(monkeypatch):
+    import dataclasses
+    from sceneshelf.sources.predatabase import PreDatabase, PreEntry
+    scene = "Fantasy-Freudenspruenge_(Live_aus_Berlin)-DE-16BIT-WEB-FLAC-2016-JAMBALLA"
+    entry = PreEntry(name=scene, section="FLAC", group="JAMBALLA", pretime=1, size=None, files=None, nuked=False,
+                     reason=None, has_nfo=True, ext_id="1:ab")
+    client = PreDatabase("")
+    monkeypatch.setattr(client, "search", lambda filters, page_id=None: ([entry], None, 1))
+    assert client.lookup("Fantasy-Freudenspruenge_Live_aus_Berlin-DE-16BIT-WEB-FLAC-2016-JAMBALLA") is entry  # as NGP.re lists it
+    assert client.lookup(scene.lower()) is entry
+    twin = dataclasses.replace(entry, name=scene.replace("(", "[").replace(")", "]"), ext_id="2:cd")
+    monkeypatch.setattr(client, "search", lambda filters, page_id=None: ([entry, twin], None, 2))
+    assert client.lookup("Fantasy-Freudenspruenge_Live_aus_Berlin-DE-16BIT-WEB-FLAC-2016-JAMBALLA") is None  # unsure
+    assert client.lookup("Fantasy-Other_Album-DE-16BIT-WEB-FLAC-2016-JAMBALLA") is None
+
+
+def test_pres_without_their_brackets_join_the_scene_name(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live_in_Berlin)-WEB-2026-GRP", "Artist-Title_Live_in_Berlin-WEB-2026-GRP"
+    row = lambda name, t, size=None, genre=None: (name, "MP3", "GRP", t, size, None, 0, None, genre, None)
+    store.upsert([row(scene, 1797000000)], "predatabase")
+    store.upsert([row(bare, 1797000001, size=80, genre="Pop")], "ngp", "search")  # NGP.re drops the brackets
+    rows = db.query("SELECT name, size, genre FROM pre")
+    assert [tuple(r) for r in rows] == [(scene, 80, "Pop")]
+    # The other way round: the pre without brackets came first and takes the scene name.
+    other_scene, other_bare = "Band-Album_(Deluxe)-WEB-2026-GRP", "Band-Album_Deluxe-WEB-2026-GRP"
+    store.upsert([row(other_bare, 1797100000, size=50)], "ngp", "search")
+    db.execute("INSERT INTO wanted(name, updated_at) VALUES(?, 1)", (other_bare,))
+    store.upsert([row(other_scene, 1797100000)], "predatabase")
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE name LIKE 'Band-%'") == 1
+    assert db.scalar("SELECT name FROM pre WHERE name LIKE 'Band-%'") == other_scene
+    assert db.scalar("SELECT name FROM wanted") == other_scene
+    # Another release with the same words, pred an hour apart, stays apart.
+    store.upsert([row("Artist-Title_Live_in_Berlin-WEB-2026-GRP", 1797003600)], "ngp", "search")
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE name LIKE 'Artist-%'") == 2
+
+
+def test_twins_from_before_are_merged_once(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live)-WEB-2026-GRP", "Artist-Title_Live-WEB-2026-GRP"
+    store.upsert([(scene, "MP3", "GRP", 1797000000, None, None, 0, None, None, "1:ab")], "predatabase", twins=False)
+    store.upsert([(bare, "MP3", "GRP", 1797000001, 70, 9, 0, None, "Pop", None)], "ngp", "search", twins=False)
+    assert db.scalar("SELECT COUNT(*) FROM pre") == 2
+    merged, top = store.merge_twins()
+    assert merged == 1 and top >= 2
+    row = db.one("SELECT * FROM pre")
+    assert (row["name"], row["size"], row["files"], row["genre"], row["ext_id"]) == (scene, 70, 9, "Pop", "1:ab")
+    assert store.merge_twins(top) == (0, top)

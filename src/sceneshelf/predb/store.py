@@ -9,6 +9,7 @@ Genres are ranked by trust. A genre is only overwritten by a better source::
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,11 @@ GENRE_RANK = {"nfo": 3, "id3": 2, "predb": 1, "nfodbru": 0.8, "search": 0.5, Non
 # Sources whose date is only the day a release was listed, not its pre time. They fill
 # the pre browser and watch rules, but never sort a release into a folder.
 APPROXIMATE = {"nfodbru", "m2v", "daylist"}
+# Some pre lists drop the brackets of a scene name (NGP.re lists "Artist-Title_Live" for
+# "Artist-Title_(Live)"). A pre whose name differs only in brackets and whose time is the same
+# (sources round a second or two apart) is the same release; the name with brackets is the scene's own and wins.
+_BRACKETS = re.compile(r"[()\[\]{}]")
+TWIN_SECONDS = 5
 _APPROX = "(" + ",".join(f"'{s}'" for s in sorted(APPROXIMATE)) + ")"
 # Checked against nZEDb's IRC captures of 2014 to 2024 (see timefix.py): predb.net's times are
 # off by an hour or two from 2013 to mid-2016 and in some later months, NGP.re's often until
@@ -93,8 +99,14 @@ class PreStore:
         self.db = db
 
     # -- writes ----------------------------------------------------------------
-    def upsert(self, rows: list[tuple], source: str, genre_source: str = "predb") -> None:
-        """rows: (name, section, grp, pretime, size, files, nuked, reason, genre, ext_id)."""
+    def upsert(self, rows: list[tuple], source: str, genre_source: str = "predb", twins: bool = True) -> None:
+        """rows: (name, section, grp, pretime, size, files, nuked, reason, genre, ext_id).
+
+        ``twins``: first match each name with a pre of the same release that only differs in
+        brackets (see TWIN_SECONDS). A bulk import skips that and calls merge_twins() afterwards.
+        """
+        if twins and source not in APPROXIMATE:
+            rows = [self._scene_name(row) for row in rows]
         self.db.connect().executemany(
             "INSERT INTO pre(name, section, grp, pretime, size, files, nuked, reason, genre, genre_source, "
             "source, ext_id, time_fixed) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,CASE WHEN ?9 IS NULL THEN NULL ELSE ?12 END,"
@@ -112,6 +124,69 @@ class PreStore:
             "ext_id=COALESCE(excluded.ext_id, pre.ext_id)",
             [(*row, source, genre_source) for row in rows],
         )
+
+    def _twin(self, name: str, pretime: int | None):
+        """The pre of the same release under a name that differs only in brackets, if there is one."""
+        if not pretime:
+            return None
+        bare = _BRACKETS.sub("", name).lower()
+        for row in self.db.connect().execute(
+                "SELECT id, name, source FROM pre WHERE pretime BETWEEN ? AND ? AND name != ?",
+                (pretime - TWIN_SECONDS, pretime + TWIN_SECONDS, name)):
+            if row[2] not in APPROXIMATE and _BRACKETS.sub("", row[1]).lower() == bare:
+                return row
+        return None
+
+    def _scene_name(self, row: tuple) -> tuple:
+        """A new pre under the scene's own name: a known name with brackets wins over one without,
+        and a known name without brackets takes the new one's."""
+        twin = self._twin(row[0], row[3])
+        if twin is None:
+            return row
+        if _BRACKETS.search(twin[1]) and not _BRACKETS.search(row[0]):
+            return (twin[1], *row[1:])
+        if _BRACKETS.search(row[0]) and not _BRACKETS.search(twin[1]):
+            self._rename(twin[1], row[0], twin[0])
+        return row
+
+    def _rename(self, old: str, new: str, pre_id: int) -> None:
+        conn = self.db.connect()
+        conn.execute("UPDATE pre SET name=? WHERE id=?", (new, pre_id))
+        if conn.execute("SELECT 1 FROM wanted WHERE name=?", (new,)).fetchone():
+            conn.execute("DELETE FROM wanted WHERE name=?", (old,))
+        else:
+            conn.execute("UPDATE wanted SET name=? WHERE name=?", (new, old))
+
+    def merge_twins(self, since_id: int = 0) -> tuple[int, int]:
+        """Merge pres that lost their brackets into the pre under the scene's own name.
+
+        Looks at pres without brackets from id ``since_id`` on (sources that copy the scene's names,
+        the dumps and predataba.se, are left out). The pre without brackets gives what the other
+        lacks (size, files, genre) and goes. Returns (merged, highest id looked at).
+        """
+        conn = self.db.connect()
+        rows = conn.execute(
+            "SELECT * FROM pre WHERE id > ? AND pretime > 0 AND source NOT IN ('dump', 'predatabase', "
+            "'m2v', 'daylist', 'nfodbru') AND name NOT LIKE '%(%' AND name NOT LIKE '%[%'", (since_id,)).fetchall()
+        top = max(since_id, conn.execute("SELECT MAX(id) FROM pre").fetchone()[0] or 0)
+        merged = 0
+        for bare in rows:
+            twin = self._twin(bare["name"], bare["pretime"])
+            if twin is None or not _BRACKETS.search(twin[1]):
+                continue
+            conn.execute(
+                "UPDATE pre SET size=COALESCE(size, ?), files=COALESCE(files, ?), nuked=MAX(nuked, ?), "
+                "reason=COALESCE(reason, ?), genre_source=CASE WHEN genre IS NULL THEN ? ELSE genre_source END, "
+                "genre=COALESCE(genre, ?) WHERE id=?",
+                (bare["size"], bare["files"], bare["nuked"], bare["reason"], bare["genre_source"], bare["genre"],
+                 twin[0]))
+            conn.execute("DELETE FROM pre WHERE id=?", (bare["id"],))
+            if conn.execute("SELECT 1 FROM wanted WHERE name=?", (twin[1],)).fetchone():
+                conn.execute("DELETE FROM wanted WHERE name=?", (bare["name"],))
+            else:
+                conn.execute("UPDATE wanted SET name=? WHERE name=?", (twin[1], bare["name"]))
+            merged += 1
+        return merged, top
 
     def fix_times(self) -> int:
         """Correct predataba.se times not corrected yet (from before this fix, or an older backup)."""
@@ -282,7 +357,7 @@ class PreStore:
         def on_chunk(offset: int) -> None:
             if batch:
                 with self.db.tx():
-                    self.upsert(batch, "dump")
+                    self.upsert(batch, "dump", twins=False)
                 batch.clear()
             if checkpoint:
                 checkpoint(offset)
@@ -301,11 +376,13 @@ class PreStore:
             count += 1
             if len(batch) >= 20000:
                 with self.db.tx():
-                    self.upsert(batch, "dump")
+                    self.upsert(batch, "dump", twins=False)
                 batch.clear()
         if batch:
             with self.db.tx():
-                self.upsert(batch, "dump")
+                self.upsert(batch, "dump", twins=False)
+        with self.db.tx():
+            self.merge_twins()
         return count
 
     def import_nfo_dump(self, path: Path, progress: Progress | None = None, start: int = 0,

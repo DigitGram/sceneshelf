@@ -19,6 +19,7 @@ What the live API does (checked December 2026):
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Iterator
 
@@ -44,6 +45,10 @@ class PreEntry:
     reason: str | None
     has_nfo: bool
     ext_id: str  # "id:hash" for detail/NFO lookups
+
+
+def _without_brackets(name: str) -> str:
+    return re.sub(r"[()\[\]{}]", "", name).lower()
 
 
 class PreDatabaseError(Exception):
@@ -115,9 +120,17 @@ class PreDatabase:
         return self.walk(filters, since, on_page=on_page)
 
     def lookup(self, name: str) -> PreEntry | None:
+        """The pre of a release name. Other pre lists sometimes drop the brackets of a scene name
+        (NGP.re lists ``Artist-Title_Live`` for ``Artist-Title_(Live)``), so a single match that
+        differs only in brackets counts as well."""
         entries, _, _ = self.search([name])
         low = name.lower()
-        return next((e for e in entries if e.name.lower() == low), None)
+        exact = next((e for e in entries if e.name.lower() == low), None)
+        if exact:
+            return exact
+        bare = _without_brackets(name)
+        loose = [e for e in entries if _without_brackets(e.name) == bare]
+        return loose[0] if len(loose) == 1 else None
 
     def nfo(self, ext_id: str) -> str | None:
         data = self.nfo_bytes(ext_id)
