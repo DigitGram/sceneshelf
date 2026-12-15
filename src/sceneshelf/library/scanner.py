@@ -15,7 +15,7 @@ from ..scene import names
 
 log = logging.getLogger(__name__)
 
-AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".m4a", ".wav", ".ape", ".wv", ".aac", ".opus"}
+AUDIO_EXTS = {".mp3", ".flac", ".ogg", ".m4a", ".wav", ".ape", ".wv", ".aac", ".opus", ".mp2", ".wma", ".dsf"}
 MARKER_EXTS = AUDIO_EXTS | {".sfv"}
 P2P_DIR = "P2P"  # top folder of a library for P2P copies (album_requests.P2P_DIR)
 # NAS housekeeping folders that are never releases.

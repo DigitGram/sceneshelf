@@ -8,12 +8,13 @@
   <h2>Best matching folders <span class="hint">scored by artist, title, group and track count</span></h2>
   {% if candidates %}
   <table class="data">
-    <thead><tr><th>User</th><th>Folder</th><th class="right">Files</th><th class="right">Size</th><th class="right">Score</th><th></th></tr></thead>
+    <thead><tr><th>User</th><th>Folder</th><th>Format</th><th class="right">Files</th><th class="right">Size</th><th class="right">Score</th><th></th></tr></thead>
     <tbody>
     {% for c in candidates %}
     <tr>
       <td class="nowrap">{{ c.username }}{% if c.free_slot %} <span class="chip ok">free slot</span>{% endif %}</td>
       <td class="name">{{ c.folder|wrap }}</td>
+      <td class="nowrap">{% for f in c.formats %}<span class="chip {{ '' if f in ('MP3', 'FLAC') else 'attention' }}" {% if f not in ('MP3', 'FLAC') %}data-tip="Not MP3 or FLAC: SceneShelf never downloads such a folder on its own"{% endif %}>{{ f }}</span> {% endfor %}</td>
       <td class="right">{{ c.files|length }}</td>
       <td class="right nowrap">{{ c.size|size }}</td>
       <td class="right">{{ '%.1f'|format(c.score) }}</td>

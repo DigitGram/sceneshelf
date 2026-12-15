@@ -11,10 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from urllib.parse import quote
 
+from ..library.scanner import AUDIO_EXTS
 from ..scene import names
 from ..sources import http
 
-AUDIO = (".mp3", ".flac")
+AUDIO = tuple(sorted(AUDIO_EXTS))
+SCENE_FORMATS = (".mp3", ".flac")  # other formats are listed for you to choose, never fetched on their own
 
 
 @dataclass(slots=True)
@@ -28,6 +30,16 @@ class Candidate:
     @property
     def size(self) -> int:
         return sum(int(f.get("size") or 0) for f in self.files)
+
+    @property
+    def formats(self) -> list[str]:
+        """The audio formats in the folder, such as ["MP3"] or ["MP3", "OGG"]."""
+        return sorted({PureWindowsPath(str(f.get("filename", ""))).suffix.lstrip(".").upper() for f in self.files})
+
+    @property
+    def other_format(self) -> bool:
+        """Holds audio that is neither MP3 nor FLAC (OGG, WMA, M4A …)."""
+        return any(not str(f.get("filename", "")).lower().endswith(SCENE_FORMATS) for f in self.files)
 
 
 class Slskd:
@@ -95,6 +107,7 @@ class Slskd:
             if files_expected:
                 score += 2 if len(cand.files) == files_expected else -abs(len(cand.files) - files_expected) * 0.3
             score += 0.5 if cand.free_slot else 0
+            score -= 3 if cand.other_format else 0  # listed, but below the MP3 and FLAC folders
             cand.score = score
         return sorted(groups.values(), key=lambda c: c.score, reverse=True)[:20]
 

@@ -59,6 +59,20 @@ def test_a_soulseek_folder_is_taken_only_when_everything_fits():
     assert reqs.pick_folder([busy, good], "Mgła", "Age of Excuse", "MP3", 6)[0] is good  # a free slot first
 
 
+def test_other_formats_are_listed_but_never_taken():
+    from sceneshelf.integrations.slskd import Slskd
+    from sceneshelf.scene import names
+    ogg = [f.replace(".mp3", ".ogg") for f in FILES]
+    wma = [f.replace(".mp3", ".wma").replace("2019 - ", "") for f in FILES]
+    responses = [{"username": "a", "files": [{"filename": f, "size": 1} for f in FILES + [FOLDER + "\\bonus.ogg"]]},
+                 {"username": "b", "files": [{"filename": f, "size": 1} for f in ogg + [FOLDER + "\\cover.jpg"]]},
+                 {"username": "c", "files": [{"filename": f, "size": 1} for f in wma]}]
+    ranked = Slskd._rank(responses, names.ReleaseName(raw="", artist="Mgla", title="Age of Excuse"), 6)
+    assert [(c.username, c.formats, c.other_format) for c in ranked] == [
+        ("b", ["OGG"], True), ("c", ["WMA"], True), ("a", ["MP3", "OGG"], True)]  # the jpg is no audio
+    assert reqs.pick_folder(ranked, "Mgła", "Age of Excuse", "MP3", 6) == (None, 3)  # all three to choose from
+
+
 def test_transfer_states():
     def t(state, done=1000):
         return [{"filename": f, "state": state, "size": 1000, "bytesTransferred": done} for f in FILES]
