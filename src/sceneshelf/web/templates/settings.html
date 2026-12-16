@@ -268,7 +268,8 @@
   {{ text('timezone', 'Time zone', 'Such as Europe/Berlin. Decides the month in folder names.') }}
 </fieldset>
 <fieldset><legend>Security</legend>
-  {% call row('new_password', 'New password for ' ~ s.auth_username) %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="leave empty to keep the current one">{% endcall %}
+  {% call row('new_password', 'New password for ' ~ s.auth_username, 'At least 8 characters. Every other browser is logged out.') %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="leave empty to keep the current one">{% endcall %}
+  {% call row('current_password', 'Current password') %}<input type="password" id="f-current_password" name="current_password" autocomplete="current-password" placeholder="only to set a new one">{% endcall %}
   {{ check('auth_disabled_for_local', 'No login from the local network', 'Only if nothing outside your LAN can reach SceneShelf. Not through a reverse proxy, unless it is in SCENESHELF_TRUSTED_PROXIES.') }}
 </fieldset>
 {% endif %}

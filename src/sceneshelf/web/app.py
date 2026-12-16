@@ -247,6 +247,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             target = local_target(parts.path + (f"?{parts.query}" if parts.query else ""), default)
         return RedirectResponse(target, status_code=303)
 
+    def logged_in(request: Request) -> bool:
+        """A login from this password: a new password ends every older login, on every device."""
+        return bool(request.session.get("user")) and request.session.get("epoch", 0) == core.settings.auth_epoch
+
+    def log_in(request: Request, username: str) -> None:
+        request.session["user"] = username
+        request.session["epoch"] = core.settings.auth_epoch
+
     def local_without_login(request: Request) -> bool:
         """"No login from the local network": only for a client SceneShelf can be sure of.
 
@@ -274,12 +282,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if path.startswith("/api/"):
             if key_ok:
                 return await call_next(request)
-            if request.session.get("user"):
+            if logged_in(request):
                 return await call_next(request)
             return JSONResponse({"error": "missing or wrong API key"}, status_code=401)
         if not s.auth_username:
             return RedirectResponse(f"{core.env.base_url}/setup", status_code=303)
-        if request.session.get("user") or local_without_login(request):
+        if logged_in(request) or local_without_login(request):
             return await call_next(request)
         return RedirectResponse(f"{core.env.base_url}/login?next={quote(path)}", status_code=303)
 
@@ -301,7 +309,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, "Use at least 8 characters for the password.", "error")
             return RedirectResponse("/setup", status_code=303)
         core.settings_store.save({"auth_username": username.strip(), "auth_password_hash": auth.hash_password(password)})
-        request.session["user"] = username.strip()
+        log_in(request, username.strip())
         flash(request, "Welcome to SceneShelf. Set your folders first.")
         return RedirectResponse("/settings/library", status_code=303)
 
@@ -313,7 +321,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
         s = core.settings
         if username == s.auth_username and auth.verify_password(password, s.auth_password_hash):
-            request.session["user"] = username
+            log_in(request, username)
             return RedirectResponse(local_target(next), status_code=303)
         time.sleep(1)
         flash(request, "Wrong username or password.", "error")
@@ -1218,7 +1226,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         form = await request.form()
         changes: dict = {}
         for key, kind in FIELD_TYPES.items():
-            if key in ("auth_password_hash", "auth_username", "api_key"):
+            if key in ("auth_password_hash", "auth_username", "auth_epoch", "api_key"):
                 continue
             if f"has_{key}" not in form:
                 continue  # field not on this form
@@ -1264,9 +1272,20 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if problem:
             flash(request, problem, "error")
             return back(request)
-        if form.get("new_password"):
-            changes["auth_password_hash"] = auth.hash_password(str(form["new_password"]))
+        new_password = str(form.get("new_password") or "")
+        if new_password:
+            current = core.settings
+            if not auth.verify_password(str(form.get("current_password") or ""), current.auth_password_hash):
+                flash(request, "To set a new password, enter the current one too.", "error")
+                return back(request)
+            if len(new_password) < 8:
+                flash(request, "Use at least 8 characters for the password.", "error")
+                return back(request)
+            changes["auth_password_hash"] = auth.hash_password(new_password)
+            changes["auth_epoch"] = current.auth_epoch + 1
         core.settings_store.save(changes)
+        if "auth_epoch" in changes:
+            log_in(request, core.settings.auth_username)  # this browser stays logged in, all others are out
         if "genre_from_pre_field" in changes:
             core.apply_genre_policy()
         flash(request, "Settings saved.")

@@ -768,6 +768,25 @@ def test_same_site_check_and_redaction_cover_proxies_and_other_key_shapes(client
         assert "SECRET" not in redact(secret), secret
     record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed for https://i/api?apikey=SECRET6", None, None)
     assert "SECRET6" not in RedactingFormatter("%(message)s").format(record)
+
+
+def test_a_new_password_needs_the_current_one_and_ends_other_logins(client):
+    from fastapi.testclient import TestClient
+    from sceneshelf.web.app import create_app
+    other = TestClient(create_app(client.core))
+    assert other.post("/login", data={"username": "u", "password": "password-123"}, follow_redirects=False).status_code == 303
+    assert other.get("/library", follow_redirects=False).status_code == 200
+    form = {"has_discover": "1", "new_password": "a-new-password"}
+    assert "enter the current one" in client.post("/settings", data=form, follow_redirects=True).text
+    assert "at least 8" in client.post("/settings", data={**form, "new_password": "short", "current_password": "password-123"},
+                                       follow_redirects=True).text
+    client.post("/settings", data={**form, "current_password": "password-123"})
+    assert client.get("/library", follow_redirects=False).status_code == 200  # this browser stays in
+    assert other.get("/library", follow_redirects=False).status_code == 303  # the other one has to log in again
+    assert client.post("/settings", data={"has_auth_epoch": "1", "auth_epoch": "0"}).status_code in (200, 303)
+    assert client.core.settings.auth_epoch == 1  # never set from a form
+
+
 def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):
     from sceneshelf.library.safefs import save_under_a_free_name
     folder = client.core.env.db_backup_dir

@@ -149,6 +149,7 @@ class Settings:
     # Access
     auth_username: str = ""
     auth_password_hash: str = ""
+    auth_epoch: int = 0  # raised with every new password: older logins end
     auth_disabled_for_local: bool = False
     api_key: str = field(default_factory=_new_key)
 
