@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -998,22 +999,41 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return RedirectResponse("/missing", status_code=303)
 
     # -- pre database --------------------------------------------------------------------
-    facets_cache: dict = {}
+    facets_lock = threading.Lock()
 
-    def pre_facets() -> dict:
-        """Sections and genres for the filters, A to Z (cached: counting millions of rows takes a second)."""
-        if facets_cache.get("at", 0) > time.time() - 600:
-            return facets_cache
+    def count_facets() -> dict:
         sections = [r["section"] for r in core.db.query(
             "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
         choices = genres.choices([(r["genre"], r["n"]) for r in core.db.query(
             "SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre")])
-        facets_cache.update(
-            at=time.time(),
-            sections=sorted(sections, key=str.casefold),
-            genres=choices,
-            popular=sorted((genre for genre, _ in choices[:14]), key=str.casefold))  # quick chips
-        return facets_cache
+        facets = {"at": time.time(),
+                  "sections": sorted(sections, key=str.casefold),
+                  "genres": choices,
+                  "popular": sorted((genre for genre, _ in choices[:14]), key=str.casefold)}  # quick chips
+        try:
+            core.state_set("predb.facets", facets)
+        except sqlite3.OperationalError:
+            pass  # a long import holds the database: the next page counts again
+        return facets
+
+    def recount_facets() -> None:
+        try:
+            count_facets()
+        finally:
+            facets_lock.release()
+
+    def pre_facets() -> dict:
+        """Sections and genres for the filters, A to Z.
+
+        Counting millions of rows takes seconds while the disk is cold, so the last count is kept, also
+        over a restart. Once it is 10 minutes old, it is renewed in the background and no page waits for it.
+        """
+        facets = core.state_get("predb.facets") or {}
+        if not facets.get("sections"):
+            return count_facets()
+        if facets["at"] < time.time() - 600 and facets_lock.acquire(blocking=False):
+            threading.Thread(target=recount_facets, name="sceneshelf-facets", daemon=True).start()
+        return facets
 
     @app.get("/genres", response_class=HTMLResponse)
     def genre_list(request: Request, of: str = ""):

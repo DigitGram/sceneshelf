@@ -213,3 +213,24 @@ def test_the_combined_section_is_eight_hours_early(client, tmp_path):
     assert times["C-D-WEB-2018-G"] == utc("2018-02-27T12:30:00")
     entry = PreDatabase._entry({"rlsname": "A-B-WEB-2018-G", "section": "MP3/FLAC", "id": 1, "hash": "x", "ctime": stored})
     assert entry.pretime == times["A-B-WEB-2018-G"]
+
+
+def test_the_filter_lists_never_keep_a_page_waiting(client):
+    core = client.core
+
+    def add(section, start):
+        with core.db.tx() as conn:
+            conn.executemany("INSERT INTO pre(name, section, pretime, source) VALUES(?,?,1500000000,'dump')",
+                             [(f"A{i}-B-WEB-2017-G", section) for i in range(start, start + 100)])
+
+    add("MP3", 0)
+    assert 'value="MP3"' in client.get("/predb").text
+    add("FLAC", 100)
+    assert 'value="FLAC"' not in client.get("/predb").text  # the kept lists
+    core.state_set("predb.facets", {**core.state_get("predb.facets"), "at": 0})
+    assert 'value="FLAC"' not in client.get("/predb").text  # old, but shown at once
+    for _ in range(100):
+        if "FLAC" in core.state_get("predb.facets")["sections"]:
+            break
+        time.sleep(0.05)
+    assert 'value="FLAC"' in client.get("/predb").text
