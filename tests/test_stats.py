@@ -1,8 +1,9 @@
-"""The PreDB statistics and the kept NFOs."""
+"""The PreDB statistics, the kept NFOs and the sync after an import."""
 
 import html
 import time
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
@@ -133,3 +134,23 @@ def test_an_nfo_is_fetched_once_and_then_opens_offline(client, monkeypatch):
     core.settings_store.save({"nfo_store": False})
     core.find_nfo("Not-Kept-WEB-2025-Z"), core.find_nfo("Not-Kept-WEB-2025-Z")
     assert asked.count("Not-Kept-WEB-2025-Z") == 2
+
+
+def test_sync_goes_on_where_an_imported_dump_ends(client, tmp_path):
+    core, now = client.core, int(time.time())
+    core.settings_store.save({"predb_sections": ["MP3", "FLAC"]})
+    core.state_set("predatabase_latest.MP3", now - 60)  # a sync before the import
+    job = SimpleNamespace(progress=lambda *_: None)
+
+    def import_dump(end):
+        path = tmp_path / f"{end}.sql"
+        path.write_bytes(b"INSERT INTO `predb` VALUES\n(%d,'MP3','A-B%d-WEB-2026-G','G',0,NULL,NULL,%d,1,1,NULL),"
+                         b"(1,'MP3','Wrong-Date-WEB-2026-G','G',1,NULL,NULL,2147483640,1,1,NULL);\n" % (end, end, end))
+        core.import_predb_dump(path, job)
+        return [now - core.state_get(f"predatabase_latest.{s}") for s in ("MP3", "FLAC")]
+    assert all(89 * 86400 < ago < 91 * 86400 for ago in import_dump(now - 900 * 86400))
+    core.db.execute("DELETE FROM pre")
+    core.state_set("predatabase_latest.MP3", now - 60)
+    core.state_set("predatabase_latest.FLAC", now - 50 * 86400)
+    mp3, flac = import_dump(now - 30 * 86400)
+    assert 29 * 86400 < mp3 < 31 * 86400 and flac == 50 * 86400

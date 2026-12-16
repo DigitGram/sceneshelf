@@ -1388,8 +1388,23 @@ class SceneShelf:
         count = self.pre.import_predb_dump(path, sections, lambda f, m: job.progress(f, m), start, save,
                                            field_genres=self.settings.genre_from_pre_field)
         done()
+        self._sync_from_the_dumps_end(sections)
         self.event("info", "predb", _("imported %(count)s releases from %(name)s", count=count, name=path.name))
         return _("%(count)s releases imported", count=count)
+
+    DUMP_GAP_DAYS = 90
+
+    def _sync_from_the_dumps_end(self, sections: set[str]) -> None:
+        """Let the next predataba.se sync start where the dump ends: earlier syncs began later than that."""
+        now = int(time.time())
+        newest = self.db.scalar("SELECT MAX(pretime) FROM pre WHERE source='dump' AND pretime <= ?", (now,))
+        if not newest:
+            return
+        start = max(newest, now - self.DUMP_GAP_DAYS * 86400)
+        for section in sections:
+            key = f"predatabase_latest.{section}"
+            if start < int(self.state_get(key) or now):
+                self.state_set(key, start)
 
     def import_old_pres(self, path: Path, job: Job) -> str:
         """Fill the PreDB's gaps from an older dump or day list."""
