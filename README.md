@@ -231,7 +231,7 @@ Everything is set in the web interface and stored in `config/sceneshelf.db`. Env
 | `TZ` | `UTC` | Time zone for dates in folder names. |
 | `UMASK` | `002` | Permission mask for new files and folders. |
 | `SCENESHELF_PORT` | `7979` | Port of the web interface. |
-| `SCENESHELF_BASE_URL` | | Path prefix behind a reverse proxy, e.g. `/sceneshelf`. |
+| `SCENESHELF_BASE_URL` | | Path prefix behind a reverse proxy, e.g. `/sceneshelf`. The proxy has to remove the prefix before it passes a request on (in Traefik a `StripPrefix` middleware, in nginx a `proxy_pass` address that ends in `/`). With it set, open SceneShelf through the proxy, not on its own port. |
 | `SCENESHELF_TRUSTED_PROXIES` | | IP addresses or ranges (`172.18.0.0/16`) of your reverse proxies, comma-separated (`*` is ignored). Only their `X-Forwarded-For` is believed; without it, a request through a proxy never counts as local for **No login from the local network**. Neither does a request from the proxy itself that has no `X-Forwarded-For`. |
 | `SCENESHELF_FORCE_POLLING` | | `1` to watch the inbox by polling. |
 | `SCENESHELF_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |

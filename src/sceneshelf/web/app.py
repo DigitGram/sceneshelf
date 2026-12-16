@@ -167,6 +167,34 @@ class BodyLimit:
                 raise
 
 
+class BasePath:
+    """Behind a reverse proxy at a path (SCENESHELF_BASE_URL): every local redirect gets the prefix.
+
+    Routes redirect to paths such as "/missing"; this keeps them right without each one knowing the prefix.
+    """
+
+    def __init__(self, app, base: str):
+        self.app, self.base = app, base.encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.base:
+            return await self.app(scope, receive, send)
+
+        async def prefixed(message):
+            if message["type"] == "http.response.start":
+                headers = []
+                for name, value in message.get("headers", []):
+                    if (name.lower() == b"location" and value.startswith(b"/") and not value.startswith(b"//")
+                            and value != self.base and not value.startswith(self.base + b"/")
+                            and not value.startswith(self.base + b"?")):
+                        value = self.base + value
+                    headers.append((name, value))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, prefixed)
+
+
 def local_target(target: str | None, default: str = "/") -> str:
     """Only a path on this server: never //other.site or a full address (open redirect)."""
     return target if target and target.startswith("/") and not target.startswith(("//", "/\\")) else default
@@ -358,6 +386,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        base = core.env.base_url
+        if base and (path == base or path.startswith(base + "/")):  # uvicorn puts the prefix into the path
+            path = path[len(base):] or "/"
         s = core.settings
         key = request.headers.get("x-api-key") or request.query_params.get("apikey")
         key_ok = bool(key and s.api_key and hmac.compare_digest(key.encode(), s.api_key.encode()))
@@ -381,6 +412,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="sceneshelf", same_site="lax",
                        max_age=30 * 86400)
     app.add_middleware(SecureCookie)
+    app.add_middleware(BasePath, base=core.env.base_url)
     slack = 64 * 1024  # the form around the file
     app.add_middleware(BodyLimit, limits={"/predb/upload": 1024 ** 3 + slack, "/backups/upload": backups.MAX_UPLOAD + slack,
                                           "/predb-backups/upload": 16 * 1024 ** 3 + slack})

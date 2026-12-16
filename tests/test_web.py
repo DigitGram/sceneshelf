@@ -808,6 +808,27 @@ def test_uploads_are_limited_while_they_arrive_and_zip_bombs_refused(client, tmp
         raise AssertionError("an oversized member must be refused")
 
 
+def test_sceneshelf_works_behind_a_proxy_at_a_path(tmp_path, release):
+    from fastapi.testclient import TestClient
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    from sceneshelf.web.app import create_app
+    core = SceneShelf(Env(config_dir=tmp_path / "config", base_url="/shelf"))
+    c = TestClient(create_app(core), root_path="/shelf")
+    r = c.get("/shelf/library", follow_redirects=False)
+    assert r.headers["location"] == "/shelf/setup"
+    r = c.post("/shelf/setup", data={"username": "u", "password": "password-123"}, follow_redirects=False)
+    assert r.headers["location"] == "/shelf/settings/library"
+    assert c.get("/shelf/library", follow_redirects=False).status_code == 200
+    c.cookies.clear()
+    r = c.get("/shelf/library", follow_redirects=False)
+    assert r.headers["location"] == "/shelf/login?next=/library"
+    r = c.post("/shelf/login", data={"username": "u", "password": "password-123", "next": "/library"}, follow_redirects=False)
+    assert r.headers["location"] == "/shelf/library"
+    assert c.get("/shelf/api/v1/health").status_code == 200
+    assert c.get(f"/shelf/api/v1/status?apikey={core.settings.api_key}").status_code == 200
+
+
 def test_a_real_server_believes_only_its_trusted_proxy(client, tmp_path):
     import socket
     import threading
