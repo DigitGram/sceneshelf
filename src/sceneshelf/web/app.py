@@ -404,7 +404,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if path.startswith("/api/"):
             if key_ok:
                 return await call_next(request)
-            if logged_in(request):
+            # The pages ask for the running tasks here too: whoever may open them may ask.
+            if logged_in(request) or local_without_login(request):
                 return await call_next(request)
             return JSONResponse({"error": "missing or wrong API key"}, status_code=401)
         if not s.auth_username:

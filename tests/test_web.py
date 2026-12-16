@@ -684,12 +684,14 @@ def test_no_login_from_the_lan_only_for_clients_it_can_be_sure_of(client):
     from sceneshelf.web.app import create_app
     lan = TestClient(create_app(client.core), client=("192.168.1.20", 50000))
     assert lan.get("/library", follow_redirects=False).status_code == 200
+    assert lan.get("/api/v1/status").status_code == 200  # the running tasks in the sidebar
     # A forwarded request from an unknown proxy: the real client is unknown, so a login is needed.
     for header in ({"X-Forwarded-For": "127.0.0.1"}, {"X-Real-IP": "10.0.0.2"}, {"Forwarded": "for=127.0.0.1"}):
         r = lan.get("/library", headers=header, follow_redirects=False)
         assert r.status_code == 303 and "/login" in r.headers["location"], header
     outside = TestClient(create_app(client.core), client=("93.184.216.34", 50000))
     assert outside.get("/library", follow_redirects=False).status_code == 303
+    assert outside.get("/api/v1/status").status_code == 401
 
 
 def test_forms_from_other_sites_are_refused(client):
