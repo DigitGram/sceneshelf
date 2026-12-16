@@ -10,6 +10,7 @@ from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.sources import dumps
+from sceneshelf.sources.predatabase import PreDatabase
 from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
 
 from .conftest import NAME, NFO_TEXT, mysql_compress
@@ -322,6 +323,17 @@ def test_dump_rows_split_across_chunks(tmp_path, monkeypatch):
     path.write_bytes(data)
     rows = list(dumps.iter_predb(path, {"MP3"}))
     assert [r.id for r in rows] == list(range(50))
+
+
+def test_combined_section_is_settled_by_the_name(tmp_path):
+    names = [b"A-B-WEB-2017-G", b"A-B-CD-FLAC-2017-G", b"A-B-24BIT-WEBFLAC-2018-G", b"Flac-Off-WEB-2018-G"]
+    rows = b",".join(b"(%d,'MP3/FLAC','%s','G',0,NULL,NULL,1510000000,1,1,NULL)" % (i, n) for i, n in enumerate(names))
+    path = tmp_path / "p.sql"
+    path.write_bytes(b"INSERT INTO `predb` VALUES\n" + rows + b",(9,'TV/X264','S-G','G',0,NULL,NULL,1510000000,1,1,NULL);\n")
+    assert [r.section for r in dumps.iter_predb(path, {"MP3", "FLAC"})] == ["MP3", "FLAC", "FLAC", "MP3"]
+    assert [r.id for r in dumps.iter_predb(path, {"FLAC"})] == [1, 2]
+    entry = PreDatabase._entry({"rlsname": "A-B-WEB-2017-G", "section": "MP3/FLAC", "id": 1, "hash": "x"})
+    assert entry.section == "MP3"
 
 
 def test_job_runner(db):

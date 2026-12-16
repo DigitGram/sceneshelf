@@ -105,3 +105,17 @@ def is_music_name(name: str) -> bool:
     """Cheap plausibility check for a scene music folder name."""
     rel = parse(name)
     return bool(rel.group and rel.year and rel.artist)
+
+
+_FLAC_NAME = re.compile(r"-(?:WEB)?FLAC-", re.I)
+
+
+def single_section(section: str, name: str) -> str:
+    """The section in capitals; the release name settles a combined one.
+
+    predataba.se files most music pres of August 2017 to May 2019 under "MP3/FLAC".
+    """
+    section = section.upper()
+    if set(section.split("/")) == {"MP3", "FLAC"}:
+        return "FLAC" if _FLAC_NAME.search(name) else "MP3"
+    return section

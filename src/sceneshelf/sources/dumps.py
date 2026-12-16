@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
+from ..scene.names import single_section
+
 CHUNK = 8 * 1024 * 1024
 MAX_TAIL = 64 * 1024 * 1024
 ProgressFn = Callable[[int, int], None]
@@ -143,11 +145,14 @@ def iter_predb(path: Path, sections: set[str], progress: ProgressFn | None = Non
     with stream:
         for m in iter_rows(stream, PREDB_ROW, progress, total, start, on_chunk):
             # "MP3" also keeps sub-sections such as "MP3-WEB".
-            if m.group(2).upper().split(b"-", 1)[0] not in wanted and m.group(2).upper() not in wanted:
+            section = m.group(2).upper()
+            if b"/" in section:  # "MP3/FLAC": the name tells which
+                section = single_section(section.decode(), unescape(m.group(3)) or "").encode()
+            if section.split(b"-", 1)[0] not in wanted and section not in wanted:
                 continue
             yield PreRow(
                 id=int(m.group(1)),
-                section=m.group(2).decode().upper(),
+                section=section.decode(),
                 name=unescape(m.group(3)) or "",
                 group=unescape(m.group(4)) or "",
                 nuked=float(m.group(5)) != 0,
@@ -378,22 +383,24 @@ def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = 
         columns = _old_columns(head, table) if table and not _DAY_LINE.search(head[:64 * 1024]) else None
         if columns is None:
             for m in iter_rows(stream, _DAY_LINE, progress, total, start, on_chunk):
-                section, cleaned = unescape(m.group(3)) or "", clean_name(unescape(m.group(2)) or "")
+                cleaned = clean_name(unescape(m.group(2)) or "")
+                section = single_section(unescape(m.group(3)) or "", cleaned[0] if cleaned else "")
                 noon = _noon(m.group(1).decode())
                 # nZEDb's list cuts some names before the group ("...-CD-FLAC-1998"): no scene name.
                 if cleaned and noon and _wanted(section, wanted) and not _CUT.search(cleaned[0]):
-                    yield OldPre(cleaned[0], section.upper(), _group(cleaned[0]), noon, False, genre=cleaned[1])
+                    yield OldPre(cleaned[0], section, _group(cleaned[0]), noon, False, genre=cleaned[1])
             return
         row_re = re.compile(rb"\(" + rb",".join([_FIELD] * len(columns)) + rb"\)", re.S)
         for m in iter_rows(stream, row_re, progress, total, start, on_chunk):
             row = dict(zip(columns, (unescape(v) for v in m.groups())))
-            cleaned, section = clean_name(_first(row, NAME_COLUMNS) or ""), _first(row, SECTION_COLUMNS) or ""
+            cleaned = clean_name(_first(row, NAME_COLUMNS) or "")
+            section = single_section(_first(row, SECTION_COLUMNS) or "", cleaned[0] if cleaned else "")
             when = _time(_first(row, TIME_COLUMNS))
             if not cleaned or not when or not _wanted(section, wanted):
                 continue
             name = cleaned[0]
             nuke = (row.get("nuked") or row.get("nuke") or row.get("status") or "").lower()
-            yield OldPre(name, section.upper(), row.get("grp") or row.get("group") or _group(name), when[0], when[1],
+            yield OldPre(name, section, row.get("grp") or row.get("group") or _group(name), when[0], when[1],
                          size=_number(row.get("size")), files=int(_number(row.get("files")) or 0) or None,
                          nuked=nuke not in ("", "0", "no", "unnuked"), reason=row.get("reason") or None,
                          genre=row.get("genre") or cleaned[1])

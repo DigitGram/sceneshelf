@@ -27,6 +27,7 @@ import httpx
 
 from ..i18n import _
 from ..scene import nfo as nfo_text
+from ..scene.names import single_section
 from ..predb import timefix
 from . import http
 
@@ -69,7 +70,7 @@ class PreDatabase:
         status = int(item.get("status") or 0)
         return PreEntry(
             name=item["rlsname"],
-            section=(item.get("section") or "").upper(),
+            section=single_section(item.get("section") or "", item["rlsname"]),
             group=item.get("grp") or "",
             pretime=timefix.fix(int(item.get("ctime") or 0)),
             size=item.get("size"),
