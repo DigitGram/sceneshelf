@@ -5,7 +5,12 @@ means the artist's next album: the first one that comes out after the request,
 or in the two weeks before it.
 
 Sources are the scene (the pre shows up in the PreDB and Usenet fetches it),
-P2P (Soulseek through slskd) or both, whichever comes first. A P2P copy goes
+P2P (Soulseek through slskd) or both, whichever comes first.
+
+A request can also name one exact scene release. Then only that name counts:
+Usenet searches for it, Soulseek takes only a folder of exactly that name
+(with its NFO and SFV), and the download goes through the inbox like any
+scene release, so it is checked before it reaches the library. A P2P copy goes
 into its own folder, ``P2P/<artist>/<artist> - <title> (<year>)``, and with
 "keep scene" it moves to the trash folder once the scene release is in the
 library. Nothing is ever deleted.
@@ -33,7 +38,7 @@ GRACE = 14 * 86400  # "the next album" also covers one that came out shortly bef
 SEARCH_EVERY = 6 * 3600  # Soulseek and Usenet are asked at most this often per request
 SOURCES = {"both": "Scene or P2P", "scene": "Scene only", "p2p": "P2P only"}  # both: whichever comes first
 FORMATS = ("MP3", "FLAC")
-OPEN = ("waiting", "scene-found", "scene-grabbed", "p2p-loading", "choose", "p2p")
+OPEN = ("waiting", "scene-found", "scene-grabbed", "p2p-loading", "choose", "p2p", "inbox")
 
 
 @dataclass(slots=True)
@@ -56,13 +61,14 @@ class AlbumRequest:
     p2p_path: str | None
     searched_at: int | None
     created_at: int
+    exact_name: str | None = None
 
     @classmethod
     def from_row(cls, row) -> "AlbumRequest":
         return cls(row["id"], row["artist"], row["title"], row["source"], row["format"], bool(row["keep_scene"]),
                    row["state"], row["note"], row["found_title"], row["tracks"], row["released"], row["scene_name"],
                    row["p2p_user"], row["p2p_folder"], json.loads(row["p2p_files"] or "[]"), row["p2p_path"],
-                   row["searched_at"], row["created_at"])
+                   row["searched_at"], row["created_at"], row["exact_name"])
 
     @property
     def album(self) -> str | None:
@@ -163,6 +169,10 @@ def find_scene(db: Database, req: AlbumRequest) -> dict | None:
 
 def library_scene(db: Database, req: AlbumRequest) -> dict | None:
     """The scene release of the request, once it is in the library (never a P2P copy)."""
+    if req.exact_name:
+        row = db.one("SELECT id, name, path, pretime FROM releases WHERE location='library' AND origin IS NULL "
+                     "AND name=? COLLATE NOCASE", (req.exact_name,))
+        return dict(row) if row else None
     words = ascii_words(req.artist)
     if not words:
         return None
@@ -228,6 +238,30 @@ def pick_folder(candidates: list, artist: str, title: str, fmt: str, tracks: int
         return None, plausible
     sure.sort(key=lambda t: t[:3], reverse=True)
     return sure[0][3], plausible
+
+
+def exact_release_name(text: str) -> str:
+    """A scene release name as typed or pasted, or ValueError: "Mgla-Age_Of_Excuse-WEB-2019-GRP"."""
+    name = text.strip().strip("/\\")
+    if not name:
+        return ""
+    if any(c.isspace() for c in name) or "/" in name or "\\" in name:
+        raise ValueError("a scene release name has no spaces or slashes, such as Mgla-Age_Of_Excuse-WEB-2019-GRP")
+    if not names.is_music_name(name):
+        raise ValueError(f"{name} does not look like a scene release name (artist, title, year and group)")
+    return name
+
+
+def pick_exact(candidates: list, name: str) -> tuple[object | None, int]:
+    """The Soulseek folder named exactly like the release, and how many folders had that name at all.
+
+    It must hold music and no locked files. A user with a free slot comes first, then the fuller folder.
+    """
+    wanted = name.lower()
+    same = [c for c in candidates if PureWindowsPath(c.folder).name.lower() == wanted]
+    usable = [c for c in same if c.audio and not any(f.get("isLocked") for f in c.files)]
+    usable.sort(key=lambda c: (c.free_slot, len(c.files)), reverse=True)
+    return (usable[0] if usable else None), len(same)
 
 
 def transfer_state(transfers: list[dict], wanted: list[str]) -> tuple[str, float]:

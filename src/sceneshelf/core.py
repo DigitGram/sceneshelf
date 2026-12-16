@@ -1046,19 +1046,32 @@ class SceneShelf:
 
     # -- requests ------------------------------------------------------------------
     def add_request(self, artist: str, title: str = "", source: str = "both", fmt: str = "MP3",
-                    keep_scene: bool = True) -> int:
+                    keep_scene: bool = True, exact: str = "") -> int:
+        """A new request. With ``exact`` (a scene release name) only that release counts; it sets artist,
+        album and format itself."""
+        exact = reqs.exact_release_name(exact)
+        if exact:
+            parsed = names_mod.parse(exact)
+            artist, title, keep_scene = parsed.artist, parsed.title, False
+            fmt = "FLAC" if reqs.is_flac(exact) else "MP3"
+            if self.db.one("SELECT 1 FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (exact,)):
+                raise ValueError(f"{exact} is already in your library")
         artist, title = artist.strip(), title.strip()
         if not artist:
-            raise ValueError("a request needs an artist")
+            raise ValueError("a request needs an artist or a scene release name")
         for other in reqs.open_requests(self.db):
-            if reqs.same_artist(artist, other.artist) and fold_name(title) == fold_name(other.title or ""):
+            if exact or other.exact_name:
+                if exact and other.exact_name and exact.lower() == other.exact_name.lower():
+                    raise ValueError(f"{exact} is already requested")
+            elif reqs.same_artist(artist, other.artist) and fold_name(title) == fold_name(other.title or ""):
                 raise ValueError(f"{artist} - {title or 'the next album'} is already requested")
         source = source if source in reqs.SOURCES else "both"
         fmt = fmt.upper() if fmt.upper() in reqs.FORMATS else "MP3"
         now = int(time.time())
-        cur = self.db.execute("INSERT INTO requests(artist, title, source, format, keep_scene, created_at, updated_at) "
-                              "VALUES(?,?,?,?,?,?,?)", (artist, title or None, source, fmt, int(keep_scene), now, now))
-        self.event("info", "requests", f"new request: {artist} - {title or 'the next album'}")
+        cur = self.db.execute("INSERT INTO requests(artist, title, source, format, keep_scene, exact_name, created_at, "
+                              "updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                              (artist, title or None, source, fmt, int(keep_scene), exact or None, now, now))
+        self.event("info", "requests", f"new request: {exact or artist + ' - ' + (title or 'the next album')}")
         return int(cur.lastrowid)
 
     def check_requests(self, job: Job | None = None, network: bool = True) -> str:
@@ -1080,7 +1093,7 @@ class SceneShelf:
         return f"{len(open_)} open request{'s' if len(open_) != 1 else ''} looked at, {done} done"
 
     def _check_request(self, req: reqs.AlbumRequest, network: bool) -> str:
-        label = f"{req.artist} - {req.album or 'the next album'}"
+        label = req.exact_name or f"{req.artist} - {req.album or 'the next album'}"
         # 1. The scene release is in the library: done, and the P2P copy makes room.
         scene = reqs.library_scene(self.db, req)
         if scene:
@@ -1093,6 +1106,12 @@ class SceneShelf:
             return "done"
         if not network:
             return req.state
+        if req.state == "inbox":  # fetched from Soulseek: the inbox import checks it and sorts it in
+            row = self.db.one("SELECT status FROM releases WHERE location='inbox' AND name=? COLLATE NOCASE",
+                              (req.exact_name,))
+            if row and row["status"] in ("attention", "error"):
+                reqs.update(self.db, req.id, note="the check found damaged or missing files: see the inbox")
+            return req.state
         now = int(time.time())
         due = not req.searched_at or now - req.searched_at >= reqs.SEARCH_EVERY
         # 2. The scene: the pre shows up in the PreDB, Usenet fetches it.
@@ -1102,18 +1121,21 @@ class SceneShelf:
             req = reqs.load(self.db, req.id)
             due = True
         if req.wants_scene and req.state != "scene-grabbed":
-            pre = reqs.find_scene(self.db, req) if not req.scene_name else {"name": req.scene_name}
+            if req.exact_name:  # searched for by name, whether the PreDB knows it or not
+                pre = {"name": req.scene_name or req.exact_name}
+            else:
+                pre = reqs.find_scene(self.db, req) if not req.scene_name else {"name": req.scene_name}
             fresh = False
             if pre:
                 found = names_mod.parse(pre["name"]).title
                 if not req.scene_name:
                     fresh = True
+                    news = f"looking for {pre['name']}" if req.exact_name else f"the pre is out: {pre['name']}"
                     self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
                                     (pre["name"], "wanted", "requested", now))
                     reqs.update(self.db, req.id, scene_name=pre["name"], found_title=req.found_title or found,
-                                state="scene-found" if req.state in ("waiting", "choose") else req.state,
-                                note=f"the pre is out: {pre['name']}")
-                    self.event("info", "requests", f"the pre is out: {pre['name']}", label)
+                                state="scene-found" if req.state in ("waiting", "choose") else req.state, note=news)
+                    self.event("info", "requests", news, label)
                     req = reqs.load(self.db, req.id)
                 if req.state == "p2p-loading":
                     pass  # the Soulseek download came first; Usenet gets its turn once it is in the library
@@ -1123,11 +1145,14 @@ class SceneShelf:
                             reqs.update(self.db, req.id, state="scene-grabbed", searched_at=now,
                                         note=f"sent to the Usenet downloader: {req.scene_name}")
                             return "scene-grabbed"
-                        reqs.update(self.db, req.id, searched_at=now, note=f"the pre is out ({req.scene_name}), "
-                                                                         "but no Usenet indexer has it yet")
+                        reqs.update(self.db, req.id, searched_at=now,
+                                    note=f"no Usenet indexer has {req.scene_name} yet" if req.exact_name else
+                                    f"the pre is out ({req.scene_name}), but no Usenet indexer has it yet")
                 elif req.state == "scene-found":
-                    reqs.update(self.db, req.id, note=f"the pre is out ({req.scene_name}); it is on the wanted list, "
-                                                      "fetch it by hand (no Usenet set up)")
+                    reqs.update(self.db, req.id, note=f"{req.scene_name} is on the wanted list, fetch it by hand "
+                                                      "(no Usenet set up)" if req.exact_name else
+                                f"the pre is out ({req.scene_name}); it is on the wanted list, "
+                                "fetch it by hand (no Usenet set up)")
             if not pre and req.state == "waiting" and req.note is None:
                 reqs.update(self.db, req.id, note="no pre in the PreDB yet")
         # 3. P2P through Soulseek: a download running, or time to search.
@@ -1143,6 +1168,8 @@ class SceneShelf:
         if not due:
             return req.state
         reqs.update(self.db, req.id, searched_at=now)
+        if req.exact_name:
+            return self._search_exact_p2p(req, client)
         album = None
         if not req.album or req.tracks is None:
             album = self._itunes_album(req)
@@ -1172,6 +1199,16 @@ class SceneShelf:
         self.start_p2p_download(req.id, pick)
         return "p2p-loading"
 
+    def _search_exact_p2p(self, req: reqs.AlbumRequest, client) -> str:
+        """Soulseek, for one exact release: only a folder of exactly that name, never a guess."""
+        pick, same = reqs.pick_exact(client.find_release(req.exact_name), req.exact_name)
+        if pick is None:
+            reqs.update(self.db, req.id, note=f"{req.exact_name} is on Soulseek, but only with locked or no music "
+                                              "files" if same else f"{req.exact_name} is not on Soulseek yet")
+            return req.state
+        self.start_p2p_download(req.id, pick)
+        return "p2p-loading"
+
     def start_p2p_download(self, request_id: int, candidate) -> None:
         """Queue a Soulseek folder in slskd for a request (picked by SceneShelf or by you)."""
         client = self.slskd()
@@ -1183,7 +1220,7 @@ class SceneShelf:
                     note=f"downloading from {candidate.username}: {candidate.folder}")
         req = reqs.load(self.db, request_id)
         self.event("info", "requests", f"Soulseek download from {candidate.username}: {candidate.folder}",
-                   f"{req.artist} - {req.album}")
+                   req.exact_name or f"{req.artist} - {req.album}")
 
     def _follow_p2p_download(self, req: reqs.AlbumRequest, client, label: str) -> str:
         state, progress = reqs.transfer_state(client.transfers(req.p2p_user), req.p2p_files)
@@ -1204,6 +1241,11 @@ class SceneShelf:
             reqs.update(self.db, req.id, note="downloaded, but the folder is not in the inbox: slskd's download "
                                               "folder has to be one of the inbox folders")
             return req.state
+        if req.exact_name:  # the scene release itself: checked and sorted in like any other
+            reqs.update(self.db, req.id, state="inbox", p2p_path=None,
+                        note=f"downloaded from {req.p2p_user}; the inbox import checks it and sorts it in")
+            self.event("info", "requests", f"downloaded from Soulseek into the inbox: {folder}", label)
+            return "inbox"
         return self._import_p2p(req, folder, label)
 
     def _import_p2p(self, req: reqs.AlbumRequest, folder: Path, label: str) -> str:

@@ -766,7 +766,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     # -- requests ----------------------------------------------------------------------
     REQUEST_STATES = {"waiting": ("waiting", "queued"), "scene-found": ("pre is out", "wanted"),
                       "scene-grabbed": ("Usenet", "grabbed"), "p2p-loading": ("downloading", "running"),
-                      "choose": ("choose a folder", "attention"), "p2p": ("P2P copy", "p2p"), "done": ("done", "done")}
+                      "choose": ("choose a folder", "attention"), "p2p": ("P2P copy", "p2p"),
+                      "inbox": ("in the inbox", "info"), "done": ("done", "done")}
 
     @app.get("/requests", response_class=HTMLResponse)
     def requests_page(request: Request):
@@ -781,15 +782,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                       prefill_title=request.query_params.get("title", ""))
 
     @app.post("/requests")
-    def request_add(request: Request, artist: str = Form(...), title: str = Form(""), source: str = Form("both"),
-                    format: str = Form("MP3"), keep_scene: str = Form("")):
+    def request_add(request: Request, artist: str = Form(""), title: str = Form(""), source: str = Form("both"),
+                    format: str = Form("MP3"), keep_scene: str = Form(""), exact: str = Form("")):
         try:
-            rid = core.add_request(artist, title, source, format, bool(keep_scene))
+            rid = core.add_request(artist, title, source, format, bool(keep_scene), exact)
         except ValueError as exc:
             flash(request, str(exc), "error")
             return back(request, "/requests")
         core.jobs.submit("requests", "Look after requests", core.check_requests, key=str(rid))
-        flash(request, f"Request added: {artist.strip()} - {title.strip() or 'the next album'}. "
+        req = album_requests.load(core.db, rid)
+        flash(request, f"Request added: {req.exact_name or req.artist + ' - ' + (req.title or 'the next album')}. "
                        "SceneShelf looks for it now and then every hour.")
         return back(request, "/requests")
 
@@ -882,11 +884,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if not req and not name:
             raise HTTPException(404)
         if req:
-            name = f"{req.artist} - {req.album}"
+            name = req.exact_name or f"{req.artist} - {req.album}"
         pre = core.db.one("SELECT files FROM pre WHERE name=?", (name,)) if not req else None
         expected = (pre["files"] - 3) if pre and pre["files"] and pre["files"] > 3 else None
         try:
-            candidates = client.find(req.artist, req.album, req.tracks or None) if req else client.search(name, expected)
+            if req and req.exact_name:
+                candidates = client.find_release(req.exact_name)
+            elif req:
+                candidates = client.find(req.artist, req.album, req.tracks or None)
+            else:
+                candidates = client.search(name, expected)
         except Exception as exc:
             flash(request, f"slskd: {exc}", "error")
             return back(request)
@@ -916,8 +923,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             except Exception as exc:
                 flash(request, f"slskd: {exc}", "error")
                 return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
-            flash(request, f"Download queued in slskd from {cand.username}. It goes to the P2P folder when it is "
-                           "complete.")
+            req = album_requests.load(core.db, int(name[8:]))
+            flash(request, f"Download queued in slskd from {cand.username}. " + (
+                "The inbox import checks it and sorts it in when it is complete." if req and req.exact_name else
+                "It goes to the P2P folder when it is complete."))
             return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
         try:
             client.download(cand)

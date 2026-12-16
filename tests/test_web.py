@@ -534,6 +534,15 @@ def test_requests_can_be_added_and_removed(client):
     rid = client.core.db.scalar("SELECT id FROM requests")
     client.post(f"/requests/{rid}/delete")
     assert client.core.db.scalar("SELECT COUNT(*) FROM requests") == 0
+    # one exact release: no artist needed, the name shows in the list
+    r = client.post("/requests", data={"artist": "", "exact": "Mgla Age of Excuse"}, follow_redirects=True)
+    assert "no spaces" in r.text and client.core.db.scalar("SELECT COUNT(*) FROM requests") == 0
+    r = client.post("/requests", data={"artist": "", "exact": "Mgla-Age_Of_Excuse-WEB-2019-GRP"}, follow_redirects=True)
+    assert "Request added: Mgla-Age_Of_Excuse-WEB-2019-GRP" in r.text and "exact name" in r.text
+    client.core.check_requests(network=True)  # no Usenet, no Soulseek: it waits on the wanted list
+    assert "pre is out" not in client.get("/requests").text
+    r = client.post("/requests", data={"artist": ""}, follow_redirects=True)
+    assert "needs an artist or a scene release name" in r.text
 
 
 def test_parts_loaded_into_a_page_leave_its_message(client):

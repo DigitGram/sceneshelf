@@ -84,16 +84,21 @@ def test_transfer_states():
 
 class FakeSlskd:
     def __init__(self, found):
-        self.found, self.downloads, self.state = found, [], "InProgress"
+        self.found, self.downloads, self.state, self.searched = found, [], "InProgress", []
 
     def find(self, artist, title, files_expected=None, wait=25.0):
+        return self.found
+
+    def find_release(self, name, wait=25.0):
+        self.searched.append(name)
         return self.found
 
     def download(self, cand):
         self.downloads.append(cand)
 
     def transfers(self, username):
-        return [{"filename": f, "state": self.state, "size": 1000, "bytesTransferred": 1000} for f in FILES]
+        files = [f["filename"] for c in self.downloads for f in c.files] or FILES
+        return [{"filename": f, "state": self.state, "size": 1000, "bytesTransferred": 1000} for f in files]
 
 
 def make_core(tmp_path, release):
@@ -195,3 +200,88 @@ def test_without_a_sure_folder_you_choose(tmp_path, release, monkeypatch):
     req = reqs.load(core.db, rid)
     assert req.state == "choose" and "choose one" in req.note and slskd.downloads == []
     assert Path(release).exists()
+
+
+EXACT = "Mgla-Age_Of_Excuse-WEB-2019-GRP"
+
+
+def scene_folder(name=EXACT, user="frost", locked=False, music=True):
+    folder = f"Music\\Scene\\{name}"
+    files = [f"{folder}\\00-mgla-age_of_excuse-web-2019-grp.nfo", f"{folder}\\00-mgla-age_of_excuse-web-2019-grp.sfv"]
+    files += [f"{folder}\\0{i}-mgla-age_of_excuse_{i}.mp3" for i in range(1, 3)] if music else []
+    return Candidate(user, folder, [{"filename": f, "size": 1000, "isLocked": locked} for f in files], 1.0, True)
+
+
+def test_a_request_can_name_one_exact_release(tmp_path, release, monkeypatch):
+    core = make_core(tmp_path, release)
+    for bad in ("Mgla Age of Excuse", "Mgla", "Music/Mgla-Age_Of_Excuse-WEB-2019-GRP"):
+        try:
+            core.add_request("", "", exact=bad)
+            raise AssertionError(f"{bad} was taken as a release name")
+        except ValueError:
+            pass
+    try:
+        core.add_request("", "", exact=release.name)
+        raise AssertionError("a release already in the library was requested")
+    except ValueError as exc:
+        assert "already in your library" in str(exc)
+
+    rid = core.add_request("ignored", "ignored", "both", "FLAC", True, f" {EXACT} ")
+    req = reqs.load(core.db, rid)
+    assert (req.exact_name, req.artist, req.title, req.format, req.keep_scene) == \
+        (EXACT, "Mgla", "Age Of Excuse", "MP3", False)
+    try:
+        core.add_request("", "", exact=EXACT.lower())
+        raise AssertionError("the same release was requested twice")
+    except ValueError:
+        pass
+    core.add_request("Mgła", "Age of Excuse", "scene")  # asking for the album loosely is a request of its own
+
+    # Usenet looks for the name though the PreDB does not know it, and has nothing yet
+    sent = []
+    monkeypatch.setattr("sceneshelf.core.usenet.make_downloader", lambda s: object())
+    monkeypatch.setattr("sceneshelf.core.usenet.make_indexers", lambda s: [object()])
+    monkeypatch.setattr(core, "grab_usenet", lambda name: sent.append(name) or "not found")
+    # Soulseek: only the folder of exactly that name with music and no locked files, with its NFO and SFV
+    wanted = scene_folder()
+    slskd = FakeSlskd([scene_folder(EXACT + "_INT", "a"), scene_folder(EXACT, "b", locked=True),
+                       scene_folder(EXACT, "c", music=False), wanted, candidate()])
+    monkeypatch.setattr(core, "slskd", lambda: slskd)
+    monkeypatch.setattr(core, "_itunes_album", lambda req: None)
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    assert EXACT in sent and slskd.searched == [EXACT]
+    assert req.state == "p2p-loading" and slskd.downloads == [wanted]
+    assert any(f.endswith(".nfo") for f in req.p2p_files) and any(f.endswith(".sfv") for f in req.p2p_files)
+
+    # done: it waits in the inbox for the import, never as a P2P copy
+    slskd.state = "Completed, Succeeded"
+    got = tmp_path / "inbox" / EXACT
+    got.mkdir()
+    for f in wanted.files:
+        (got / f["filename"].rsplit("\\", 1)[1]).write_bytes(b"x")
+    core.check_requests()
+    req = reqs.load(core.db, rid)
+    assert req.state == "inbox" and req.p2p_path is None and got.is_dir()
+    assert not (release.parent / "P2P").exists()
+
+    # another release of the album does not end it, the very one does
+    for name in ("Mgla-Age_Of_Excuse-CD-2019-OTHER", EXACT):
+        (release.parent / name).mkdir()
+        (release.parent / name / "01-mgla-age_of_excuse.mp3").write_bytes(b"ID3")
+        core.scan()
+        core.check_requests(network=False)
+        assert (reqs.load(core.db, rid).state == "done") == (name == EXACT)
+
+
+def test_finding_an_exact_release_on_soulseek():
+    from sceneshelf.integrations.slskd import Slskd
+    responses = [{"username": "u", "files": [{"filename": f["filename"], "size": 1} for f in scene_folder().files]},
+                 {"username": "v", "files": [{"filename": "Music\\Scene\\Covers\\cover.jpg", "size": 1}]},
+                 {"username": "w", "files": [{"filename": f, "size": 1} for f in FILES]}]
+    client = Slskd("http://slskd", "key")
+    client._search = lambda text, wait: responses
+    found = client.find_release(EXACT)
+    assert [c.username for c in found] == ["u", "w"]  # a folder without music is no release
+    assert len(found[0].files) == 4 and found[0].formats == ["MP3"] and not found[0].other_format
+    assert reqs.pick_exact(found, EXACT.upper()) == (found[0], 1)

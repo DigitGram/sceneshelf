@@ -32,14 +32,19 @@ class Candidate:
         return sum(int(f.get("size") or 0) for f in self.files)
 
     @property
+    def audio(self) -> list[dict]:
+        """The music files (a scene release folder also holds its NFO, SFV, playlist and cover)."""
+        return [f for f in self.files if str(f.get("filename", "")).lower().endswith(AUDIO)]
+
+    @property
     def formats(self) -> list[str]:
         """The audio formats in the folder, such as ["MP3"] or ["MP3", "OGG"]."""
-        return sorted({PureWindowsPath(str(f.get("filename", ""))).suffix.lstrip(".").upper() for f in self.files})
+        return sorted({PureWindowsPath(str(f.get("filename", ""))).suffix.lstrip(".").upper() for f in self.audio})
 
     @property
     def other_format(self) -> bool:
         """Holds audio that is neither MP3 nor FLAC (OGG, WMA, M4A …)."""
-        return any(not str(f.get("filename", "")).lower().endswith(SCENE_FORMATS) for f in self.files)
+        return any(not str(f.get("filename", "")).lower().endswith(SCENE_FORMATS) for f in self.audio)
 
 
 class Slskd:
@@ -65,6 +70,18 @@ class Slskd:
         return self._rank(self._search(text, wait), names.ReleaseName(raw="", artist=artist, title=title),
                           files_expected)
 
+    def find_release(self, name: str, wait: float = 25.0) -> list[Candidate]:
+        """Folders that may be this very scene release, with every file in them (NFO, SFV, playlist, cover).
+
+        Soulseek matches each word anywhere in the path, so the words of the name are the search;
+        folders named exactly like the release come first.
+        """
+        from ..album_requests import ascii_words
+        text = " ".join(ascii_words(name)) or name
+        found = self._rank(self._search(text, wait), names.parse(name), None, every_file=True)
+        exact = [c for c in found if PureWindowsPath(c.folder).name.lower() == name.lower()]
+        return exact + [c for c in found if c not in exact]
+
     def _search(self, text: str, wait: float) -> list[dict]:
         started = self._http.post(f"{self.url}/searches", json={"searchText": text}).json()
         search_id = started["id"]
@@ -85,18 +102,21 @@ class Slskd:
         return [f for d in response.json().get("directories", []) for f in d.get("files", [])]
 
     @staticmethod
-    def _rank(responses: list[dict], parsed: names.ReleaseName, files_expected: int | None) -> list[Candidate]:
+    def _rank(responses: list[dict], parsed: names.ReleaseName, files_expected: int | None,
+              every_file: bool = False) -> list[Candidate]:
         groups: dict[tuple[str, str], Candidate] = {}
         for response in responses:
             for item in response.get("files", []):
                 filename = item.get("filename", "")
-                if not filename.lower().endswith(AUDIO):
+                if not every_file and not filename.lower().endswith(AUDIO):
                     continue
                 folder = str(PureWindowsPath(filename).parent)
                 key = (response["username"], folder)
                 cand = groups.setdefault(key, Candidate(response["username"], folder,
                                                         free_slot=bool(response.get("hasFreeUploadSlot"))))
                 cand.files.append(item)
+        if every_file:  # a folder without music is no release
+            groups = {k: c for k, c in groups.items() if c.audio}
         artist, title = parsed.artist.lower(), parsed.title.lower()
         for cand in groups.values():
             folder = cand.folder.lower().replace("_", " ")

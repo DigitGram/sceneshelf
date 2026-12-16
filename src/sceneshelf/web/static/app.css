@@ -118,6 +118,8 @@ label.field > small, .help { color: var(--muted); font-size: 13px; }
 label.check { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px; cursor: pointer; }
 label.check input { margin-top: 3px; }
 label.check small { display: block; color: var(--muted); font-size: 13px; }
+/* A request for one exact release: the album fields no longer count */
+.request-form:has([name=exact]:not(:placeholder-shown)) .by-album { opacity: .45; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; }
 .fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 @media (max-width: 900px) { .fields.three { grid-template-columns: 1fr; } }

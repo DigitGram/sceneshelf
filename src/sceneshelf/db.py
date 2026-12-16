@@ -201,6 +201,10 @@ SCHEMA = [
     -- 1: a predataba.se time already turned into real UTC (see predb/timefix.py), so it is never moved twice.
     ALTER TABLE pre ADD COLUMN time_fixed INTEGER NOT NULL DEFAULT 0;
     """,
+    """
+    -- a request for one exact scene release: only this name counts, Usenet and Soulseek search for it
+    ALTER TABLE requests ADD COLUMN exact_name TEXT;
+    """,
 ]
 
 

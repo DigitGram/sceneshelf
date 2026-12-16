@@ -11,18 +11,20 @@
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">
     <h2>{{ icon('plus') }} New request</h2>
-    <form method="post" action="{{ base }}/requests">
+    <form method="post" action="{{ base }}/requests" class="request-form">
       <div class="fields two">
-        <label class="field"><span>Artist</span><input type="text" name="artist" required value="{{ prefill_artist }}" placeholder="Mgła" autocomplete="off"></label>
-        <label class="field"><span>Album</span><input type="text" name="title" value="{{ prefill_title }}" placeholder="Empty: the next album" autocomplete="off"></label>
+        <label class="field by-album"><span>Artist</span><input type="text" name="artist" value="{{ prefill_artist }}" placeholder="Mgła" autocomplete="off"></label>
+        <label class="field by-album"><span>Album</span><input type="text" name="title" value="{{ prefill_title }}" placeholder="Empty: the next album" autocomplete="off"></label>
         <label class="field"><span>Source</span><select name="source" data-tip="Scene or P2P: whichever comes first">
           {% for key, label in sources.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
         </select></label>
-        <label class="field"><span>Format</span><select name="format">
+        <label class="field by-album"><span>Format</span><select name="format">
           {% for f in formats %}<option>{{ f }}</option>{% endfor %}
         </select></label>
       </div>
-      <label class="check"><input type="checkbox" name="keep_scene" value="1" checked><span>Replace a P2P copy with the scene release<small>The P2P copy goes to the trash folder as soon as the scene release is in the library.</small></span></label>
+      <label class="field"><span>Or exactly this release</span><input type="text" name="exact" placeholder="Mgla-Age_Of_Excuse-WEB-2019-GRP" autocomplete="off" spellcheck="false">
+        <small>Only a release of this very name counts, on Usenet and on Soulseek. Artist, album and format come from the name.</small></label>
+      <label class="check by-album"><input type="checkbox" name="keep_scene" value="1" checked><span>Replace a P2P copy with the scene release<small>The P2P copy goes to the trash folder as soon as the scene release is in the library.</small></span></label>
       <button class="btn primary">{{ icon('plus') }} Add request</button>
     </form>
   </div>
@@ -33,6 +35,7 @@
       <li><b>P2P:</b> {% if slskd %}SceneShelf searches Soulseek every six hours and takes a folder on its own only when artist, title, format and track count fit. Otherwise you choose.{% else %}set up slskd under Settings, Download Clients.{% endif %}</li>
       <li><b>Where it goes:</b> scene releases into your library as usual, P2P copies into <code>P2P/Artist/Artist - Album (Year)</code>.</li>
       <li><b>Without a title</b> a request means the artist's next album, or one released in the two weeks before.</li>
+      <li><b>Exactly this release:</b> only that name counts. Soulseek folders of exactly that name come in through the inbox, so they are checked like any scene release.</li>
     </ul>
     {% if slskd %}<p class="small muted">slskd's download folder has to be one of your inbox folders, so SceneShelf can pick up what it fetched.</p>{% endif %}
   </div>
@@ -45,15 +48,16 @@
     <thead><tr><th>Album</th><th>Source</th><th>State</th><th>Last news</th><th></th></tr></thead>
     <tbody>
     {% for r in open %}
-    {% set st = states.get(r.state, (r.state, '')) %}
+    {% set st = ('wanted', 'wanted') if r.exact_name and r.state == 'scene-found' else states.get(r.state, (r.state, '')) %}
     <tr>
       <td><b>{{ r.artist }}</b><br><span class="{{ 'muted' if not (r.title or r.found_title) }}">{{ r.title or r.found_title or 'the next album' }}</span>
-        {% if r.released %}<small class="muted"> ({{ r.released }})</small>{% endif %}</td>
-      <td class="small nowrap">{{ {'both': 'Scene or P2P', 'scene': 'Scene', 'p2p': 'P2P'}[r.source] }}, {{ r.format }}{% if r.source == 'both' and r.keep_scene %}<br><span class="muted">scene replaces P2P</span>{% endif %}</td>
+        {% if r.released %}<small class="muted"> ({{ r.released }})</small>{% endif %}
+        {% if r.exact_name %}<br><span class="mono small" data-tip="Only this release counts">{{ r.exact_name|wrap }}</span>{% endif %}</td>
+      <td class="small nowrap">{{ {'both': 'Scene or P2P', 'scene': 'Scene', 'p2p': 'P2P'}[r.source] }}, {{ r.format }}{% if r.exact_name %}<br><span class="muted">exact name</span>{% elif r.source == 'both' and r.keep_scene %}<br><span class="muted">scene replaces P2P</span>{% endif %}</td>
       <td><span class="chip {{ st[1] }}">{{ st[0] }}</span></td>
       <td class="small muted">{{ r.note or 'nothing yet' }}</td>
       <td class="nowrap right">
-        {% if slskd and r.source != 'scene' and (r.title or r.found_title) and r.state not in ('p2p-loading', 'p2p') %}<a class="btn small {{ 'primary' if r.state == 'choose' }}" href="{{ base }}/soulseek?request={{ r.id }}">{{ icon('search') }} Soulseek</a>{% endif %}
+        {% if slskd and r.source != 'scene' and (r.title or r.found_title) and r.state not in ('p2p-loading', 'p2p', 'inbox') %}<a class="btn small {{ 'primary' if r.state == 'choose' }}" href="{{ base }}/soulseek?request={{ r.id }}">{{ icon('search') }} Soulseek</a>{% endif %}
         <form class="inline" method="post" action="{{ base }}/requests/{{ r.id }}/delete" data-confirm="Remove this request?" data-confirm-text="Downloads it started and files it brought stay where they are." data-confirm-ok="Remove" data-confirm-kind="danger"><button class="btn small" aria-label="Remove">{{ icon('x') }}</button></form>
       </td>
     </tr>
@@ -71,7 +75,8 @@
     <tbody>
     {% for r in done %}
     <tr>
-      <td><b>{{ r.artist }}</b><br>{{ r.title or r.found_title or 'the next album' }}</td>
+      <td><b>{{ r.artist }}</b><br>{{ r.title or r.found_title or 'the next album' }}
+        {% if r.exact_name %}<br><span class="mono small">{{ r.exact_name|wrap }}</span>{% endif %}</td>
       <td class="small muted">{{ r.note or '' }}</td>
       <td class="right"><form class="inline" method="post" action="{{ base }}/requests/{{ r.id }}/delete"><button class="btn small" aria-label="Remove from the list">{{ icon('x') }}</button></form></td>
     </tr>
