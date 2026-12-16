@@ -205,6 +205,14 @@ SCHEMA = [
     -- a request for one exact scene release: only this name counts, Usenet and Soulseek search for it
     ALTER TABLE requests ADD COLUMN exact_name TEXT;
     """,
+    # the release name of a folder that is not named like it (NULL: none was found)
+    """
+    CREATE TABLE release_name (
+        folder TEXT PRIMARY KEY,
+        name TEXT,
+        fetched_at INTEGER NOT NULL
+    );
+    """,
 ]
 
 

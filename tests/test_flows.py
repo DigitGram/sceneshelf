@@ -1445,6 +1445,9 @@ def test_tracks_the_reference_lacks_stay_but_leftovers_go_to_the_trash(tmp_path,
     class NoSrrdb(FakeSrrdb):
         def details(self, name):
             return None  # srrdb does not know it: the release's own SFV is the reference
+
+        def search(self, *words):
+            return []
     monkeypatch.setattr(core, "srrdb", lambda: NoSrrdb({}, []))
     (release / "03-bonus-track-grp.mp3").write_bytes(b"ID3" + b"x" * 500)  # a track the SFV misses
     (release / "Visit our site.url").write_bytes(b"[InternetShortcut]\n")

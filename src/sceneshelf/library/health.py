@@ -27,6 +27,7 @@ from .. import APP_NAME, __version__
 from ..db import Database
 from ..scene import compare, jpeg, m3u, sfv, srr, srr_music, srs
 from ..sources.srrdb import Srrdb, SrrdbLimitReached, SrrdbRelease, SrrdbUnavailable
+from . import release_name
 from .scanner import AUDIO_EXTS, foreign_dirs
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ class CheckResult:
     srr_origin: str = ""  # srrdb | own
     srr_path: Path | None = None  # the srrdb SRR that srr_data replaces
     fetched: dict[str, bytes] = field(default_factory=dict)  # files downloaded on their own
+    name: str = ""  # the release name, when the folder is not named like it
 
     @property
     def to_repair(self) -> list[Finding]:
@@ -77,9 +79,11 @@ class HealthChecker:
                  verify_audio: bool = True, create_own_srr: bool = True,
                  own_for_srrdb: bool = False, srr_dirs: list[Path] | None = None,
                  free_nfos: Callable[[str], Iterable[bytes]] | None = None,
-                 file_list: Callable[[str], list[tuple[str, int]]] | None = None):
+                 file_list: Callable[[str], list[tuple[str, int]]] | None = None,
+                 similar_names: Callable[[str], list[str]] | None = None):
         self.db = db
         self.file_list = file_list  # exact names and sizes from predataba.se's files.sql, when imported
+        self.similar_names = similar_names  # PreDB names with the same words as a folder name
         self.free_nfos = free_nfos  # NFO copies from sources without a daily limit, tried before srrdb
         self.srrdb = srrdb
         self.srr_dir = srr_dir  # where new SRRs go
@@ -159,9 +163,17 @@ class HealthChecker:
         findings: list[Finding] = []
         details: SrrdbRelease | None = None
         srrdb_error = ""
+        right = ""
         if self.srrdb:
             try:
                 details = self.srrdb.details(name)
+                if details is None and (right := release_name.find(self.db, self.srrdb, name, local,
+                                                                   self.similar_names, self.file_list) or ""):
+                    name = right  # everything below goes by the release's own name
+                    details = self.srrdb.details(name)
+                    findings.append(Finding(right, "wrong_name", "info",
+                                            _("the folder is not named like the release; it was compared as %(name)s",
+                                              name=right)))
             except SrrdbUnavailable as exc:
                 srrdb_error = _("srrdb unreachable: %(exc)s", exc=exc)
         cached, cached_is_own = self._find_srr(name, folder, include_own=details is None)
@@ -429,7 +441,7 @@ class HealthChecker:
                 and source in (("srrdb", "files", "sfv") if self.own_for_srrdb else ("files", "sfv"))
                 and not self.has_own_srr(name)
                 and not any(f.action in ISSUE_ACTIONS for f in findings)):
-            srr_data, origin = self.build_srr(folder, local), "own"
+            srr_data, origin = self.build_srr(folder, local, name), "own"
 
         issues = [f for f in findings if f.action in ISSUE_ACTIONS]
         if issues:
@@ -449,7 +461,7 @@ class HealthChecker:
             status, detail = "unverified", _("SFV checks out; release not on srrdb") + (f" ({srrdb_error})" if srrdb_error else "")
         else:
             status, detail = "unverified", _("no SFV and no srrdb entry")
-        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched)
+        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched, right)
 
     @staticmethod
     def _srrdb_lacks(key: str, path: Path, reference: dict, release: str,
@@ -507,7 +519,7 @@ class HealthChecker:
                 out.append(Finding(key, "not_in_sfv", "info", _("audio file not listed in the SFV")))
         return out
 
-    def build_srr(self, folder: Path, local: dict[str, Path] | None = None) -> bytes:
+    def build_srr(self, folder: Path, local: dict[str, Path] | None = None, name: str = "") -> bytes:
         """Create an SRR the way pyReScene does for music releases.
 
         It stores the NFO, SFV, playlists, proofs, logs, cue sheets and one SRS per
@@ -519,13 +531,14 @@ class HealthChecker:
         never part of the release (another release's playlist, say) stays out.
         """
         local = local or self.local_files(folder)
+        name = name or folder.name
         files = {path.relative_to(folder).as_posix(): path for path in local.values()}
         good = [rel.rsplit("/", 1)[-1][:-4] for rel in files if rel.lower().endswith((".sfv", ".nfo", ".m3u"))]
-        released = {n.lower().rsplit("/", 1)[-1] for n, _size_ in self.file_list(folder.name)} if self.file_list else set()
+        released = {n.lower().rsplit("/", 1)[-1] for n, _size_ in self.file_list(name)} if self.file_list else set()
         if not any(rel.rsplit("/", 1)[-1].lower() in released for rel in files if rel.lower().endswith(srs.EXTS)):
             released = set()  # not this release's list
         stored = [srr.StoredFile(rel, path.read_bytes()) for rel, path in sorted(files.items())
-                  if srr_music.keeps(folder.name, rel, path, good) and path.stat().st_size < 16 * 1024 * 1024
+                  if srr_music.keeps(name, rel, path, good) and path.stat().st_size < 16 * 1024 * 1024
                   and (not released or rel.rsplit("/", 1)[-1].lower() in released)]
         expected: dict[str, str] = {}
         for key, path in local.items():

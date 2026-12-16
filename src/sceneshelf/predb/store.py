@@ -567,6 +567,17 @@ class PreStore:
         return self.db.query("SELECT status, reason, network, ctime FROM pre_nuke WHERE predb_id=? "
                              "ORDER BY COALESCE(ctime, 0), id", (pid,))
 
+    def similar_names(self, name: str) -> list[str]:
+        """Pres with all the words of ``name``, whatever stands between them (needs the name index)."""
+        from .browse import index_ready  # browse imports this module
+
+        words = re.findall(r"[^\W_]+", name)
+        if not words or not index_ready(self.db):
+            return []
+        query = " AND ".join(f'"{w}"' for w in words)
+        return [r["name"] for r in self.db.query(
+            "SELECT p.name FROM pre_fts JOIN pre p ON p.id = pre_fts.rowid WHERE pre_fts MATCH ? LIMIT 200", (query,))]
+
     def file_list(self, name: str) -> list[tuple[str, int]]:
         """The released files of a release as (name, size), or [] when files.sql does not know it."""
         return [(r["name"], r["size"]) for r in self.db.query(

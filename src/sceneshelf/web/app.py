@@ -136,7 +136,7 @@ STORED_WORDS = (
     N_("new"), N_("ok"), N_("repaired"), N_("attention"), N_("unverified"), N_("error"), N_("imported"), N_("p2p"),
     N_("missing"), N_("foreign folder"), N_("unknown file"), N_("size mismatch"), N_("crc mismatch"), N_("tags changed"),
     N_("not on srrdb"), N_("no sfv"), N_("no nfo"), N_("not in sfv"), N_("playlist broken"), N_("zero filled"),
-    N_("jpeg not jpeg"), N_("jpeg zero filled"), N_("jpeg truncated"), N_("jpeg corrupt"), N_("jpeg grey filled"),
+    N_("wrong name"), N_("jpeg not jpeg"), N_("jpeg zero filled"), N_("jpeg truncated"), N_("jpeg corrupt"), N_("jpeg grey filled"),
     N_("not jpeg"), N_("truncated"), N_("corrupt"), N_("grey filled"),
     N_("identical"), N_("cosmetic"), N_("local incomplete"), N_("local damaged"), N_("reference incomplete"),
     N_("reference damaged"), N_("different"),
@@ -558,6 +558,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                            "GROUP BY lower(name) HAVING COUNT(*) > 1)")
         elif status == "foreign":
             clauses.append("id IN (SELECT release_id FROM findings WHERE kind='foreign_folder' AND resolved=0)")
+        elif status == "names":
+            clauses.append("id IN (SELECT release_id FROM findings WHERE kind='wrong_name' AND resolved=0)")
         elif status == "upload":
             clauses.append("id IN (SELECT value FROM json_each(?))")
             params.append(json.dumps(list(core.uploadable())))
@@ -582,6 +584,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                       status=status, q=q, genre=genre, sort=sort, counts=counts, view=view,
                       repairable=len(core.repair_waiting()), foreign=core.foreign_folders() if status == "foreign" else [],
                       foreign_n=core.stats_foreign(),
+                      names_n=core.db.scalar("SELECT COUNT(*) FROM findings f JOIN releases r ON r.id = f.release_id "
+                                             "WHERE f.kind='wrong_name' AND f.resolved=0 AND r.location='library'") or 0,
                       uploadable=len(core.uploadable()) if core.settings.srrdb_uploads else 0,
                       duplicates=core.db.scalar("SELECT COUNT(*) FROM releases WHERE location='library' AND lower(name) IN "
                                                 "(SELECT lower(name) FROM releases WHERE location='library' "
@@ -664,6 +668,15 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             core.jobs.submit("sort", _("Sort %(name)s", name=name),
                              lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"))
             flash(request, _("Sorting started."))
+        elif action == "rename":
+            try:
+                new_name = core.rename_to_release_name(release_id)
+            except (ValueError, SafetyError, OSError) as exc:
+                flash(request, _("Not renamed: %(exc)s", exc=exc), "error")
+                return back(request)
+            flash(request, _("Renamed to %(name)s. Sorting → History can undo it.", name=new_name))
+            core.jobs.submit("check-one", _("Check %(name)s", name=new_name), lambda job: (core.enrich_release(release_id),
+                             core.check_release(release_id, apply_repairs=False), _("checked"))[-1], key=str(release_id))
         elif action == "srr":
             checker = core.checker()
             target = checker.own_srr_path(name)

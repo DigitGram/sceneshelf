@@ -191,7 +191,8 @@ class SceneShelf:
         s = self.settings
         return HealthChecker(self.db, self.srrdb(), self.srr_dir(), s.jpeg_policy, s.verify_audio,
                              s.srr_create_own, own_for_srrdb=s.srr_own_for_srrdb, srr_dirs=self.srr_dirs(),
-                             free_nfos=self.nfo_copies, file_list=self.pre.file_list)
+                             free_nfos=self.nfo_copies, file_list=self.pre.file_list,
+                             similar_names=self.pre.similar_names)
 
     def srr_dir(self) -> Path:
         """Where new SRR files go: the folder from the settings, or /config/srr."""
@@ -429,17 +430,45 @@ class SceneShelf:
                             (row["name"], "wanted", _("damaged audio in the library"), int(time.time())))
         return result
 
+    def rename_to_release_name(self, release_id: int) -> str:
+        """Give a folder the release name the check found for it. Sorting → History can undo it."""
+        with self.moving_files(self.PAGE_WAIT):
+            row = self.db.one("SELECT path FROM releases WHERE id=?", (release_id,))
+            found = self.db.one("SELECT filename FROM findings WHERE release_id=? AND kind='wrong_name' "
+                                "AND resolved=0", (release_id,))
+            if row is None or found is None:
+                raise ValueError(_("there is nothing to rename here"))
+            src = Path(row["path"])
+            dst = src.with_name(found["filename"])
+            if dst.parent != src.parent or dst.name != found["filename"]:
+                raise ValueError(_("there is nothing to rename here"))
+            if self._still_seeding(src):
+                raise ValueError(_("the torrent client still seeds this folder, so it keeps its name"))
+            self.fs().rename(src, dst)
+            batch = organize.new_batch()
+            self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                            (batch, "move", str(src), str(dst), None, int(time.time())))
+            self._carry_crc_cache(src, dst, copy=False)
+            parsed = names_mod.parse(dst.name)
+            self.db.execute("UPDATE OR REPLACE releases SET path=?, name=?, artist=?, title=?, grp=?, year=? WHERE id=?",
+                            (str(dst), dst.name, parsed.artist, parsed.title, parsed.group, parsed.year, release_id))
+            self.db.execute("DELETE FROM findings WHERE release_id=? AND kind='wrong_name'", (release_id,))
+            self.state_set("last_batch", batch)
+            self.event("info", "sort", _("renamed %(old)s to its release name", old=src.name), dst.name)
+            return dst.name
+
     def _store_srr(self, folder: Path, result: CheckResult) -> None:
+        name = result.name or folder.name
         # Single files from srrdb: kept, so the repair after the check does not download them again.
         for rel, data in result.fetched.items():
-            kept = self.srr_dir() / "files" / folder.name / rel
+            kept = self.srr_dir() / "files" / name / rel
             kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_bytes(data)
         if not result.srr_data or self.settings.srr_store == "off":
             return
         old = result.srr_path
         if old is not None:  # srrdb's SRR got new files: the kept copy is brought up to date
-            if (old == folder / f"{folder.name}.srr" and self.settings.srr_store == "release"
+            if (old == folder / f"{name}.srr" and self.settings.srr_store == "release"
                     and not repair.is_inside(folder, self.settings.inbox_paths)):
                 try:
                     with self.moving_files():
@@ -451,7 +480,7 @@ class SceneShelf:
         elif self.settings.srr_store == "release" and result.srr_origin == "srrdb":
             # Only srrdb's SRR goes into the release folder: it is the scene's own file, SceneShelf's
             # snapshot is not. A release still seeding in the download folder is left alone.
-            in_folder = folder / f"{folder.name}.srr"
+            in_folder = folder / f"{name}.srr"
             if in_folder.exists():
                 return
             if not repair.is_inside(folder, self.settings.inbox_paths):
@@ -461,8 +490,8 @@ class SceneShelf:
                 except (OSError, SafetyError) as exc:
                     log.warning("SRR not stored in %s: %s", folder, exc)
         own = result.srr_origin != "srrdb"
-        if not own or self.srr_file(folder.name, own) is None:
-            target = self.srr_dir() / f"{folder.name}{'.sceneshelf.srr' if own else '.srr'}"
+        if not own or self.srr_file(name, own) is None:
+            target = self.srr_dir() / f"{name}{'.sceneshelf.srr' if own else '.srr'}"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(result.srr_data)
 
@@ -514,6 +543,9 @@ class SceneShelf:
                 "SELECT DISTINCT r.id FROM findings f JOIN releases r ON r.id = f.release_id WHERE f.upload_candidate=1 "
                 "AND f.resolved=0 AND r.location='library' AND r.status NOT IN ('attention','error')"):
             out.setdefault(row["id"], "files")
+        # Under the folder's wrong name an upload would go to no release: rename first.
+        for row in self.db.query("SELECT release_id FROM findings WHERE kind='wrong_name' AND resolved=0"):
+            out.pop(row["release_id"], None)
         return out
 
     def srrdb_recheck(self, job: Job, limit: int = 0) -> str:
@@ -526,7 +558,10 @@ class SceneShelf:
         client = self.srrdb()
         cutoff = int(time.time()) - max(1, self.settings.srrdb_cache_days) * 86400
         rows = self.db.query(
-            "SELECT r.id, r.name, c.found, c.payload FROM releases r LEFT JOIN srrdb_cache c ON c.name = r.name "
+            # a folder with another name than its release is looked up as the release
+            "SELECT r.id, COALESCE(w.filename, r.name) AS name, c.found, c.payload FROM releases r "
+            "LEFT JOIN findings w ON w.release_id = r.id AND w.kind = 'wrong_name' "
+            "LEFT JOIN srrdb_cache c ON c.name = COALESCE(w.filename, r.name) "
             "WHERE r.location='library' AND (c.fetched_at IS NULL OR c.fetched_at < ?) "
             "ORDER BY c.fetched_at IS NOT NULL, c.fetched_at LIMIT ?", (cutoff, limit or -1))
         changed = 0

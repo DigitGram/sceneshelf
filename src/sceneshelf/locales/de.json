@@ -1828,5 +1828,17 @@
   "“%(title)s” was interrupted by a restart. Start it again when you are ready; finished parts are skipped.": "„%(title)s“ wurde durch einen Neustart unterbrochen. Starte die Aufgabe erneut, wenn du so weit bist; fertige Teile werden übersprungen.",
   "“Black Metal” also finds “Raw Black Metal”.": "„Black Metal“ findet auch „Raw Black Metal“.",
   "← Newer": "← Neuere",
-  "← Previous": "← Zurück"
+  "← Previous": "← Zurück",
+  "the folder is not named like the release; it was compared as %(name)s": "Der Ordner heißt nicht wie das Release; verglichen wurde unter %(name)s",
+  "wrong name": "falscher Name",
+  "there is nothing to rename here": "hier gibt es nichts umzubenennen",
+  "the torrent client still seeds this folder, so it keeps its name": "der Torrent-Client seedet diesen Ordner noch, deshalb behält er seinen Namen",
+  "renamed %(old)s to its release name": "%(old)s auf den Release-Namen umbenannt",
+  "Not renamed: %(exc)s": "Nicht umbenannt: %(exc)s",
+  "Renamed to %(name)s. Sorting → History can undo it.": "Umbenannt in %(name)s. Unter Sortierung → Verlauf lässt es sich rückgängig machen.",
+  "Folders that are not named like their release": "Ordner, die nicht wie ihr Release heißen",
+  "Wrong names": "Falsche Namen",
+  "Rename the folder to %(name)s?": "Den Ordner in %(name)s umbenennen?",
+  "Only the folder is renamed; its files stay as they are. Sorting → History can put the old name back.": "Nur der Ordner wird umbenannt, seine Dateien bleiben, wie sie sind. Unter Sortierung → Verlauf lässt sich der alte Name zurückholen.",
+  "Rename": "Umbenennen"
 }
