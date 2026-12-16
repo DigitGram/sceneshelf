@@ -175,7 +175,7 @@ table.data td.right, table.data th.right { text-align: right; }
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; min-width: 0; word-break: break-all; }
+.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .path { font-family: var(--mono); font-size: 13.5px; color: var(--muted); word-break: break-all; }
 .arrow { color: var(--muted); padding: 0 6px; }
 .events li { padding: 6px 0; border-bottom: 1px solid var(--line); list-style: none; display: grid; grid-template-columns: 70px 1fr; gap: 10px; }
