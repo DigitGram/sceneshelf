@@ -171,10 +171,26 @@ def test_rename_across_volumes_refuses_instead_of_copy_and_delete(lib, monkeypat
     def exdev(*_args):
         raise OSError(errno.EXDEV, "Invalid cross-device link")
 
-    monkeypatch.setattr(os, "rename", exdev)
+    from sceneshelf.library import safefs
+    monkeypatch.setattr(safefs, "rename_noreplace", exdev)
     with pytest.raises(SafetyError):
         fs.rename(src, music / "Other" / src.name)
     assert src.is_dir() and len(list(src.iterdir())) == 5
+
+
+def test_the_kernel_refuses_to_replace_a_target_that_appears_late(tmp_path, monkeypatch):
+    from sceneshelf.library import safefs
+    src, dst = tmp_path / "a.flac", tmp_path / "b.flac"
+    src.write_bytes(b"new")
+    dst.write_bytes(b"theirs")  # created by another program after any check
+    with pytest.raises(FileExistsError):
+        safefs.rename_noreplace(src, dst)
+    assert dst.read_bytes() == b"theirs" and src.read_bytes() == b"new"
+    monkeypatch.setattr(safefs, "_libc", False)  # a file system without renameat2
+    with pytest.raises(FileExistsError):
+        safefs.rename_noreplace(src, dst)
+    safefs.rename_noreplace(src, tmp_path / "c.flac")
+    assert (tmp_path / "c.flac").read_bytes() == b"new" and not src.exists()
 
 
 def test_empty_folder_cleanup_stops_below_the_library(tmp_path):

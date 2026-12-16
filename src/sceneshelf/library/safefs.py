@@ -20,6 +20,7 @@ The rules, enforced here and checked by ``tests/test_safety.py``:
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import logging
 import os
@@ -69,9 +70,10 @@ def save_new_file(source, target: Path) -> int:
         handle.flush()
         os.fsync(handle.fileno())
         size = handle.tell()
-    if target.exists():  # someone else was quicker: keep theirs, ours stays as the .part file
-        raise FileExistsError(f"{target.name} is already there")
-    os.rename(part, target)
+    try:
+        rename_noreplace(part, target)
+    except FileExistsError:  # someone else was quicker: keep theirs, ours stays as the .part file
+        raise FileExistsError(f"{target.name} is already there") from None
     return size
 
 
@@ -92,6 +94,37 @@ def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
         size = handle.tell()
     os.replace(part, target)
     return size
+
+
+_libc = None
+RENAME_NOREPLACE = 1
+
+
+def rename_noreplace(src: Path | str, dst: Path | str) -> None:
+    """Rename, but fail with FileExistsError when ``dst`` exists, decided by the kernel in one step.
+
+    Checking first and renaming after leaves a moment in which another program could create
+    ``dst``, and a plain rename would then replace a file. Linux's renameat2(RENAME_NOREPLACE)
+    has no such moment. File systems without it (some network shares) get the check-then-rename.
+    """
+    global _libc
+    if _libc is None:
+        try:
+            _libc = ctypes.CDLL(None, use_errno=True)
+            _libc.renameat2  # noqa: B018 - glibc 2.28 and newer
+        except (OSError, AttributeError):
+            _libc = False
+    if _libc:
+        at_cwd = -100
+        if _libc.renameat2(at_cwd, os.fsencode(src), at_cwd, os.fsencode(dst), RENAME_NOREPLACE) == 0:
+            return
+        err = ctypes.get_errno()
+        if err not in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP):
+            raise OSError(err, os.strerror(err), str(src), None, str(dst)) if err != errno.EEXIST \
+                else FileExistsError(err, os.strerror(err), str(dst))
+    if os.path.lexists(dst):
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dst))
+    os.rename(src, dst)
 
 
 def _real(path: Path) -> Path:
@@ -139,7 +172,9 @@ class SafeFS:
             raise SafetyError(f"move: {src} and {dst} contain each other")
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
-            os.rename(src, dst)
+            rename_noreplace(src, dst)
+        except FileExistsError as exc:
+            raise SafetyError(f"move: {dst} already exists") from exc
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise SafetyError(f"move: {src} and {dst} are on different volumes; SceneShelf only renames") from exc
@@ -153,7 +188,7 @@ class SafeFS:
         target = root / TRASH_DIR / f"{stamp}-{uuid.uuid4().hex[:6]}" / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            os.rename(path, target)
+            rename_noreplace(path, target)
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise SafetyError(f"trash: {path} is on another volume than {root}; left in place") from exc
@@ -171,7 +206,9 @@ class SafeFS:
             raise SafetyError(f"untrash: {dst} already exists")
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
-            os.rename(trashed, dst)
+            rename_noreplace(trashed, dst)
+        except FileExistsError as exc:
+            raise SafetyError(f"untrash: {dst} already exists") from exc
         except OSError as exc:
             if exc.errno == errno.EXDEV:
                 raise SafetyError(f"untrash: {trashed} and {dst} are on different volumes") from exc
