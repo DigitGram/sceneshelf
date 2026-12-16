@@ -1393,3 +1393,26 @@ def test_live_rounds_read_the_genres_of_fresh_pres(tmp_path, monkeypatch):
     core.live_predb()
     assert asked == ["12:bb"] and core.pre.get("Late-Nfo-WEB-2026-GRP").genre == "Pop"
     assert core.live_new_today("live.genres_today") == 2
+
+
+def test_a_check_on_an_unmounted_library_keeps_every_release(tmp_path, release):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    music = release.parent
+    core.settings_store.save({"library_paths": [str(music)], "inbox_paths": []})
+    core.scan()
+    rows = core.db.scalar("SELECT COUNT(*) FROM releases")
+    assert rows == 1
+
+    class Job:
+        def raise_if_cancelled(self): pass
+        def progress(self, *a): pass
+    music.rename(tmp_path / "unmounted")  # the NAS share drops
+    music.mkdir()  # an empty mount point is left
+    assert "skipped" in core.check_all(Job())
+    core.check_release(core.db.scalar("SELECT id FROM releases"))  # also a single check, as after an import
+    assert core.db.scalar("SELECT COUNT(*) FROM releases") == rows
+    assert not core.library_available()  # still known as unmounted, so nothing else acts on it
+
+

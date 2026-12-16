@@ -301,7 +301,8 @@ class SceneShelf:
             return None
         folder = Path(row["path"])
         if not folder.is_dir():
-            self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
+            # Gone, or only its share is not mounted: the scan decides, with its guard against an
+            # unmounted library. Dropping the row here would wipe the library state one release at a time.
             return None
         if row["origin"] == "p2p":  # no scene release: nothing to compare it with
             self.db.execute("DELETE FROM findings WHERE release_id=?", (release_id,))
@@ -400,6 +401,8 @@ class SceneShelf:
             return True  # unsure: do not touch
 
     def check_all(self, job: Job, only_unchecked: bool = False, older_than_hours: int = 0, before: int = 0) -> str:
+        if not self.library_available():
+            return "skipped: the library folder is missing or empty"
         self.scan()
         sql = "SELECT id, name FROM releases WHERE location='library'"
         params: list = []
