@@ -1,3 +1,7 @@
+/* Inter 4.1 (https://github.com/rsms/inter), SIL Open Font License 1.1: see Inter-LICENSE.txt beside this file.
+   Shipped with SceneShelf, so the pages look the same everywhere and need no font service. */
+@font-face { font-family: Inter; src: url("InterVariable.woff2") format("woff2"); font-weight: 100 900;
+  font-style: normal; font-display: swap; }
 :root {
   --bg: #0d0f13;
   --panel: #151820;
@@ -605,7 +609,8 @@ body { font-size: 16px; line-height: 1.55; grid-template-columns: 256px 1fr;
   background-attachment: fixed; }
 .side { background: rgb(10 13 24 / .55); backdrop-filter: blur(14px); padding: 20px 14px; }
 html[data-light] .side { background: rgb(255 255 255 / .6); }
-.brand { font-size: 19px; }
+.brand { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.brand small { letter-spacing: 0; }
 .side a.nav { font-size: 16px; padding: 10px 13px; gap: 12px; }
 .side a.nav svg { width: 20px; height: 20px; }
 .topbar { background: color-mix(in srgb, var(--bg) 60%, transparent); }

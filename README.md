@@ -249,4 +249,6 @@ SCENESHELF_CONFIG=dev/config .venv/bin/python -m sceneshelf
 
 [GPL-3.0-or-later](LICENSE).
 
+The pages use the [Inter](https://github.com/rsms/inter) font, shipped with SceneShelf under the SIL Open Font License 1.1 ([its license](src/sceneshelf/web/static/Inter-LICENSE.txt)).
+
 The SRS format for music comes from [pyReScene](https://github.com/srrDB/pyrescene) (MIT license); SceneShelf writes and reads it with its own code.
