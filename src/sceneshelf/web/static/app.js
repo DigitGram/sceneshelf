@@ -617,3 +617,37 @@ document.querySelectorAll("[data-when]").forEach((box) => {
     if (event.target === dialog || event.target.closest("[data-genre-cancel]")) dialog.close();
   });
 })();
+
+// A page that takes a moment: a thin bar runs along the top, and a form sent twice in a row is only sent once.
+(() => {
+  const bar = document.createElement("div");
+  bar.className = "page-loading";
+  bar.hidden = true;
+  document.body.append(bar);
+  let timer = 0, sent = null;
+  const stop = () => { clearTimeout(timer); bar.hidden = true; sent?.classList.remove("sending"); sent = null; };
+  const start = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      bar.hidden = false;
+      timer = setTimeout(stop, 60000); // no new page came: a download, or the server is gone
+    }, 300);
+  };
+  // On window: after the page's own handlers, which may ask first or send the form themselves.
+  window.addEventListener("submit", (event) => {
+    if (event.defaultPrevented || event.target.target === "_blank" || event.target.method === "dialog") return;
+    if (sent === event.target) { event.preventDefault(); return; }
+    sent?.classList.remove("sending");
+    sent = event.target;
+    sent.classList.add("sending");
+    start();
+  });
+  window.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href]");
+    if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (link.target === "_blank" || link.hasAttribute("download") || link.origin !== window.location.origin) return;
+    if (link.hash && link.pathname === window.location.pathname && link.search === window.location.search) return;
+    start();
+  });
+  window.addEventListener("pageshow", stop); // also when the browser's Back brings this page back as it was
+})();

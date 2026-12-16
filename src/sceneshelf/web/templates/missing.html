@@ -23,8 +23,8 @@
       {% trans source={'off': _('off'), 'usenet': 'Usenet', 'slskd': 'Soulseek'}.get(report.rule.auto_grab, report.rule.auto_grab) %}Automatic download: {{ source }}.{% endtrans %}</p>
     <div class="row">
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}">{% trans %}Open{% endtrans %}</a>
-      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">{% trans %}Export as text{% endtrans %}</a>
-      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">{% trans %}Export as CSV{% endtrans %}</a>
+      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.txt" download>{% trans %}Export as text{% endtrans %}</a>
+      <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.csv" download>{% trans %}Export as CSV{% endtrans %}</a>
       <details class="rule-edit"><summary class="btn small">{% trans %}Edit{% endtrans %}</summary>
         {% with rule = report.rule %}{% include "_rule_form.html" %}{% endwith %}
         <form method="post" action="{{ base }}/rules/{{ report.rule.id }}/delete" data-confirm="{{ _("Delete this watch rule?") }}" data-confirm-text="{{ _("Its releases stay on the wanted list.") }}" data-confirm-ok="{{ _("Delete rule") }}" data-confirm-kind="danger"><button class="btn small danger">{{ icon('trash') }} {% trans %}Delete rule{% endtrans %}</button></form>

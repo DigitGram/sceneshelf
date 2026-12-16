@@ -4,8 +4,8 @@
 {% block heading %}{{ report.rule.name }}{% endblock %}
 {% block sub %}{{ genre_chips(report.rule.genres) }} {{ report.rule.sections|join(', ') }}{% endblock %}
 {% block actions %}
-<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">{% trans %}Export as text{% endtrans %}</a>
-<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">{% trans %}Export as CSV{% endtrans %}</a>
+<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.txt" download>{% trans %}Export as text{% endtrans %}</a>
+<a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.csv" download>{% trans %}Export as CSV{% endtrans %}</a>
 {% endblock %}
 {% block content %}
 <div class="card table-wrap" style="margin-bottom:14px">
