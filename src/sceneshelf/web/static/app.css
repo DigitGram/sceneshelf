@@ -733,7 +733,7 @@ html[data-light] { .chip.genre { color: color-mix(in srgb, var(--accent-2) 80%, 
   .shelf-nav { display: none; }
   .cover-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 12px; }
   .stabs { flex-wrap: nowrap; overflow-x: auto; position: relative; }
-  .stabs a { flex: none; }
+  .stabs a { flex: none; margin-bottom: 0; }  /* one pixel over the edge would bring a scrollbar */
   .fields.three { grid-template-columns: 1fr; }
 }
 
