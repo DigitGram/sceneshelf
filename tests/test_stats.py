@@ -280,6 +280,11 @@ def test_the_counts_of_a_big_predb_never_keep_a_page_waiting(client, monkeypatch
         time.sleep(0.05)
     assert shown() == before + 10_200
     assert 'value="FLAC"' in client.get("/predb").text
+    old = core.state_get("kept.facets")  # as a version without audiobooks left it
+    del old["shape"], old["value"]["topics"], old["value"]["popular_topics"]
+    core.state_set("kept.facets", {**old, "at": time.time()})
+    assert client.get("/genres?of=audiobooks").status_code == 200
+    assert client.get("/predb?section=AUDIOBOOK").status_code == 200
 
 
 def test_audiobooks_have_a_section_of_their_own(client, tmp_path):

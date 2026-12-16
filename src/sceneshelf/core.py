@@ -63,6 +63,7 @@ class FilesBusy(SafetyError):
     """Another task is moving files; try again when it is done."""
 
 KEPT_FROM = 200_000  # pres from which on counting them all is worth keeping, see SceneShelf.kept()
+KEPT_SHAPE = 2  # raise it when a count given to kept() returns other fields, so old ones are counted anew
 
 
 class SceneShelf:
@@ -135,11 +136,13 @@ class SceneShelf:
 
         Counting millions of pres takes seconds while the disk is cold. A big PreDB shows the last count,
         also after a restart, and renews it in the background once it is a minute old. It is counted at
-        once while the PreDB is small or after it grew a lot, such as by an import.
+        once while the PreDB is small, after it grew a lot, such as by an import, and after an update
+        that changed what is kept (KEPT_SHAPE).
         """
         size = self.db.scalar("SELECT MAX(id) FROM pre") or 0
         last = self.state_get(f"kept.{key}") or {}
-        if size < KEPT_FROM or abs(size - last.get("size", 0)) > size / 100:
+        if (size < KEPT_FROM or last.get("shape") != KEPT_SHAPE
+                or abs(size - last.get("size", 0)) > size / 100):
             return self._count_and_keep(key, count, size)
         if last["at"] < time.time() - 60:
             with self._counting_lock:
@@ -153,7 +156,7 @@ class SceneShelf:
         value = count()
         if size >= KEPT_FROM:
             try:
-                self.state_set(f"kept.{key}", {"at": time.time(), "size": size, "value": value})
+                self.state_set(f"kept.{key}", {"at": time.time(), "size": size, "shape": KEPT_SHAPE, "value": value})
             except sqlite3.OperationalError:
                 pass  # a long import holds the database: the next page counts again
         return value
