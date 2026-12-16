@@ -147,6 +147,8 @@ The dates of nfodb.ru and m2v.ru are days, not pre times (m2v.ru's days do not e
 
 An NFO without a genre does not end the search: SceneShelf then asks predb.net, m2v.ru and nfodb.ru for their copy before it leaves the genre empty.
 
+**NFOs offline.** SceneShelf keeps every NFO it reads from these sites, compressed to about 2 KB, so it opens at once the next time, even without a connection. They are in `config/nfos.db`, apart from the main database and its backups; if you delete that file, the NFOs are simply read again when they are needed. To switch this off, use **Settings → Pre Data**.
+
 ## Missing releases
 
 A watch rule describes what you collect: one or several genres, sections, and a date range. Type the genres or tick them in a list. SceneShelf compares it with the pre database and shows:

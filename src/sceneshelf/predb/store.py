@@ -624,12 +624,14 @@ class PreStore:
 
     def enrich_from_nfos(self, client: PreDatabase, sections: list[str], limit: int,
                          progress: Progress | None = None,
-                         other_nfos: Callable[[str, int], Iterable[tuple[str, str]]] | None = None) -> int:
+                         other_nfos: Callable[[str, int], Iterable[tuple[str, str]]] | None = None,
+                         keep: Callable[[str, str, str], object] | None = None) -> int:
         """Read genres from predataba.se NFOs, newest first, at most ``limit`` per run.
 
         Rows with only a placeholder genre come first, because watch rules count them.
         When predataba.se has no NFO or one without a genre (some of its copies are cut
         short), ``other_nfos`` offers the NFO from further sources, tried in order.
+        ``keep`` gets every NFO read here (name, text, where from).
         """
         clauses = " OR ".join("section=? OR section LIKE ?" for _ in sections) or "1"
         params: list = []
@@ -642,6 +644,8 @@ class PreStore:
         found = 0
         for index, row in enumerate(rows):
             text = client.nfo(row["ext_id"])
+            if text and keep is not None:
+                keep(row["name"], text, "predataba.se")
             hit = nfo.extract_genre(text) if text else None
             if hit is None and other_nfos is not None:
                 hit = next((h for t, _ in other_nfos(row["name"], row["pretime"]) if (h := nfo.extract_genre(t))), None)

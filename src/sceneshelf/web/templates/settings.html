@@ -160,6 +160,9 @@
 <fieldset><legend>{% trans %}Genres{% endtrans %}</legend>
   {{ check('genre_from_pre_field', _('Also use the pre list\'s genre tags'), _('For releases without an NFO. NFO genres always win.')) }}
 </fieldset>
+<fieldset><legend>NFOs</legend>
+  {{ check('nfo_store', _('Keep NFOs'), _('Compressed, about 2 KB each, so they open at once and offline.')) }}
+</fieldset>
 <fieldset><legend>{% trans %}Sync{% endtrans %}</legend>
   {{ check('predb_live', _('Live updates'), _('Every minute the newest pres from NGP.re and predataba.se, and the genres of fresh pres.')) }}
   {{ order('predb_sources', _('Pre time sources'), [('local', _('Your PreDB')), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], _('Asked from left to right. Drag to reorder, click to switch off.')) }}

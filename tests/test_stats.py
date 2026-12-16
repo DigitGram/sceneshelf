@@ -1,4 +1,4 @@
-"""The PreDB statistics."""
+"""The PreDB statistics and the kept NFOs."""
 
 import html
 import time
@@ -6,10 +6,12 @@ from datetime import date
 
 import pytest
 
+from sceneshelf.nfostore import NfoStore
 from sceneshelf.predb import stats
 from sceneshelf.predb.browse import Filters
 from sceneshelf.predb.store import PreStore
 
+from .conftest import NFO_TEXT
 from .test_web import client  # noqa: F401  (a fixture)
 
 TODAY = date(2026, 12, 16)
@@ -100,3 +102,34 @@ def test_statistics_still_counting(monkeypatch, db):
     assert cache.get(db, Filters(), year, "UTC") == "done"  # kept
     with pytest.raises(ZeroDivisionError):
         cache.get(db, Filters(section="FLAC"), year, "UTC")
+
+
+def test_nfo_store(tmp_path):
+    store = NfoStore(tmp_path / "nfos.db")
+    assert store.get("A-B-2025-C") is None and not store.path.exists()
+    store.put("A-B-2025-C", "cut ░▒▓ short", "predataba.se")
+    assert store.get("a-b-2025-c") == ("cut ░▒▓ short", "predataba.se", False)
+    store.searched("A-B-2025-C")
+    assert store.get("A-B-2025-C")[2]
+    store.put("A-B-2025-C", NFO_TEXT, "m2v.ru")  # a whole one wins
+    store.put("A-B-2025-C", "cut short", "predb.net")
+    assert store.get("A-B-2025-C") == (NFO_TEXT, "m2v.ru", True)
+    (tmp_path / "broken.db").write_bytes(b"not a database" * 100)
+    broken = NfoStore(tmp_path / "broken.db")
+    broken.put("A-B-2025-C", NFO_TEXT, "m2v.ru")
+    assert broken.get("A-B-2025-C") is None
+
+
+def test_an_nfo_is_fetched_once_and_then_opens_offline(client, monkeypatch):
+    core, asked = client.core, []
+
+    def online(name, *_):
+        asked.append(name)
+        yield core.keep_nfo(name, NFO_TEXT, "predb.net"), "predb.net"
+    monkeypatch.setattr(core, "_predatabase_nfo", lambda *_: iter(()))
+    monkeypatch.setattr(core, "other_nfos", online)
+    assert core.find_nfo("X-Y-WEB-2025-Z") == core.find_nfo("X-Y-WEB-2025-Z") == (NFO_TEXT, "predb.net")
+    assert asked == ["X-Y-WEB-2025-Z"]
+    core.settings_store.save({"nfo_store": False})
+    core.find_nfo("Not-Kept-WEB-2025-Z"), core.find_nfo("Not-Kept-WEB-2025-Z")
+    assert asked.count("Not-Kept-WEB-2025-Z") == 2

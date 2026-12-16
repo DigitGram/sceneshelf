@@ -167,6 +167,14 @@
   <dt>{% trans %}On{% endtrans %}</dt><dd>{% trans %}Releases without an NFO get the pre list's own tags. These are loose (“Tribalhouse/Electroacoustic”) or only the main genre.{% endtrans %}</dd>
 </dl>
 <p>{% trans %}An NFO genre always wins. Turning it on takes effect at the next import of <code>predb.sql</code>.{% endtrans %}</p>
+{%- elif key == 'nfo_store' -%}
+<p class="lead">{% trans %}SceneShelf keeps each NFO it reads from predataba.se, predb.net, m2v.ru or nfodb.ru.{% endtrans %}</p>
+<ul class="ticks">
+  <li>{% trans %}A kept NFO opens at once, also while the sites are down.{% endtrans %}</li>
+  <li>{% trans %}The NFOs of new pres come in with the sync, older ones when you open them.{% endtrans %}</li>
+  <li>{% trans %}They are in <code>nfos.db</code> in the config folder and are not part of the backups.{% endtrans %}</li>
+</ul>
+<p>{% trans %}Switched off, SceneShelf keeps no new ones. The NFOs in your library folders do not need this.{% endtrans %}</p>
 {%- elif key == 'predb_sources' -%}
 <p class="lead">{% trans %}Asked from left to right when a release needs a pre time.{% endtrans %}</p>
 <ul class="ticks">

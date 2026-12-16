@@ -31,6 +31,7 @@ from . import backup as backups
 from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
 from .library.health import CheckResult, HealthChecker
+from .nfostore import NfoStore
 from .library.safefs import SafeFS, SafetyError, replace_own_file, save_under_a_free_name
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
@@ -76,6 +77,7 @@ class SceneShelf:
         self.jobs = JobRunner(self.db)
         self.pre = PreStore(self.db)
         self._disk_use: tuple[float, list[Path], dict] | None = None  # see disk_use()
+        self.nfos = NfoStore(self.env.config_dir / "nfos.db")
         self._inbox_lock = threading.Lock()
         # Held by everything that moves files (sorting, imports, repairs, undo, trash, P2P), so
         # two of them never work on the same folders at once, whichever lane or page starts them.
@@ -247,6 +249,7 @@ class SceneShelf:
                 "srr_count": len(srrs), "srr_bytes": sum(size(p) for p in srrs),
                 "own_count": sum(1 for p in srrs if p.name.endswith(".sceneshelf.srr")),
                 "picture_bytes": sum(size(p) for p in pictures), "thumb_bytes": sum(size(p) for p in thumbs),
+                "nfo_bytes": size(self.nfos.path) + size(self.nfos.path.with_name("nfos.db-wal")),
                 "discover_bytes": self.db.scalar("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM discover_cover") or 0}
         self._disk_use = (time.monotonic(), folders, use)
         return use
@@ -1433,8 +1436,9 @@ class SceneShelf:
 
     def find_nfo(self, name: str, ext_id: str | None = None, folder: Path | None = None,
                  pretime: int | None = None) -> tuple[str | None, str]:
-        """The NFO of a release: your own copy, else the first one with a genre from predataba.se,
-        predb.net or nfodb.ru, else the first one found at all. Returns (text, where from).
+        """The NFO of a release: your own copy, else the one kept from an earlier look, else the first
+        one with a genre from predataba.se, predb.net, m2v.ru or nfodb.ru, else the first one found at
+        all. Returns (text, where from).
 
         Some copies are cut short, so a copy without a genre does not end the search.
         """
@@ -1444,6 +1448,9 @@ class SceneShelf:
         if folder is not None and folder.is_dir():
             for path in sorted(p for p in folder.iterdir() if p.suffix.lower() == ".nfo" and p.is_file()):
                 return nfo_mod.decode(path.read_bytes()), _("your files")
+        kept = self.nfos.get(name)
+        if kept and kept[2]:
+            return kept[:2]
         first: tuple[str, str] | None = None
         for text, origin in self._predatabase_nfo(name, ext_id):
             if nfo_mod.extract_genre(text):
@@ -1453,7 +1460,15 @@ class SceneShelf:
             if nfo_mod.extract_genre(text):
                 return text, origin
             first = first or (text, origin)
-        return first or (None, "")
+        if first:
+            self.nfos.searched(name)
+        return first or (kept[:2] if kept else (None, ""))
+
+    def keep_nfo(self, name: str, text: str, origin: str) -> str:
+        """Keep an NFO that came from the web, unless that is switched off. Returns the text."""
+        if self.settings.nfo_store:
+            self.nfos.put(name, text, origin)
+        return text
 
     def _predatabase_nfo(self, name: str, ext_id: str | None) -> Iterator[tuple[str, str]]:
         client = self.predatabase()
@@ -1468,7 +1483,7 @@ class SceneShelf:
             log.info("NFO of %s from predataba.se: %s", name, exc)
             return
         if text:
-            yield text, "predataba.se"
+            yield self.keep_nfo(name, text, "predataba.se"), "predataba.se"
 
     def other_nfos(self, name: str, pretime: int | None = None,
                    ext_id: str | None = None) -> Iterator[tuple[str, str]]:
@@ -1477,13 +1492,13 @@ class SceneShelf:
         if "predbnet" in self.settings.predb_sources:
             try:
                 if data := self.predbnet().nfo_bytes(name):
-                    yield nfo_mod.decode(data), "predb.net"
+                    yield self.keep_nfo(name, nfo_mod.decode(data), "predb.net"), "predb.net"
             except Exception as exc:
                 log.info("NFO of %s from predb.net: %s", name, exc)
         if self.settings.m2v_enabled and ext_id and ext_id.startswith("m2v:"):
             try:
                 if text := M2v().nfo(int(ext_id[4:])):
-                    yield text, "m2v.ru"
+                    yield self.keep_nfo(name, text, "m2v.ru"), "m2v.ru"
             except Exception as exc:
                 log.info("NFO of %s from m2v.ru: %s", name, exc)
         known = bool(ext_id and ext_id.startswith("nfodbru:"))
@@ -1494,7 +1509,7 @@ class SceneShelf:
                 hit = None if known else client.find(name)
                 site_id = int(ext_id[8:]) if known else hit.site_id if hit else None
                 if site_id and (data := client.nfo(site_id)):
-                    yield nfo_mod.decode(data), "nfodb.ru"
+                    yield self.keep_nfo(name, nfo_mod.decode(data), "nfodb.ru"), "nfodb.ru"
             except Exception as exc:
                 log.info("NFO of %s from nfodb.ru: %s", name, exc)
 
@@ -1730,7 +1745,7 @@ class SceneShelf:
                 self.state_set(key, {"floor": min(floor, done.get("floor", floor)), "synced": now})
                 job.raise_if_cancelled()
         genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress,
-                                                  self.other_nfos)
+                                                  self.other_nfos, self.keep_nfo)
         self.state_set("last_predb_sync", now)
         message = _("%(added)s pre entries fetched, %(genres)s genres read from NFOs",
                     added=added, genres=genres_found)
@@ -1762,6 +1777,8 @@ class SceneShelf:
         # (no point in asking the other site).
         def from_m2v(entry) -> tuple[tuple[str, str] | None, bool]:
             text = client.nfo(entry.site_id)
+            if text:
+                self.keep_nfo(entry.name, text, "m2v.ru")
             hit = nfo_mod.extract_genre(text) if text else None
             return ((hit.genre, "nfo"), True) if hit else (None, False)  # nfodb.ru may still list a genre
 
@@ -1769,7 +1786,8 @@ class SceneShelf:
             try:
                 listed = nfodb.find(entry.name)
                 data = nfodb.nfo(listed.site_id) if listed else None
-                hit = nfo_mod.extract_genre(nfo_mod.decode(data)) if data else None
+                text = self.keep_nfo(entry.name, nfo_mod.decode(data), "nfodb.ru") if data else None
+                hit = nfo_mod.extract_genre(text) if text else None
             except Exception as exc:  # nfodb.ru failing leaves the release to m2v.ru
                 log.info("nfodb.ru lookup of %s: %s", entry.name, exc)
                 return None, False
@@ -1939,6 +1957,8 @@ class SceneShelf:
                 break
             asked += 1
             text = client.nfo(row["ext_id"])
+            if text:
+                self.keep_nfo(row["name"], text, "predataba.se")
             hit = nfo_mod.extract_genre(text) if text else None
             if hit:
                 if self.pre.set_genre(row["name"], hit.genre, "nfo"):
