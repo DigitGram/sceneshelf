@@ -5,7 +5,7 @@
 # same paths (/data/downloads ...) if SceneShelf is to move seeding torrents.
 services:
   sceneshelf:
-    image: ghcr.io/digitgram/sceneshelf:latest
+    image: ghcr.io/digitgram/sceneshelf:edge   # built from every change on main; no releases yet
     container_name: sceneshelf
     restart: unless-stopped
     ports:
@@ -17,4 +17,4 @@ services:
       # SCENESHELF_FORCE_POLLING: "1"   # if the inbox is on a network share
     volumes:
       - ./config:/config
-      - /volume1/data:/data   # contains downloads/ and music/
+      - /volume1/data:/data   # contains downloads/ and music/; add :ro to try it without any file changes

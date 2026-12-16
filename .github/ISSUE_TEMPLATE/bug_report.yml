@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in SceneShelf does not work as expected
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: Thanks for reporting! The more of this you fill in, the faster SceneShelf gets fixed. Please search the existing
+      issues first, and leave out API keys and passwords.
+- type: textarea
+  id: what
+  attributes:
+    label: What happened?
+    description: A short description of the problem. What did you expect instead?
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce
+    placeholder: '1. Open ...
+
+      2. Click ...
+
+      3. ...'
+  validations:
+    required: true
+- type: dropdown
+  id: area
+  attributes:
+    label: Where does it happen?
+    options:
+    - Health checks and repairs
+    - Inbox import
+    - Sorting
+    - PreDB (sync, import, browsing)
+    - Missing releases and watch rules
+    - Requests and Soulseek
+    - Download and torrent clients
+    - autobrr or the API
+    - Settings
+    - Installation and Docker
+    - Other
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: SceneShelf version
+    description: Shown at the bottom of the sidebar, and the image tag you use.
+    placeholder: SceneShelf v0.1.0, ghcr.io/digitgram/sceneshelf:edge
+  validations:
+    required: true
+- type: input
+  id: host
+  attributes:
+    label: Where does it run?
+    description: For example Synology DSM 7.2 with Container Manager, or Docker on Debian 13.
+    placeholder: Synology DS920+, DSM 7.2, Container Manager
+  validations:
+    required: true
+- type: textarea
+  id: log
+  attributes:
+    label: Log (optional)
+    description: '`docker logs sceneshelf`, and the entries under **Activity**. Please remove API keys and personal paths.'
+    render: shell
+- type: textarea
+  id: shots
+  attributes:
+    label: Screenshots (optional)
+    description: Drag and drop images here.
+- type: checkboxes
+  id: dupes
+  attributes:
+    label: Before sending
+    options:
+    - label: I searched the existing issues and found none for this problem
+      required: true

@@ -11,7 +11,13 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/status-work%20in%20progress-orange" alt="Status: work in progress">
 </p>
+
+> [!WARNING]
+> **Work in progress.** SceneShelf is not released yet. It is in daily use on one library, but settings, the database and the API can still change without notice. There are no release versions yet: the `edge` image is built from every change on `main`.
+>
+> Back up your library before you let SceneShelf move or repair anything. To start safely, mount your music read-only (`:ro`): checks, the PreDB, watch rules, autobrr and the sorting preview all work, and anything that would change a file simply fails.
 
 <p align="center">
   <a href="#install"><b>Install</b></a> |
@@ -30,7 +36,7 @@
 - **Restore changed MP3 tags.** When a player or tagger has rewritten the tags of a track, the audio is still intact. SceneShelf spots that through the track's SRS (stored in the SRR) and puts the original tags back, bit for bit, checked against the original CRC.
 - **Works within the srrdb daily limit.** Checks use srrdb's file lists, which cost nothing. An SRR is only downloaded when a file really needs repairing, and only once per release. For releases srrdb does not know, SceneShelf saves its own snapshot (`<release>.sceneshelf.srr`, built like [pyReScene](https://github.com/srrDB/pyrescene) builds music SRRs, with one SRS per MP3 track), so later damage still shows up and can be repaired.
 - **Checks without srrdb, too.** With predataba.se's `files.sql`, SceneShelf knows every file of a release with its exact size, so releases srrdb does not know are checked for missing and cut-off files as well.
-- **Finds duplicates.** A release that is in your library twice is listed under **Library → Duplicates**. SceneShelf suggests the copy to keep (the healthier, more complete one) and moves the other to the trash folder on your click; it never touches the last copy, and **Sorting → History** can put it back.
+- **Finds duplicates.** A release that is in your library twice is listed under **Library → Duplicates**. SceneShelf suggests the copy to keep (the healthier, more complete one) and moves the other to the trash folder on your click; it never touches the last copy, and **Library → Sorting** can put it back from its history.
 - **Stays up to date with srrdb.** Covers, playlists and whole releases often reach srrdb months later. Once a day SceneShelf looks up releases again and re-checks those where srrdb has something new (can be switched off).
 - **Upload what srrdb lacks.** With an srrdb account, files srrdb is missing can be uploaded with one click, and so can the SRR of an intact release srrdb does not know at all. No music is ever uploaded.
 - **Inbox import.** New folders in your download folder, from torrents, Usenet or Soulseek, are picked up automatically, checked and sorted into the library. Torrents are hardlinked, so they keep seeding.
@@ -41,7 +47,7 @@
 - **Discover.** Covers of what is coming out in your genres over the next months, new albums by bands you already have, the latest pres your library lacks and the current charts. Upcoming albums come from MusicBrainz, charts from Deezer; a click puts a pre on the wanted list.
 - **Backups of its own data.** Once a day SceneShelf backs up your settings, the library state, findings, rules, the wanted list and the history, one file per weekday. **Settings → Backup** makes one on request, downloads it and restores it from the list or from an uploaded file. A restore saves the current state first. The PreDB has a backup of its own, once a week, with its genres, nukes, file lists and where each sync stopped; the last two are kept, and restoring one only adds what your PreDB lacks.
 - **Find missing releases.** Watch rules such as “all MP3 Black Metal since 2014” list every release you do not have yet, month by month, and can send them to SABnzbd, NZBGet or Soulseek (slskd).
-- **Requests.** Ask for an album, or for an artist's next album before it has a title, and SceneShelf fetches it as soon as it is out: from the scene (the pre shows up in your PreDB and Usenet fetches it), from Soulseek through slskd, or from whichever comes first. A Soulseek folder is taken without asking only when artist, title, format and track count fit; otherwise you choose. Folders in other formats, such as OGG, WMA or M4A, are listed too, marked and below the MP3 and FLAC ones, but never taken on their own. P2P copies go into a folder of their own (`P2P/Artist/Artist - Album (Year)`), and when the scene release arrives, the P2P copy moves to the trash folder. **Discover** has a Request button on every upcoming album.
+- **Requests** (under **Wanted**). Ask for an album, or for an artist's next album before it has a title, and SceneShelf fetches it as soon as it is out: from the scene (the pre shows up in your PreDB and Usenet fetches it), from Soulseek through slskd, or from whichever comes first. A Soulseek folder is taken without asking only when artist, title, format and track count fit; otherwise you choose. Folders in other formats, such as OGG, WMA or M4A, are listed too, marked and below the MP3 and FLAC ones, but never taken on their own. P2P copies go into a folder of their own (`P2P/Artist/Artist - Album (Year)`), and when the scene release arrives, the P2P copy moves to the trash folder. **Discover** has a Request button on every upcoming album.
 
 SceneShelf does not search public torrent sites.
 
@@ -60,7 +66,7 @@ SceneShelf runs as one container. Hardlinks only work inside **one mount**, so p
 ```yaml
 services:
   sceneshelf:
-    image: ghcr.io/digitgram/sceneshelf:latest
+    image: ghcr.io/digitgram/sceneshelf:edge
     container_name: sceneshelf
     restart: unless-stopped
     ports:
@@ -82,7 +88,7 @@ The download folder is only needed for the automatic import. Without one, SceneS
 
 ### An existing library
 
-If your music is already sorted, for example as `Genre/YYYY/MM/Release` by pre date, the default template `{genre}/{year}/{month}/{release}` matches it, and the Sorting page shows nothing to move. A first **Scan folders** only reads: it moves nothing. Try any other template on the Sorting page first; it shows every planned move before anything happens.
+If your music is already sorted, for example as `Genre/YYYY/MM/Release` by pre date, the default template `{genre}/{year}/{month}/{release}` matches it, and **Library → Sorting** shows nothing to move. A first **Scan folders** only reads: it moves nothing. Try any other template there first; it shows every planned move before anything happens.
 
 If the download folder is on a network share where file events do not arrive, set `SCENESHELF_FORCE_POLLING=1`.
 
@@ -172,7 +178,7 @@ Examples: `{genre}/{year}/{month}/{release}`, `{genre}/{rel_year}/{rel_month}/{r
 
 The pre date is when a release appeared in the scene; the release date is when the album came out. When a release lacks the date a template needs (or the release date is only known to the year), it goes to the “date unknown” template instead, `_Unsorted/No date/{release}` by default.
 
-The Sorting page shows every planned move before anything happens, and lists past runs, each with an **Undo** button.
+**Library → Sorting** shows every planned move before anything happens, and lists past runs, each with an **Undo** button.
 
 ## autobrr
 
@@ -192,7 +198,7 @@ Trackers often announce a release seconds after the pre, before its NFO and so i
 
 | `unknown=` | Answer while the genre is unknown |
 |---|---|
-| `wait` | `425`: autobrr asks again after the retry delay. Once the NFO is out, the genre decides. Still unknown after the last attempt, the release is skipped. |
+| `wait` | `425`: autobrr asks again after the retry delay. Once the NFO is out, the genre decides. If it is still unknown after the last attempt, the release is skipped. |
 | `accept` (default) | `200`: grabbed, whatever its genre turns out to be. |
 | `reject` | `403`: skipped. |
 
@@ -200,7 +206,7 @@ A genre SceneShelf looks up this way is kept in your PreDB, so the next attempt,
 
 ## API
 
-All endpoints need the API key, as an `X-Api-Key` header or an `apikey` parameter.
+Every endpoint except `health` needs the API key, as an `X-Api-Key` header or an `apikey` parameter.
 
 | Endpoint | |
 |----------|---|
