@@ -265,15 +265,19 @@ class SafeFS:
 
         The links are made in a hidden folder that gets the release's name only
         when it is complete, so a crash never leaves half a release behind.
+        Symlinks in the download stay out: following them would pull in files from elsewhere.
         """
         self._require(src, self.everywhere, "hardlink")
         stage = self._stage(dst, "hardlink")
         try:
-            for root, _dirs, files in os.walk(src):
+            for root, _dirs, files in os.walk(src):  # never descends into a linked folder
                 target = stage / Path(root).relative_to(src)
                 target.mkdir(parents=True, exist_ok=True)
                 for name in files:
-                    os.link(Path(root) / name, target / name)
+                    if (Path(root) / name).is_symlink():
+                        log.info("hardlink: left out the symlink %s", Path(root) / name)
+                        continue
+                    os.link(Path(root) / name, target / name, follow_symlinks=False)
             self.rename(stage, dst)
         except (OSError, SafetyError):
             if os.path.lexists(stage):
@@ -284,7 +288,10 @@ class SafeFS:
         self._require(src, self.everywhere, "copy")
         stage = self._stage(dst, "copy")
         try:
-            shutil.copytree(src, stage, copy_function=shutil.copy2)
+            def links(folder: str, names: list[str]) -> list[str]:  # symlinks stay out, as in link_tree
+                return [n for n in names if os.path.islink(os.path.join(folder, n))]
+
+            shutil.copytree(src, stage, copy_function=shutil.copy2, ignore=links)
             self.rename(stage, dst)
         except (OSError, SafetyError):
             if os.path.lexists(stage):

@@ -498,3 +498,21 @@ def test_download_folders_inside_each_other_are_refused():
     assert folder_problem(["/data/music"], ["/data/dl", "/data/slsk"], Path("/config")) is None
 
 
+def test_symlinks_in_a_download_never_pull_other_files_into_the_library(tmp_path):
+    music, downloads, elsewhere = tmp_path / "music", tmp_path / "dl", tmp_path / "dl" / "private"
+    for f in (music, elsewhere):
+        f.mkdir(parents=True)
+    (elsewhere / "secret.txt").write_text("not music")
+    release = downloads / "Artist-Album-WEB-2026-GRP"
+    release.mkdir()
+    (release / "01-track.flac").write_bytes(b"audio")
+    (release / "link.txt").symlink_to(elsewhere / "secret.txt")
+    (release / "folder").symlink_to(elsewhere, target_is_directory=True)
+    fs = SafeFS([str(music)], [str(downloads)])
+    for make, name in ((fs.link_tree, "a"), (fs.copy_tree, "b")):
+        dst = music / name / release.name
+        make(release, dst)
+        assert sorted(p.name for p in dst.rglob("*")) == ["01-track.flac"]
+    assert (elsewhere / "secret.txt").read_text() == "not music" and (release / "link.txt").is_symlink()
+
+
