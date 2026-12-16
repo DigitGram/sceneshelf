@@ -189,8 +189,12 @@ def is_plausible(value: str, strict: bool = False) -> bool:
 
 def family(genre: str) -> str:
     low = genre.lower()
+    if "dance hall" in low:
+        return "Reggae"
+    words = tokens(low)
     for name, keywords in FAMILIES:
-        if any(kw in low for kw in keywords):
+        # Short keywords only as a whole word: "noise" has an "oi" in it, "graphics" a "rap".
+        if any(kw in words if len(kw) <= 3 else kw in low for kw in keywords):
             return name
     return "Other"
 

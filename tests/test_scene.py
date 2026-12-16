@@ -247,3 +247,9 @@ def test_rules_find_a_genre_in_every_spelling(genre, rule):
 def test_exact_rules_ignore_hyphens_and_spaces():
     assert genres.matches("Psytrance", "Psy-Trance", "exact")
     assert not genres.matches("Psy-Trance", "Trance", "exact")
+
+
+def test_genre_families():
+    assert genres.family("Noise") == "Noise" and genres.family("Oi") == "Punk"  # "noise" has an "oi" in it
+    assert genres.family("Graphics") == "Other" and genres.family("Rap") == "Hip-Hop"
+    assert genres.family("Dance Hall") == "Reggae" and genres.family("Dance") == "Electronic"
