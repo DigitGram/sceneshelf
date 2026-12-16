@@ -92,6 +92,7 @@ class PreInfo:
     pretime: int
     source: str
     genre: str | None = None
+    genre_source: str | None = None  # 'search': a placeholder (NGP's ID3 genre) until the NFO says
 
 
 class PreStore:
@@ -640,9 +641,9 @@ class PreStore:
 
     # -- reads -----------------------------------------------------------------
     def get(self, name: str) -> PreInfo | None:
-        row = self.db.one("SELECT name, pretime, source, genre FROM pre WHERE name=?", (name,))
+        row = self.db.one("SELECT name, pretime, source, genre, genre_source FROM pre WHERE name=?", (name,))
         if row and row["pretime"]:
-            return PreInfo(row["name"], row["pretime"], row["source"], row["genre"])
+            return PreInfo(row["name"], row["pretime"], row["source"], row["genre"], row["genre_source"])
         return None
 
     def count(self) -> int:

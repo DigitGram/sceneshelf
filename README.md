@@ -192,7 +192,7 @@ In the filter, under **External**, add a webhook:
 - **Expected HTTP status:** `200`
 - **Retry HTTP status:** `425`, **maximum retry attempts:** `6`, **retry delay:** `20` seconds
 
-SceneShelf answers `403` for releases you already own (also in another version) and for releases whose genre matches none of your watch rules. **Settings → General → API & autobrr** shows the address with your key, ready to copy.
+SceneShelf answers `403` for releases you already own (also in another version, or still waiting in the inbox) and for releases whose genre matches none of your watch rules. **Settings → General → API & autobrr** shows the address with your key, ready to copy.
 
 Trackers often announce a release seconds after the pre, before its NFO and so its genre are known. `unknown` decides what happens then:
 
@@ -202,7 +202,7 @@ Trackers often announce a release seconds after the pre, before its NFO and so i
 | `accept` (default) | `200`: grabbed, whatever its genre turns out to be. |
 | `reject` | `403`: skipped. |
 
-A genre SceneShelf looks up this way is kept in your PreDB, so the next attempt, or the same release on another tracker, is answered at once.
+A genre from a search result (NGP.re's tags, predataba.se's search) is only a guess until the NFO is out: it can get a release grabbed, but never skipped. An NFO lookup that takes longer than ten seconds counts as unknown, and a genre SceneShelf finds this way is kept in your PreDB, so the next attempt, or the same release on another tracker, is answered at once.
 
 ## API
 

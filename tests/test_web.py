@@ -737,7 +737,25 @@ def test_autobrr_waits_for_the_genre(client, monkeypatch):
     assert ask("wait").status_code == 200
     other = "Other_Band-Schlager-WEB-2026-GRP"
     core.pre.upsert([(other, "MP3", "GRP", 1797400000, None, None, 0, None, "Pop", None)], "ngp", "search")
+    # NGP's tag genre is only a guess: it never refuses, the NFO decides
+    assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 425
+    guess = "Guess_Band-Dark-WEB-2026-GRP"
+    core.pre.upsert([(guess, "MP3", "GRP", 1797400000, None, None, 0, None, "Black Metal", None)], "ngp", "search")
+    assert client.post("/api/v1/autobrr/check?unknown=reject", json={"release": guess}).status_code == 200
+    core.pre.set_genre(other, "Pop", "nfo")  # now the NFO says so
     assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 403
+    assert client.post("/api/v1/autobrr/check", json=["not", "an", "object"]).status_code == 400  # no 500
+    core.db.execute("INSERT INTO releases(name, path, location, seen_at) VALUES(?,?,?,1)", (name, "/data/dl/x", "inbox"))
+    assert client.post("/api/v1/autobrr/check", json={"release": name}).status_code == 403  # on its way in
+
+    import sceneshelf.web.app as webapp
+    import time as _time
+    monkeypatch.setattr(webapp, "AUTOBRR_LOOKUP_SECONDS", 0.2)
+    monkeypatch.setattr(core, "find_nfo", lambda *a, **k: (_time.sleep(1), (None, None))[1])
+    slow = "Slow_Band-Late-WEB-2026-GRP"
+    start = _time.monotonic()
+    assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": slow}).status_code == 425
+    assert _time.monotonic() - start < 0.9
 
 
 def test_keys_in_addresses_never_reach_messages(client):
@@ -952,3 +970,8 @@ def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):
     assert (folder / "b.zip").read_bytes() == b"one" and not list(folder.glob(".*.part"))
 
 
+def test_proxy_ranges_and_odd_autobrr_names(client):
+    from sceneshelf.web.app import from_trusted_proxy
+    assert from_trusted_proxy("172.18.0.5", "172.18.0.0/16") and from_trusted_proxy("::ffff:10.0.0.1", "10.0.0.1")
+    assert not from_trusted_proxy("192.168.1.20", "172.18.0.0/16, 10.0.0.1") and not from_trusted_proxy("x", "*")
+    assert client.post("/api/v1/autobrr/check", json={"release": 123}).status_code == 400

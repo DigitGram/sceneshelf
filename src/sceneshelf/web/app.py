@@ -124,6 +124,10 @@ class SecureCookie:
         await self.app(scope, receive, secured)
 
 
+# autobrr does not wait long for an external filter, and an answer after it stopped is lost.
+AUTOBRR_LOOKUP_SECONDS = 10
+
+
 class BodyLimit:
     """Refuse a request body above its route's limit while it arrives (413).
 
@@ -1528,34 +1532,54 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             body = await request.json()
         except Exception:
             body = {}
-        name = (body.get("release") or body.get("torrentName") or request.query_params.get("release") or "").strip()
+        if not isinstance(body, dict):
+            body = {}
+        name = body.get("release") or body.get("torrentName") or request.query_params.get("release") or ""
+        name = name.strip() if isinstance(name, str) else ""
         if not name:
             return JSONResponse({"want": False, "reason": "no release name"}, status_code=400)
         from ..scene import names as scene_names
-        if core.db.one("SELECT 1 FROM releases WHERE name=? COLLATE NOCASE AND location='library'", (name,)):
+        # A copy waiting in the inbox counts too: it is on its way into the library.
+        if core.db.one("SELECT 1 FROM releases WHERE name=? COLLATE NOCASE AND location IN ('library','inbox')",
+                       (name,)):
             return JSONResponse({"want": False, "reason": "already in library"}, status_code=403)
         key = scene_names.parse(name).album_key
         owned_keys = {scene_names.parse(r["name"]).album_key for r in core.db.query(
-            "SELECT name FROM releases WHERE location='library' AND artist=? COLLATE NOCASE",
+            "SELECT name FROM releases WHERE location IN ('library','inbox') AND artist=? COLLATE NOCASE",
             (scene_names.parse(name).artist,))}
         if key in owned_keys:
             return JSONResponse({"want": False, "reason": "dupe of an owned album"}, status_code=403)
-        genre = None
+        genre = placeholder = None
         pre = core.pre.get(name)
-        if pre and pre.genre:
+        if pre and pre.genre and pre.genre_source != "search":
             genre = pre.genre
         else:
-            # Every NFO source in turn (predataba.se, predb.net), off the event loop: they are paced.
+            # NGP's ID3 genre is a guess until the NFO is out: it may grant a grab, never refuse one.
+            placeholder = pre.genre if pre else None
             from ..scene import nfo
-            text, _ = await asyncio.to_thread(core.find_nfo, name, None, None, int(time.time()))
-            hit = nfo.extract_genre(text) if text else None
-            genre = hit.genre if hit else None
-            if genre and pre:
-                # The next ask, or the same release announced on another tracker, needs no lookup.
-                core.pre.set_genre(pre.name, genres.normalize(genre, core.settings.genre_aliases), "nfo")
+
+            def lookup() -> str | None:
+                # Every NFO source in turn (predataba.se, predb.net): they are paced, so off the event loop.
+                text, _ = core.find_nfo(name, None, None, int(time.time()))
+                hit = nfo.extract_genre(text) if text else None
+                if hit and pre:
+                    # The next ask, or the same release announced on another tracker, needs no lookup;
+                    # also when the answer comes after autobrr stopped waiting.
+                    core.pre.set_genre(pre.name, genres.normalize(hit.genre, core.settings.genre_aliases), "nfo")
+                return hit.genre if hit else None
+
+            try:
+                genre = await asyncio.wait_for(asyncio.to_thread(lookup), AUTOBRR_LOOKUP_SECONDS)
+            except TimeoutError:
+                genre = None
         rules = [r for r in core.rules() if r.enabled]
         if not rules:
             return {"want": True, "reason": "no watch rules", "genre": genre}
+        if genre is None and placeholder:
+            matched = [r.name for r in rules if genres.matches(placeholder, r.genre, r.match_mode)]
+            if matched:
+                return {"want": True, "reason": f"matches {', '.join(matched)} (genre from the tags, no NFO yet)",
+                        "genre": placeholder}
         if genre is None:
             if unknown == "wait":
                 return JSONResponse({"want": False, "reason": "genre not known yet, ask again later", "genre": None},
