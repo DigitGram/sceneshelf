@@ -88,7 +88,7 @@ If the download folder is on a network share where file events do not arrive, se
 
 ### Torrent clients
 
-Moving a release that is still seeding would break the torrent. With qBittorrent or Transmission set up, SceneShelf asks the client to move the data instead, so seeding goes on from the new place. The client must see the same paths as SceneShelf (`/data/...`).
+Moving a release that is still seeding would break the torrent. With qBittorrent, Transmission, Deluge or rTorrent set up, SceneShelf asks the client to move the data instead, so seeding goes on from the new place. rTorrent cannot move data on its own, so SceneShelf stops the torrent, has rTorrent move the folder and starts it again. The client must see the same paths as SceneShelf (`/data/...`).
 
 The transfer mode is a setting:
 

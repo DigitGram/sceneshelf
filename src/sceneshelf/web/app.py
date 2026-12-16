@@ -67,6 +67,7 @@ SECRET_NAMES = {
     "srrdb_password": "srrdb password", "predatabase_key": "predataba.se key", "ngp_key": "NGP.re key",
     "sabnzbd_api_key": "SABnzbd API key", "nzbget_password": "NZBGet password", "slskd_api_key": "slskd API key",
     "qbittorrent_password": "qBittorrent password", "transmission_password": "Transmission password",
+    "deluge_password": "Deluge password", "rtorrent_password": "rTorrent password",
 }
 
 

@@ -654,4 +654,4 @@ def test_settings_keys_info_panel_and_client_fields(client):
     assert 'data-info="g-auto_repair"' in page and "What gets repaired" in page and 'id="info-panel"' in page
     assert "Off: repairs wait for your OK. On: they run right after a check." in page
     page = client.get("/settings/clients").text
-    assert 'data-when="f-usenet_client" data-is="sabnzbd"' in page and 'data-is="qbittorrent transmission"' in page
+    assert 'data-when="f-usenet_client" data-is="sabnzbd"' in page and 'data-is="qbittorrent transmission deluge rtorrent"' in page and 'data-is="deluge"' in page

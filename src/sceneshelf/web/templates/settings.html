@@ -165,7 +165,7 @@
 
 {% elif section == 'clients' %}
 <fieldset><legend>Torrent client</legend>
-  {{ select('torrent_client', 'Client', [('none','None'),('qbittorrent','qBittorrent'),('transmission','Transmission')], 'So seeding torrents are moved, never repaired.') }}
+  {{ select('torrent_client', 'Client', [('none','None'),('qbittorrent','qBittorrent'),('transmission','Transmission'),('deluge','Deluge'),('rtorrent','rTorrent')], 'So seeding torrents are moved, never repaired.') }}
   <div data-when="f-torrent_client" data-is="qbittorrent">
   {{ text('qbittorrent_url', 'qBittorrent URL', '', 'http://qbittorrent:8080') }}
   {{ text('qbittorrent_username', 'qBittorrent username') }}
@@ -176,7 +176,16 @@
   {{ text('transmission_username', 'Transmission username') }}
   {{ secretf('transmission_password', 'Transmission password') }}
   </div>
-  <div data-when="f-torrent_client" data-is="qbittorrent transmission">{{ test('torrent') }}</div>
+  <div data-when="f-torrent_client" data-is="deluge">
+  {{ text('deluge_url', 'Deluge URL', 'The address of Deluge\'s web interface.', 'http://deluge:8112') }}
+  {{ secretf('deluge_password', 'Deluge password', 'The web interface\'s password. It has no username.') }}
+  </div>
+  <div data-when="f-torrent_client" data-is="rtorrent">
+  {{ text('rtorrent_url', 'rTorrent URL', 'Its XML-RPC address, for example ruTorrent\'s <code>/RPC2</code>.', 'http://rutorrent:8080/RPC2') }}
+  {{ text('rtorrent_username', 'rTorrent username', 'Only if the address asks for a login.') }}
+  {{ secretf('rtorrent_password', 'rTorrent password') }}
+  </div>
+  <div data-when="f-torrent_client" data-is="qbittorrent transmission deluge rtorrent">{{ test('torrent') }}</div>
 </fieldset>
 <fieldset><legend>Usenet</legend>
   {{ select('usenet_client', 'Downloader', [('none','None'),('sabnzbd','SABnzbd'),('nzbget','NZBGet')], 'Downloads missing releases your indexers find. Finished downloads should land in an inbox folder.') }}

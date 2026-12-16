@@ -66,7 +66,7 @@ class Settings:
     inbox_settle_seconds: int = 120
     inbox_require_complete: bool = True
     transfer_mode: str = "auto"  # auto | hardlink | client | move | copy
-    torrent_client: str = "none"  # none | qbittorrent | transmission
+    torrent_client: str = "none"  # none | qbittorrent | transmission | deluge | rtorrent
 
     # Sorting
     sort_template: str = "{genre}/{year}/{month}/{release}"
@@ -133,6 +133,11 @@ class Settings:
     transmission_url: str = ""
     transmission_username: str = ""
     transmission_password: str = ""
+    deluge_url: str = ""
+    deluge_password: str = ""
+    rtorrent_url: str = ""
+    rtorrent_username: str = ""
+    rtorrent_password: str = ""
 
     # Access
     auth_username: str = ""
@@ -143,7 +148,8 @@ class Settings:
 
 SECRET_FIELDS = {
     "srrdb_password", "predatabase_key", "ngp_key", "sabnzbd_api_key", "nzbget_password", "slskd_api_key",
-    "qbittorrent_password", "transmission_password", "auth_password_hash", "api_key",
+    "qbittorrent_password", "transmission_password", "deluge_password", "rtorrent_password", "auth_password_hash",
+    "api_key",
 }
 FIELD_TYPES = {f.name: f.type for f in fields(Settings)}
 

@@ -7,17 +7,20 @@ is asked to move the torrent itself; it keeps seeding from the new place.
 
 from __future__ import annotations
 
+import itertools
 import json
+import xmlrpc.client
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from ..sources import http
 
 
 @dataclass(slots=True)
 class Torrent:
-    id: str  # info hash (qBittorrent) or numeric id (Transmission)
+    id: str  # info hash (qBittorrent, Deluge, rTorrent) or numeric id (Transmission)
     name: str
     save_path: str
     progress: float
@@ -113,11 +116,123 @@ class Transmission:
         return "Transmission " + str(self._rpc("session-get", {"fields": ["version"]}).get("version", ""))
 
 
+class Deluge:
+    """Deluge through its web interface (JSON-RPC on /json). The web UI has a password, no username."""
+
+    def __init__(self, url: str, password: str = ""):
+        self.url = url.rstrip("/")
+        if not self.url.endswith("/json"):
+            self.url += "/json"
+        self.password = password
+        self._http = http.client()
+        self._ids = itertools.count(1)
+        self._ready = False
+
+    def _call(self, method: str, *params):
+        response = self._http.post(self.url, json={"method": method, "params": list(params), "id": next(self._ids)})
+        response.raise_for_status()
+        data = response.json()
+        if data.get("error"):
+            raise RuntimeError(f"Deluge: {data['error'].get('message', data['error'])}")
+        return data.get("result")
+
+    def _connect(self) -> None:
+        if self._ready:
+            return
+        if not self._call("auth.login", self.password):
+            raise PermissionError("Deluge login failed: check the password of Deluge's web interface")
+        if not self._call("web.connected"):
+            # The web interface talks to a Deluge daemon; connect it to the first one it knows.
+            hosts = self._call("web.get_hosts") or []
+            if not hosts:
+                raise RuntimeError("Deluge's web interface knows no daemon to connect to")
+            self._call("web.connect", hosts[0][0])
+        self._ready = True
+
+    def _torrents(self) -> list[Torrent]:
+        self._connect()
+        data = self._call("core.get_torrents_status", {}, ["name", "save_path", "progress"]) or {}
+        return [Torrent(h, t["name"], t["save_path"], float(t.get("progress", 0)) / 100) for h, t in data.items()]
+
+    def find(self, folder: str) -> Torrent | None:
+        return next((t for t in self._torrents() if _same(t.content_path, folder)), None)
+
+    def move(self, torrent: Torrent, new_save_path: str) -> None:
+        self._connect()
+        self._call("core.move_storage", [torrent.id], new_save_path)
+
+    def test(self) -> str:
+        self._connect()
+        return "Deluge " + str(self._call("daemon.info") or "").strip()
+
+
+class RTorrent:
+    """rTorrent over XML-RPC, for example ruTorrent's ``/RPC2``.
+
+    rTorrent cannot move a torrent's data on its own. To move one, SceneShelf stops it, has rTorrent
+    run ``mv`` on its side (the arguments are passed as a list, no shell), points it at the new
+    folder and starts it again. The client never deletes anything else.
+    """
+
+    def __init__(self, url: str, username: str = "", password: str = ""):
+        self.url = url.rstrip("/")
+        if urlsplit(self.url).path in ("", "/"):
+            self.url += "/RPC2"
+        auth = (username, password) if username else None
+        self._http = http.client(auth=auth, headers={"Content-Type": "text/xml"})
+
+    def _call(self, method: str, *params):
+        response = self._http.post(self.url, content=xmlrpc.client.dumps(params, method, allow_none=False))
+        response.raise_for_status()
+        try:
+            return xmlrpc.client.loads(response.content)[0][0]
+        except xmlrpc.client.Fault as exc:
+            raise RuntimeError(f"rTorrent: {exc.faultString}") from exc
+
+    def _torrents(self) -> list[tuple[Torrent, bool]]:
+        rows = self._call("d.multicall2", "", "main", "d.hash=", "d.name=", "d.directory=", "d.is_multi_file=",
+                          "d.completed_bytes=", "d.size_bytes=")
+        torrents = []
+        for hash_, name, directory, multi, done, size in rows:
+            # A multi-file torrent's directory is its own folder; a single file sits in the directory.
+            save_path = str(PurePosixPath(directory).parent) if multi else directory
+            torrents.append((Torrent(hash_, name, save_path, done / size if size else 0.0), bool(multi)))
+        return torrents
+
+    def find(self, folder: str) -> Torrent | None:
+        return next((t for t, _ in self._torrents() if _same(t.content_path, folder)), None)
+
+    def move(self, torrent: Torrent, new_save_path: str) -> None:
+        multi = next((m for t, m in self._torrents() if t.id == torrent.id), None)
+        if multi is None:
+            raise RuntimeError("rTorrent no longer has this torrent")
+        target = str(PurePosixPath(new_save_path) / torrent.name)
+        self._call("d.stop", torrent.id)
+        self._call("d.close", torrent.id)
+        try:
+            self._call("execute.throw", "", "mv", "-n", "--", torrent.content_path, target)
+        except Exception:
+            self._call("d.start", torrent.id)  # nothing moved: go on seeding from the old place
+            raise
+        if multi:
+            self._call("d.directory_base.set", torrent.id, target)
+        else:
+            self._call("d.directory.set", torrent.id, new_save_path)
+        self._call("d.start", torrent.id)
+
+    def test(self) -> str:
+        return "rTorrent " + str(self._call("system.client_version"))
+
+
 def make_client(settings) -> TorrentClient | None:
     if settings.torrent_client == "qbittorrent" and settings.qbittorrent_url:
         return QBittorrent(settings.qbittorrent_url, settings.qbittorrent_username, settings.qbittorrent_password)
     if settings.torrent_client == "transmission" and settings.transmission_url:
         return Transmission(settings.transmission_url, settings.transmission_username,
                             settings.transmission_password)
+    if settings.torrent_client == "deluge" and settings.deluge_url:
+        return Deluge(settings.deluge_url, settings.deluge_password)
+    if settings.torrent_client == "rtorrent" and settings.rtorrent_url:
+        return RTorrent(settings.rtorrent_url, settings.rtorrent_username, settings.rtorrent_password)
     return None
 
