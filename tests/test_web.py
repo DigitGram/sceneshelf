@@ -354,8 +354,12 @@ def test_new_in_scene_shows_each_album_once_with_a_clean_title(db):
                                                     ("Gwot Lik", "Blood Sweat Tears and Magic")]
 
 
-def test_foreign_folders_are_listed_and_go_to_the_trash_on_request(client, release):
+def test_foreign_folders_are_listed_and_go_to_the_trash_on_request(client, release, monkeypatch):
     core = client.core
+
+    real = core.srrdb()
+    monkeypatch.setattr(real, "details", lambda name: None)  # no network in tests: srrdb does not know it
+    monkeypatch.setattr(core, "srrdb", lambda: real)
     backup = release / "Healthcheck_Backup" / "2021-03-04-101500"
     backup.mkdir(parents=True)
     (backup / "01-old.mp3").write_bytes(b"ID3 old" * 100)
