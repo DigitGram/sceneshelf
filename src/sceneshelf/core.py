@@ -427,9 +427,25 @@ class SceneShelf:
         return result
 
     def _store_srr(self, folder: Path, result: CheckResult) -> None:
+        # Single files from srrdb: kept, so the repair after the check does not download them again.
+        for rel, data in result.fetched.items():
+            kept = self.srr_dir() / "files" / folder.name / rel
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_bytes(data)
         if not result.srr_data or self.settings.srr_store == "off":
             return
-        if self.settings.srr_store == "release" and result.srr_origin == "srrdb":
+        old = result.srr_path
+        if old is not None:  # srrdb's SRR got new files: the kept copy is brought up to date
+            if (old == folder / f"{folder.name}.srr" and self.settings.srr_store == "release"
+                    and not repair.is_inside(folder, self.settings.inbox_paths)):
+                try:
+                    with self.moving_files():
+                        repair.replace_file(self.db, self.fs(), folder, old.name, result.srr_data,
+                                            self.env.backup_dir, organize.new_batch())
+                    return
+                except (OSError, SafetyError) as exc:
+                    log.warning("SRR not updated in %s: %s", folder, exc)
+        elif self.settings.srr_store == "release" and result.srr_origin == "srrdb":
             # Only srrdb's SRR goes into the release folder: it is the scene's own file, SceneShelf's
             # snapshot is not. A release still seeding in the download folder is left alone.
             in_folder = folder / f"{folder.name}.srr"
@@ -442,7 +458,7 @@ class SceneShelf:
                 except (OSError, SafetyError) as exc:
                     log.warning("SRR not stored in %s: %s", folder, exc)
         own = result.srr_origin != "srrdb"
-        if self.srr_file(folder.name, own) is None:
+        if not own or self.srr_file(folder.name, own) is None:
             target = self.srr_dir() / f"{folder.name}{'.sceneshelf.srr' if own else '.srr'}"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(result.srr_data)

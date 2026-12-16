@@ -22,6 +22,12 @@ class FakeSrrdb:
         self.files = files
         self.stored = stored
         self.downloads = 0
+        self.single: list[str] = []
+
+    def download_file(self, name, filename):
+        self.downloads += 1
+        self.single.append(filename)
+        return self.files[filename]
 
     def details(self, name):
         return SrrdbRelease(name, [SrrdbFile(n, len(d), sfv.crc32_bytes(d)) for n, d in self.files.items()], [])

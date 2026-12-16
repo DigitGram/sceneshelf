@@ -25,7 +25,7 @@ from .. import i18n
 from ..i18n import _, _n
 from .. import APP_NAME, __version__
 from ..db import Database
-from ..scene import compare, jpeg, m3u, sfv, srr, srs
+from ..scene import compare, jpeg, m3u, sfv, srr, srr_music, srs
 from ..sources.srrdb import Srrdb, SrrdbLimitReached, SrrdbRelease, SrrdbUnavailable
 from .scanner import AUDIO_EXTS, foreign_dirs
 
@@ -56,6 +56,8 @@ class CheckResult:
     findings: list[Finding]
     srr_data: bytes | None = None  # an SRR worth caching (downloaded or created)
     srr_origin: str = ""  # srrdb | own
+    srr_path: Path | None = None  # the srrdb SRR that srr_data replaces
+    fetched: dict[str, bytes] = field(default_factory=dict)  # files downloaded on their own
 
     @property
     def to_repair(self) -> list[Finding]:
@@ -119,8 +121,8 @@ class HealthChecker:
         srrdb says is wrong, and matching it does not make a release verified.
         Returns the SRR and whether it is SceneShelf's own.
         """
-        candidates = [p for p in sorted(folder.glob("*.srr")) if not p.name.endswith(".sceneshelf.srr")]
-        candidates += [d / f"{name}.srr" for d in self.srr_dirs]
+        candidates = [d / f"{name}.srr" for d in self.srr_dirs]  # first: the copy that is kept up to date
+        candidates += [p for p in sorted(folder.glob("*.srr")) if not p.name.endswith(".sceneshelf.srr")]
         if include_own:
             candidates += [d / f"{name}.sceneshelf.srr" for d in self.srr_dirs]
         for path in candidates:
@@ -165,6 +167,10 @@ class HealthChecker:
         cached, cached_is_own = self._find_srr(name, folder, include_own=details is None)
         srr_obj = cached
         downloaded: bytes | None = None
+        fetched: dict[str, bytes] = {}
+        # srrdb's own spelling of every file it lists
+        official = {f.name.lower(): f for f in details.files
+                    if not f.name.lower().endswith((".srs", ".srr"))} if details else {}
 
         # Reference: name -> (size or None, CRC or None)
         reference: dict[str, tuple[int | None, str | None]] = {}
@@ -225,12 +231,13 @@ class HealthChecker:
                                        "a folder that is no part of the release: %(n)s files, %(size)s",
                                        len(inside), size=_size(size))))
 
-        def load_srr() -> srr.Srr | None:
+        def load_srr(fresh: bool = False) -> srr.Srr | None:
+            """The SRR at hand; downloaded from srrdb when there is none, or again when ``fresh``."""
             nonlocal srr_obj, downloaded
-            if srr_obj is None and allow_download and self.srrdb and details:
+            if (srr_obj is None or fresh) and downloaded is None and allow_download and self.srrdb and details:
                 try:
-                    downloaded = self.srrdb.download_srr(details.name)
-                    srr_obj = srr.read(downloaded)
+                    data = self.srrdb.download_srr(details.name)
+                    srr_obj, downloaded = srr.read(data), data
                 except (SrrdbLimitReached, SrrdbUnavailable, FileNotFoundError, srr.SrrError) as exc:
                     log.info("no SRR for %s: %s", name, exc)
             return srr_obj
@@ -254,12 +261,54 @@ class HealthChecker:
                     return data
             return None
 
-        def reference_bytes(fname: str) -> bytes | None:
-            # srrdb's SRR downloads count against a daily limit, so take an exact free copy first.
+        def exact(fname: str, data: bytes) -> bool:
+            size, crc = reference[fname]
+            return (size is None or len(data) == size) and (not crc or sfv.crc32_bytes(data) == crc.upper())
+
+        def on_hand(fname: str) -> bytes | None:
+            """The bytes srrdb lists for ``fname``, without a download that counts."""
             if (data := free_nfo(fname)) is not None:
                 return data
-            item = load_srr().get(fname) if load_srr() else None
-            return item.data if item else None
+            if srr_obj and (data := _stored(srr_obj, fname, lambda d: exact(fname, d))) is not None:
+                return data
+            rel = official[fname].name
+            for folder_ in self.srr_dirs:
+                kept = folder_ / "files" / name / rel
+                if _inside(rel) and kept.is_file() and exact(fname, data := kept.read_bytes()):
+                    return data
+            return None
+
+        def needed(fname: str) -> bool:
+            if os.path.splitext(fname)[1] in AUDIO_EXTS:
+                return False
+            path, crc = local.get(fname), reference[fname][1]
+            return path is None or bool(crc and self.crc(path) != crc)
+
+        def reference_bytes(fname: str) -> bytes | None:
+            if source != "srrdb":
+                if (data := free_nfo(fname)) is not None:
+                    return data
+                item = load_srr().get(fname) if load_srr() else None
+                return item.data if item else None
+            if (data := on_hand(fname)) is not None:
+                return data
+            if not (allow_download and self.srrdb):
+                return None
+            rel = official[fname].name
+            # srrdb counts every download: one file is fetched on its own, two or more as one SRR.
+            if downloaded is None and _inside(rel) and [k for k in reference if needed(k) and on_hand(k) is None] == [fname]:
+                try:
+                    data = self.srrdb.download_file(details.name, rel)
+                    if exact(fname, data):
+                        fetched[rel] = data
+                        return data
+                except (SrrdbLimitReached, SrrdbUnavailable) as exc:
+                    log.info("no %s for %s: %s", rel, name, exc)
+                    return None
+                except FileNotFoundError:
+                    pass  # not on its own: the SRR may still have it
+            container = load_srr(fresh=True)
+            return _stored(container, fname, lambda d: exact(fname, d)) if container else None
 
         def track_srs(fname: str, path: Path) -> bytes | None:
             """The SRS of an audio file whose audio is intact and only its tags changed."""
@@ -291,7 +340,7 @@ class HealthChecker:
                     kind, detail = "crc_mismatch", _("audio CRC does not match")
                 else:
                     continue
-                if key.endswith(".mp3") and (data := track_srs(key, path)) is not None:
+                if key.endswith(srs.EXTS) and (data := track_srs(key, path)) is not None:
                     findings.append(Finding(key, "tags_changed", "retag",
                                             _("the audio is intact, only the tags were changed; the original tags can be restored from the "
                                               "SRS"), data=data))
@@ -350,16 +399,36 @@ class HealthChecker:
         if source in ("none", "sfv"):
             findings.extend(self._sfv_less_checks(local, reference))
 
-        # 3) SRR worth caching: downloaded, or created from a verified release.
-        srr_data, origin = None, ""
-        if downloaded:
+        # 3) SRR worth caching: srrdb's (downloaded, or completed), or one of a verified release.
+        srr_data, origin, replaces = None, "", None
+        base = srr_obj if not cached_is_own or downloaded else None
+        if source == "srrdb" and base:
+            data = downloaded
+            # What srrdb lists and the kept SRR lacks: add it, from the library or the download.
+            for key, listed_file in official.items():
+                path, crc = local.get(key), reference[key][1]
+                if (os.path.splitext(key)[1] not in SMALL_EXTS or not crc or not _inside(listed_file.name)
+                        or _stored(base, key, lambda d: exact(key, d)) is not None):
+                    continue
+                if path is not None and path.stat().st_size < 16 * 1024 * 1024 and self.crc(path) == crc:
+                    new = path.read_bytes()
+                elif (new := fetched.get(listed_file.name)) is None:
+                    continue
+                if data is None:
+                    data = base.path.read_bytes() if base.path else None
+                if data is not None:
+                    data = srr.put(data, srr.StoredFile(listed_file.name, new))
+            if data is not None:
+                srr_data, origin = data, "srrdb"
+                replaces = cached.path if cached and not cached_is_own else None
+        elif downloaded:
             srr_data, origin = downloaded, "srrdb"
         # srrdb's own SRR (with SRS) can be fetched whenever a repair needs it, so a snapshot of a release
         # srrdb has only saves that download, at about 1 MB per release: off unless asked for.
-        elif (cached is None and self.create_own_srr
-              and source in (("srrdb", "files", "sfv") if self.own_for_srrdb else ("files", "sfv"))
-              and not self.has_own_srr(name)
-              and not any(f.action in ISSUE_ACTIONS for f in findings)):
+        if (srr_data is None and cached is None and self.create_own_srr
+                and source in (("srrdb", "files", "sfv") if self.own_for_srrdb else ("files", "sfv"))
+                and not self.has_own_srr(name)
+                and not any(f.action in ISSUE_ACTIONS for f in findings)):
             srr_data, origin = self.build_srr(folder, local), "own"
 
         issues = [f for f in findings if f.action in ISSUE_ACTIONS]
@@ -380,7 +449,7 @@ class HealthChecker:
             status, detail = "unverified", _("SFV checks out; release not on srrdb") + (f" ({srrdb_error})" if srrdb_error else "")
         else:
             status, detail = "unverified", _("no SFV and no srrdb entry")
-        return CheckResult(status, detail, source, findings, srr_data, origin)
+        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched)
 
     @staticmethod
     def _srrdb_lacks(key: str, path: Path, reference: dict, release: str,
@@ -404,8 +473,9 @@ class HealthChecker:
             if not item.name.lower().endswith(".srs"):
                 reference[item.name.lower()] = (item.size, sfv.crc32_bytes(item.data))
         for sfv_file in container.by_extension(".sfv"):
+            folder, slash, _name = sfv_file.name.rpartition("/")  # CD1/x.sfv lists CD1/ tracks
             for fname, crc in sfv.parse_bytes(sfv_file.data).items():
-                reference.setdefault(fname.lower(), (None, crc))
+                reference.setdefault((folder + slash + fname).lower(), (None, crc))
         return reference
 
     def _standalone(self, key: str, path: Path, local: dict[str, Path]) -> list[Finding]:
@@ -440,33 +510,51 @@ class HealthChecker:
     def build_srr(self, folder: Path, local: dict[str, Path] | None = None) -> bytes:
         """Create an SRR the way pyReScene does for music releases.
 
-        It stores the small files and one SRS per MP3 track (its tags, size, CRC and an
-        audio signature), so changed tags can later be restored bit for bit. A track
-        that fails its SFV gets no SRS: it would preserve the damage.
+        It stores the NFO, SFV, playlists, proofs, logs, cue sheets and one SRS per
+        MP3, MP2 or FLAC track (its tags, size, CRC and an audio signature), so changed
+        tags can later be restored bit for bit. A track that fails its SFV gets no
+        SRS: it would preserve the damage.
+
+        One thing pyReScene cannot know: with the PreDB's file list, a file that was
+        never part of the release (another release's playlist, say) stays out.
         """
         local = local or self.local_files(folder)
-        stored = [srr.StoredFile(path.relative_to(folder).as_posix(), path.read_bytes())
-                  for key, path in sorted(local.items())
-                  if os.path.splitext(key)[1] in SMALL_EXTS and path.stat().st_size < 16 * 1024 * 1024]
+        files = {path.relative_to(folder).as_posix(): path for path in local.values()}
+        good = [rel.rsplit("/", 1)[-1][:-4] for rel in files if rel.lower().endswith((".sfv", ".nfo", ".m3u"))]
+        released = {n.lower().rsplit("/", 1)[-1] for n, _size_ in self.file_list(folder.name)} if self.file_list else set()
+        if not any(rel.rsplit("/", 1)[-1].lower() in released for rel in files if rel.lower().endswith(srs.EXTS)):
+            released = set()  # not this release's list
+        stored = [srr.StoredFile(rel, path.read_bytes()) for rel, path in sorted(files.items())
+                  if srr_music.keeps(folder.name, rel, path, good) and path.stat().st_size < 16 * 1024 * 1024
+                  and (not released or rel.rsplit("/", 1)[-1].lower() in released)]
         expected: dict[str, str] = {}
         for key, path in local.items():
             if key.endswith(".sfv"):
                 expected.update({os.path.basename(f).lower(): c for f, c in sfv.parse_bytes(path.read_bytes()).items()})
-        taken: set[str] = set()
-        for key, path in sorted(local.items()):
-            if not key.endswith(".mp3"):
-                continue
-            want = expected.get(os.path.basename(key))
-            if want and self.crc(path) != want:
+        names = srr_music.srs_names(sorted(files))
+        for rel, srs_name in sorted(names.items()):
+            want = expected.get(rel.rsplit("/", 1)[-1].lower())
+            if want and self.crc(files[rel]) != want:
                 continue
             try:
-                data = srs.create_mp3(path)
+                stored.append(srr.StoredFile(srs_name, srs.create(files[rel])))
             except (OSError, srs.SrsError) as exc:
-                log.info("no SRS for %s: %s", path, exc)
-                continue
-            name = srs.srs_name(path.name, taken)
-            taken.add(name.lower())
-            stored.append(srr.StoredFile(name, data))
+                log.info("no SRS for %s: %s", files[rel], exc)
         # pyReScene's order for music: NFO first, then by name.
         stored.sort(key=lambda s: "-" if s.name.lower().endswith(".nfo") else s.name)
         return srr.write(stored, f"{APP_NAME} {__version__}")
+
+
+def _stored(container: srr.Srr, fname: str, ok: Callable[[bytes], bool]) -> bytes | None:
+    """The stored file ``fname`` (with or without its folder) that passes ``ok``."""
+    for item in container.stored:
+        low = item.name.lower()
+        if (low == fname or low.rsplit("/", 1)[-1] == fname) and ok(item.data):
+            return item.data
+    return None
+
+
+def _inside(rel: str) -> bool:
+    """A file name from srrdb that stays inside the folder it is written to."""
+    parts = rel.replace("\\", "/").split("/")
+    return all(p not in ("", ".", "..") for p in parts) and ":" not in parts[0]

@@ -54,6 +54,7 @@ WRITES_ALLOWED = {
     ("core.py", "(self.env.picture_dir / name).write_bytes(data)"),  # artist pictures in /config
     ("core.py", "target.write_bytes(data)"),  # cover thumbnails in /config
     ("core.py", "target.write_bytes(result.srr_data)"),  # the SRR folder, never inside a library
+    ("core.py", "kept.write_bytes(data)"),  # single files from srrdb, beside the SRRs
     ("web/app.py", "target.write_bytes(checker.build_srr(Path(row[\"path\"])))"),  # the same SRR folder
 }
 
@@ -384,7 +385,7 @@ def _tagged_mp3(path: Path, title: str) -> bytes:
 
 
 def test_srs_round_trip_and_pyrescene_layout(tmp_path):
-    from sceneshelf.scene import srs
+    from sceneshelf.scene import srr_music, srs
     track = tmp_path / "01-artist-song-grp.mp3"
     original = _tagged_mp3(track, "Song")
     data = srs.create_mp3(track)
@@ -392,8 +393,7 @@ def test_srs_round_trip_and_pyrescene_layout(tmp_path):
     info = srs.read(data)
     assert info.name == track.name and info.size == len(original)
     assert b"".join(srs.rebuild(info, track)) == original
-    assert srs.srs_name(track.name, set()) == "01-artist-song-grp.srs"
-    assert srs.srs_name(track.name, {"01-artist-song-grp.srs"}) == "01-artist-song-grp.mp3.srs"
+    assert srr_music.srs_names([track.name]) == {track.name: "01-artist-song-grp.srs"}
 
 
 def test_changed_tags_are_restored_bit_exact_and_undoable(tmp_path):

@@ -46,6 +46,7 @@ class StoredFile:
 class Srr:
     app_name: str
     stored: list[StoredFile]
+    path: Path | None = None  # where read_file() found it
 
     def get(self, name: str) -> StoredFile | None:
         low = name.lower()
@@ -96,7 +97,42 @@ def read(data: bytes) -> Srr:
 
 
 def read_file(path: Path) -> Srr:
-    return read(path.read_bytes())
+    container = read(path.read_bytes())
+    container.path = path
+    return container
+
+
+def _stored_block(item: StoredFile) -> bytes:
+    encoded = item.name.replace("\\", "/").encode()
+    size = 7 + 4 + 2 + len(encoded)
+    return (struct.pack("<HBHH", 0x6A6A, SRR_STORED_FILE, LONG_BLOCK, size)
+            + struct.pack("<IH", len(item.data), len(encoded)) + encoded + item.data)
+
+
+def put(data: bytes, item: StoredFile) -> bytes:
+    """The SRR ``data`` with ``item`` stored in it (replacing a stored file of that name).
+
+    Every other block stays byte for byte, so srrdb's SRR keeps all it had.
+    """
+    read(data)  # refuse anything that is not a whole SRR
+    low = item.name.lower()
+    out, pos, insert_at = bytearray(), 0, None
+    while pos < len(data):
+        _crc, kind, _flags, size = struct.unpack_from("<HBHH", data, pos)
+        end = pos + size
+        if kind == SRR_STORED_FILE:
+            add_size, length = struct.unpack_from("<IH", data, pos + 7)
+            end += add_size
+            if data[pos + 13:pos + 13 + length].decode("utf-8", "replace").replace("\\", "/").lower() == low:
+                insert_at = len(out)  # the new one takes its place
+                pos = end
+                continue
+        out += data[pos:end]
+        if kind in (SRR_HEADER, SRR_STORED_FILE):
+            insert_at = len(out)
+        pos = end
+    out[insert_at:insert_at] = _stored_block(item)
+    return bytes(out)
 
 
 def write(stored: list[StoredFile], app_name: str) -> bytes:
@@ -105,9 +141,5 @@ def write(stored: list[StoredFile], app_name: str) -> bytes:
     out.write(struct.pack("<HBHH", 0x6969, SRR_HEADER, APP_NAME_PRESENT, 7 + 2 + len(name)))
     out.write(struct.pack("<H", len(name)) + name)
     for item in stored:
-        encoded = item.name.replace("\\", "/").encode()
-        size = 7 + 4 + 2 + len(encoded)
-        out.write(struct.pack("<HBHH", 0x6A6A, SRR_STORED_FILE, LONG_BLOCK, size))
-        out.write(struct.pack("<IH", len(item.data), len(encoded)) + encoded)
-        out.write(item.data)
+        out.write(_stored_block(item))
     return out.getvalue()

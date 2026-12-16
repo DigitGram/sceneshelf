@@ -1,10 +1,17 @@
-"""MP3 SRS files: the tags of a track, so a retagged file can be restored bit for bit.
+"""Music SRS files: the tags of a track, so a retagged file can be restored bit for bit.
 
 The format is the one pyReScene's ReSample writes for music (MIT licence,
 https://github.com/srrDB/pyrescene) and srrdb.com stores inside music SRRs.
 An MP3 SRS is the track itself with its audio data swapped for two small blocks::
 
     [ID3v2 ...]  SRSF(file name, size, CRC32)  SRST(audio length, first 256 bytes)  [APE] [Lyrics3] [ID3v1]
+
+A FLAC SRS is the file without its frames, with three blocks right after the
+marker: ``s`` (as SRSF), ``t`` (as SRST) and ``u`` (as SRSP)::
+
+    [ID3v2 ...]  fLaC  s t [u]  metadata blocks  [ID3v1]
+
+MP2 is written like MP3. These are the music formats pyReScene makes an SRS for.
 
 Every tag block is kept byte for byte. To restore a track, the audio data of the
 local file goes back where the SRS blocks are; the result must match the CRC32
@@ -29,6 +36,7 @@ from typing import BinaryIO
 
 from ..i18n import _
 
+EXTS = (".mp3", ".mp2", ".flac")
 SIG_SIZE = 256
 APP_NAME = "SceneShelf ReSample"
 _U16 = struct.Struct("<H")
@@ -146,18 +154,77 @@ def _read(stream: BinaryIO, block: Block, offset: int = 0, size: int | None = No
     return stream.read(block.size - offset if size is None else size)
 
 
-def _file_block(name: str, size: int, crc32: int) -> bytes:
+def _is_flac(stream: BinaryIO) -> bool:
+    """``fLaC`` at the start, or behind ID3v2 tags."""
+    begin = 0
+    while True:
+        stream.seek(begin)
+        head = stream.read(10)
+        if len(head) < 10 or head[:3] != b"ID3":
+            return head[:4] == b"fLaC"
+        begin += 10 + _id3_size(head[6:10])
+
+
+def flac_layout(stream: BinaryIO) -> list[Block]:
+    """The blocks of a FLAC (or FLAC SRS) file in file order; sizes include the headers."""
+    stream.seek(0, os.SEEK_END)
+    length = stream.tell()
+    blocks: list[Block] = []
+    pos = 0
+    while pos < length:
+        stream.seek(pos)
+        head = stream.read(10)
+        if head[:4] == b"fLaC":
+            kind, size = "fLaC", 4
+        elif head[:3] == b"ID3" and len(head) == 10:
+            kind, size = "ID3", 10 + _id3_size(head[6:10])
+        elif head[:3] == b"TAG":
+            kind, size = "TAG", 128
+        elif head[:1] == b"\xff":  # the frames: everything up to a closing ID3v1 tag
+            kind, size = "AUDIO", length - pos
+            stream.seek(max(0, length - 128))
+            if size >= 128 and stream.read(3) == b"TAG":
+                size -= 128
+        elif len(head) >= 4:
+            kind, size = "META", 4 + int.from_bytes(head[1:4], "big")
+        else:
+            raise SrsError(_("broken SRS block"))
+        if pos + size > length:
+            raise SrsError(_("broken SRS block"))
+        blocks.append(Block(kind, pos, size))
+        pos += size
+    return blocks
+
+
+def _audio(stream: BinaryIO) -> Block:
+    """The audio data of a track: MP3 frames or FLAC frames."""
+    blocks, kind = (flac_layout(stream), "AUDIO") if _is_flac(stream) else (layout(stream), "MP3")
+    found = next((b for b in blocks if b.kind == kind), None)
+    if found is None:
+        raise SrsError(_("no audio data"))
+    return found
+
+
+def _file_body(name: str, size: int, crc32: int) -> bytes:
     app, fname = APP_NAME.encode(), os.path.basename(name).encode("utf-8")
-    body = (_U16.pack(_FILE_FLAGS) + _U16.pack(len(app)) + app + _U16.pack(len(fname)) + fname
+    return (_U16.pack(_FILE_FLAGS) + _U16.pack(len(app)) + app + _U16.pack(len(fname)) + fname
             + _U64.pack(size) + _U32.pack(crc32 & 0xFFFFFFFF))
+
+
+def _file_block(name: str, size: int, crc32: int) -> bytes:
+    body = _file_body(name, size, crc32)
     return b"SRSF" + _U32.pack(8 + len(body)) + body
 
 
-def _track_block(data_length: int, signature: bytes) -> bytes:
+def _track_body(data_length: int, signature: bytes) -> bytes:
     big = data_length >= 2**32
-    body = (_U16.pack(_BIG_FILE if big else 0) + _U16.pack(1)
+    return (_U16.pack(_BIG_FILE if big else 0) + _U16.pack(1)
             + (_U64 if big else _U32).pack(data_length) + _U64.pack(0)
             + _U16.pack(len(signature)) + signature)
+
+
+def _track_block(data_length: int, signature: bytes) -> bytes:
+    body = _track_body(data_length, signature)
     return b"SRST" + _U32.pack(8 + len(body)) + body
 
 
@@ -210,6 +277,50 @@ def _print_block(duration: int, fp: bytes) -> bytes:
     return b"SRSP" + _U32.pack(16 + len(fp)) + _U32.pack(duration) + _U32.pack(len(fp)) + fp
 
 
+def _file_crc(stream: BinaryIO) -> tuple[int, int]:
+    """(size, CRC32) of the whole file."""
+    crc = 0
+    stream.seek(0)
+    while chunk := stream.read(1 << 20):
+        crc = zlib.crc32(chunk, crc)
+    return stream.tell(), crc
+
+
+def _flac_block(kind: bytes, body: bytes) -> bytes:
+    return kind + len(body).to_bytes(3, "big") + body
+
+
+def create_flac(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
+    """The SRS of one FLAC track: everything but the frames, plus the same three facts as for MP3."""
+    printed = fingerprint(path) if with_fingerprint else None
+    with open(path, "rb") as stream:
+        blocks = flac_layout(stream)
+        audio = next((b for b in blocks if b.kind == "AUDIO"), None)
+        if audio is None:
+            raise SrsError(_("no audio data"))
+        size, crc = _file_crc(stream)
+        signature = _read(stream, audio, 0, min(SIG_SIZE, audio.size))
+        out = bytearray()
+        for block in blocks:
+            if block.kind == "AUDIO":
+                continue
+            out += _read(stream, block)
+            if block.kind == "fLaC":
+                out += _flac_block(b"s", _file_body(os.fspath(path), size, crc))
+                out += _flac_block(b"t", _track_body(audio.size, signature))
+                if printed:
+                    duration, fp = printed
+                    out += _flac_block(b"u", _U32.pack(duration) + _U32.pack(len(fp)) + fp)
+    return bytes(out)
+
+
+def create(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
+    """The SRS of an MP3, MP2 or FLAC track."""
+    with open(path, "rb") as stream:
+        flac = _is_flac(stream)
+    return (create_flac if flac else create_mp3)(path, with_fingerprint)
+
+
 def create_mp3(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
     """The SRS of one MP3 track (all its tags, plus size, CRC32, an audio signature
     and, when fpcalc is installed, its acoustic fingerprint)."""
@@ -219,11 +330,7 @@ def create_mp3(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
         audio = next((b for b in blocks if b.kind == "MP3"), None)
         if audio is None:
             raise SrsError(_("no audio data"))
-        crc = 0
-        stream.seek(0)
-        while chunk := stream.read(1 << 20):
-            crc = zlib.crc32(chunk, crc)
-        size = stream.tell()
+        size, crc = _file_crc(stream)
         out = bytearray()
         for block in blocks:
             if block.kind == "MP3":
@@ -236,45 +343,80 @@ def create_mp3(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
     return bytes(out)
 
 
+def _file_info(body: bytes) -> Srs:
+    app_len = _U16.unpack_from(body, 2)[0]
+    name_len = _U16.unpack_from(body, 4 + app_len)[0]
+    offset = 6 + app_len + name_len
+    return Srs(name=body[6 + app_len:offset].decode("utf-8", "replace"),
+               size=_U64.unpack_from(body, offset)[0], crc32=_U32.unpack_from(body, offset + 8)[0],
+               data_length=0, signature=b"", app_name=body[4:4 + app_len].decode("utf-8", "replace"))
+
+
+def _track_info(info: Srs | None, body: bytes) -> None:
+    if info is None:
+        raise SrsError(_("track block before the file block"))
+    flags = _U16.unpack_from(body, 0)[0]
+    pos = 4 + (2 if flags & _BIG_TRACK_NUMBER else 0)
+    if flags & _BIG_FILE:
+        info.data_length = _U64.unpack_from(body, pos)[0]
+        pos += 8
+    else:
+        info.data_length = _U32.unpack_from(body, pos)[0]
+        pos += 4
+    pos += 8  # match offset: always 0 for music
+    sig_len = _U16.unpack_from(body, pos)[0]
+    info.signature = body[pos + 2:pos + 2 + sig_len]
+
+
+def _print_info(info: Srs | None, body: bytes) -> None:
+    if info is not None and len(body) >= 8:
+        info.duration = _U32.unpack_from(body, 0)[0]
+        info.fingerprint = body[8:8 + _U32.unpack_from(body, 4)[0]]
+
+
+def _read_flac(stream: BinaryIO) -> Srs:
+    info: Srs | None = None
+    parts: list[bytes | None] = []
+    for block in flac_layout(stream):
+        raw = _read(stream, block)
+        if block.kind == "AUDIO":
+            raise SrsError(_("unknown SRS block %(kind)s", kind=block.kind))
+        kind = raw[:1] if block.kind == "META" else b""
+        if kind == b"s":
+            info = _file_info(raw[4:])
+        elif kind == b"t":
+            _track_info(info, raw[4:])
+        elif kind == b"u":
+            _print_info(info, raw[4:])
+        else:
+            parts.append(raw)
+            if kind and kind[0] & 0x80:  # the last metadata block: the frames follow it
+                parts.append(None)
+    if info is None or not info.data_length or None not in parts:
+        raise SrsError(_("not an MP3 SRS"))
+    info.parts = parts
+    return info
+
+
 def read(data: bytes) -> Srs:
-    """Parse an MP3 SRS."""
+    """Parse a music SRS."""
     import io
 
     stream = io.BytesIO(data)
+    if _is_flac(stream):
+        return _read_flac(stream)
     blocks = layout(stream)
     info: Srs | None = None
     parts: list[bytes | None] = []
     for block in blocks:
         raw = _read(stream, block)
         if block.kind == "SRSF":
-            body = raw[8:]
-            app_len = _U16.unpack_from(body, 2)[0]
-            name_len = _U16.unpack_from(body, 4 + app_len)[0]
-            offset = 6 + app_len + name_len
-            info = Srs(name=body[6 + app_len:offset].decode("utf-8", "replace"),
-                       size=_U64.unpack_from(body, offset)[0], crc32=_U32.unpack_from(body, offset + 8)[0],
-                       data_length=0, signature=b"", app_name=body[4:4 + app_len].decode("utf-8", "replace"))
+            info = _file_info(raw[8:])
             parts.append(None)
         elif block.kind == "SRST":
-            if info is None:
-                raise SrsError(_("track block before the file block"))
-            body = raw[8:]
-            flags = _U16.unpack_from(body, 0)[0]
-            pos = 4 + (2 if flags & _BIG_TRACK_NUMBER else 0)
-            if flags & _BIG_FILE:
-                info.data_length = _U64.unpack_from(body, pos)[0]
-                pos += 8
-            else:
-                info.data_length = _U32.unpack_from(body, pos)[0]
-                pos += 4
-            pos += 8  # match offset: always 0 for music
-            sig_len = _U16.unpack_from(body, pos)[0]
-            info.signature = body[pos + 2:pos + 2 + sig_len]
+            _track_info(info, raw[8:])
         elif block.kind == "SRSP":
-            if info is not None and len(raw) >= 16:
-                info.duration = _U32.unpack_from(raw, 8)[0]
-                fp_len = _U32.unpack_from(raw, 12)[0]
-                info.fingerprint = raw[16:16 + fp_len]
+            _print_info(info, raw[8:])
         elif block.kind.startswith("SRS"):
             raise SrsError(_("unknown SRS block %(kind)s", kind=block.kind))
         else:
@@ -287,25 +429,25 @@ def read(data: bytes) -> Srs:
 
 def audio_block(path: str | os.PathLike) -> Block:
     with open(path, "rb") as stream:
-        return next(b for b in layout(stream) if b.kind == "MP3")
+        return _audio(stream)
 
 
 def matches(info: Srs, path: str | os.PathLike) -> bool:
     """True when the local track has exactly the audio the SRS was made from (tags aside)."""
     try:
         with open(path, "rb") as stream:
-            audio = next(b for b in layout(stream) if b.kind == "MP3")
+            audio = _audio(stream)
             if audio.size != info.data_length:
                 return False
             return _read(stream, audio, 0, len(info.signature)) == info.signature
-    except (OSError, SrsError, StopIteration):
+    except (OSError, SrsError):
         return False
 
 
 def rebuild(info: Srs, path: str | os.PathLike) -> Iterator[bytes]:
     """The original track: the SRS tags around the audio data of ``path``."""
     with open(path, "rb") as stream:
-        audio = next(b for b in layout(stream) if b.kind == "MP3")
+        audio = _audio(stream)
         if audio.size != info.data_length:
             raise SrsError(_("audio length differs from the SRS"))
         for part in info.parts:
@@ -320,9 +462,3 @@ def rebuild(info: Srs, path: str | os.PathLike) -> Iterator[bytes]:
                     raise SrsError(_("audio ended early"))
                 left -= len(chunk)
                 yield chunk
-
-
-def srs_name(track: str, taken: set[str]) -> str:
-    """The SRS file name pyReScene picks: ``01-track.srs``, or ``01-track.mp3.srs`` on a clash."""
-    base = os.path.splitext(os.path.basename(track))[0] + ".srs"
-    return base if base.lower() not in taken else os.path.basename(track) + ".srs"
