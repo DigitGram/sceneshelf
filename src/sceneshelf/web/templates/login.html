@@ -4,7 +4,7 @@
 {% block body %}
 <div class="auth">
   <form class="card" method="post" action="{{ base }}/login">
-    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>{% trans %}music scene library{% endtrans %}</small></div></div>
+    <div class="brand">{{ logo() }}</div>
     {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
     <input type="hidden" name="next" value="{{ next }}">
     <label class="field"><span>{% trans %}Username{% endtrans %}</span><input type="text" name="username" autocomplete="username" required autofocus></label>

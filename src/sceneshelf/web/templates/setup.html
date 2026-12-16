@@ -4,7 +4,7 @@
 {% block body %}
 <div class="auth">
   <form class="card" method="post" action="{{ base }}/setup">
-    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>{% trans %}first start{% endtrans %}</small></div></div>
+    <div class="brand">{{ logo() }}</div>
     <p class="small muted" style="margin-top:0">{% trans %}Create the account that protects this SceneShelf. You can change the password later in the settings.{% endtrans %}</p>
     {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
     <label class="field"><span>{% trans %}Username{% endtrans %}</span><input type="text" name="username" autocomplete="username" required autofocus></label>

@@ -42,12 +42,17 @@ code, .mono { font-family: var(--mono); font-size: 13.5px; overflow-wrap: break-
   background: var(--panel); border-right: 1px solid var(--line); padding: 20px 14px;
   position: sticky; top: 0; height: 100vh; align-self: start; display: flex; flex-direction: column; gap: 4px;
 }
-.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; font-weight: 700; font-size: 18px; letter-spacing: .2px; }
+/* the logo is one drawing (icon, wordmark, tagline); the icon alone stands in where the sidebar is folded away */
+.brand { padding: 0 2px 24px; }  /* 2px + the sidebar's 14px = 16px */
+/* violet is the drawing's own gradient; the other accents shade theirs the same way: light, full, deep */
+html:not([data-accent="violet"]) .brand { --sceneshelf-accent-light: color-mix(in srgb, var(--g1) 45%, #fff);
+  --sceneshelf-accent: var(--g1); --sceneshelf-accent-dark: color-mix(in srgb, var(--g1) 72%, #000); }
+html[data-light] .brand { --sceneshelf-wordmark: var(--text); --sceneshelf-tagline: var(--muted); }
+.brand svg { display: block; width: 100%; max-width: 280px; height: auto; }
+.brand .logo-icon { display: none; }
+.auth .brand { padding: 0 0 18px; }
 /* every inline icon: outlined in the text colour (more specific rules set size and weight) */
 svg[aria-hidden="true"] { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.brand svg { width: 26px; height: 26px; flex: none; }
-.auth .brand svg { width: 34px; height: 34px; }
-.brand small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 .side a.nav {
   display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 8px; color: var(--muted);
   font-weight: 500;
@@ -195,7 +200,7 @@ table.data td.right, table.data th.right { text-align: right; }
 @media (max-width: 860px) {
   body { grid-template-columns: 1fr; }
   .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; padding: 10px; }
-  .side .brand { padding-bottom: 0; width: 100%; }
+  .side .brand { padding-bottom: 0; }
   .side .foot { display: none; }
   .side .jobs { width: 100%; }
   main { padding: 16px; }
@@ -480,7 +485,6 @@ code, .mono { font-size: 12.5px; }
 
 /* sidebar */
 .side { background: color-mix(in srgb, var(--bg) 55%, var(--panel)); padding: 18px 12px; gap: 3px; }
-.brand { font-size: 17px; padding: 2px 8px 20px; }
 .side a.nav { padding: 9px 12px; border-radius: 11px; font-weight: 600; font-size: 14px; transition: background .15s, color .15s; }
 .side a.nav.active { background: var(--grad); color: var(--on-grad); box-shadow: var(--glow); }
 .side a.nav.active svg { color: var(--on-grad); }
@@ -614,8 +618,6 @@ body { font-size: 16px; line-height: 1.55; grid-template-columns: 256px 1fr;
   background-attachment: fixed; }
 .side { background: rgb(10 13 24 / .55); backdrop-filter: blur(14px); padding: 20px 14px; }
 html[data-light] .side { background: rgb(255 255 255 / .6); }
-.brand { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
-.brand small { letter-spacing: 0; }
 .side a.nav { font-size: 16px; padding: 10px 13px; gap: 12px; }
 .side a.nav svg { width: 20px; height: 20px; }
 .topbar { background: color-mix(in srgb, var(--bg) 60%, transparent); }
@@ -714,7 +716,8 @@ html[data-light] { .chip.genre { color: color-mix(in srgb, var(--accent-2) 80%, 
   .side { position: sticky; top: 0; z-index: 50; height: auto; flex-direction: row; flex-wrap: nowrap; align-items: center;
     gap: 4px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .side .brand { width: auto; padding: 0 8px 0 2px; flex: none; }
-  .side .brand small, .side .brand div { display: none; }
+  .side .brand .logo-full { display: none; }
+  .side .brand .logo-icon { display: block; width: 34px; }
   .side a.nav { flex: none; padding: 7px 11px; font-size: 14px; gap: 7px; }
   .side a.nav svg { width: 17px; height: 17px; }
   .side .jobs, .userbox { display: none; }

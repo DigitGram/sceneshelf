@@ -1,6 +1,7 @@
 """The PreDB statistics, the kept NFOs and the sync after an import."""
 
 import html
+import re
 import time
 from datetime import date, datetime
 from types import SimpleNamespace
@@ -196,6 +197,7 @@ def test_impossible_pre_times_become_unknown(client):
     assert {n: core.db.scalar("SELECT pretime FROM pre WHERE name=?", (n,)) for n in false} == dict.fromkeys(false, 0)
     assert {n: core.db.scalar("SELECT pretime FROM pre WHERE name=?", (n,)) for n in true} == true
     page = client.get("/predb?q=Toob").text
+    page = re.sub(r"<svg.*?</svg>", "", page, flags=re.S)  # the logo's coordinates contain any number
     assert "Date unknown" in page and "1970" not in page
     add("Toob-How_to_Spell_Toob-2005-bmw", day("2005-03-01"), "ngp")  # a real time still fills it
     assert core.db.scalar("SELECT pretime FROM pre WHERE name LIKE 'Toob%'") == day("2005-03-01")

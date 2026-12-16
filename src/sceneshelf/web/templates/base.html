@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}SceneShelf{% endblock %} – SceneShelf</title>
   <link rel="stylesheet" href="{{ base }}/static/app.css?v={{ asset_key }}">
-  <link rel="icon" href="{{ base }}/static/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="{{ base }}/static/logo.svg?v={{ asset_key }}" type="image/svg+xml">
   {# Before the first paint, so neither the colours nor "Show advanced" flicker when a page opens. #}
   <script>
     (() => {
@@ -23,8 +23,7 @@
 {% block body %}
 <aside class="side">
   <div class="brand">
-    {{ logo(26) }}
-    <div>SceneShelf<small>{% trans %}music scene library{% endtrans %}</small></div>
+    {{ logo() }}
   </div>
   {# One entry per area; pages of an area are tabs under its heading (see _page_tabs.html). #}
   {% set links = [('dashboard','/',_('Dashboard'), ()),('discover','/discover',_('Discover'), ()),
