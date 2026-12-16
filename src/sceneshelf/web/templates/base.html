@@ -6,6 +6,8 @@
   <title>{% block title %}SceneShelf{% endblock %} – SceneShelf</title>
   <link rel="stylesheet" href="{{ base }}/static/app.css?v={{ asset_key }}">
   <link rel="icon" href="{{ base }}/static/logo.svg" type="image/svg+xml">
+  {# Before the first paint, so "Show advanced" never flickers when a settings page opens. #}
+  <script>try { if (localStorage.getItem("sceneshelf.advanced") === "1") document.documentElement.dataset.adv = "1"; } catch {}</script>
 </head>
 <body data-base="{{ base }}">
 {% from "_macros.html" import icon, chip %}

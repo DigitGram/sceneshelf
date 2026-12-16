@@ -71,7 +71,7 @@
 <div class="stabs-bar"><nav class="stabs" aria-label="Settings">
   {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
 </nav>
-  {% if current %}<button type="button" class="adv-toggle" data-adv-toggle aria-pressed="false" hidden>{{ icon('settings') }}<span>Show advanced</span><small></small></button>{% endif %}
+  {% if current %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}
 </div>
 {% if current %}
 <button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} Save changes</button>

@@ -433,27 +433,24 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   });
 })();
 
-// Settings: "Show advanced" shows the settings most people never change. The browser remembers it.
+// Settings: "Show advanced" shows the settings most people never change, on every settings page
+// at once, like Radarr. The browser remembers it.
 (() => {
   const toggle = document.querySelector("[data-adv-toggle]");
   const main = document.querySelector(".settings-main");
   if (!toggle || !main) return;
-  const count = main.querySelectorAll(".form-group.adv").length;
-  if (!count) return; // nothing advanced on this page
-  toggle.hidden = false;
+  // The state is set on <html> by a script in the page head, before the first paint (no flicker).
+  const root = document.documentElement;
   const apply = (on) => {
-    main.classList.toggle("show-adv", on);
+    if (on) root.dataset.adv = "1"; else delete root.dataset.adv;
     toggle.setAttribute("aria-pressed", String(on));
-    toggle.querySelector("span").textContent = on ? "Hide advanced" : "Show advanced";
-    toggle.querySelector("small").textContent = on ? "" : String(count);
   };
-  let on = false;
-  try { on = localStorage.getItem("sceneshelf.advanced") === "1"; } catch { /* private mode */ }
+  let on = root.dataset.adv === "1";
   // A link straight to an advanced setting shows it, without changing what the browser remembers.
   const target = location.hash && document.getElementById(location.hash.slice(1));
   apply(on || Boolean(target && target.closest(".form-group.adv")));
   toggle.addEventListener("click", () => {
-    on = !on;
+    on = root.dataset.adv !== "1";
     try { localStorage.setItem("sceneshelf.advanced", on ? "1" : "0"); } catch { /* private mode */ }
     apply(on);
   });

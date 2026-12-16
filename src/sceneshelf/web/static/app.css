@@ -849,12 +849,11 @@ table.requests td:first-child { min-width: 190px; }
 .adv-toggle { flex: none; display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 .adv-toggle svg { width: 16px; height: 16px; }
-.adv-toggle small { font-size: 11.5px; padding: 0 6px; border-radius: 999px; background: var(--panel-2); }
-.adv-toggle small:empty { display: none; }
 .adv-toggle:hover { color: var(--text); }
-.adv-toggle[aria-pressed="true"] { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line));
+html[data-adv] .adv-toggle { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line));
   background: color-mix(in srgb, var(--accent-2) 12%, var(--panel)); }
-.settings-main:not(.show-adv) .form-group.adv { display: none; }
-.settings-main:not(.show-adv) fieldset:not(:has(.form-group:not(.adv))):has(.form-group.adv) { display: none; }
+html:not([data-adv]) .settings-main .form-group.adv { display: none; }
+html:not([data-adv]) .settings-main fieldset:not(:has(.form-group:not(.adv))):has(.form-group.adv) { display: none; }
+html[data-adv] .adv-toggle .adv-off, html:not([data-adv]) .adv-toggle .adv-on { display: none; }
 .form-group.adv .form-label label { color: color-mix(in srgb, var(--accent-2) 75%, var(--text)); }
 @media (max-width: 760px) { .stabs-bar { flex-direction: column; align-items: stretch; } .adv-toggle { align-self: flex-end; margin-top: 8px; } }
