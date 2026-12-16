@@ -34,15 +34,28 @@ FORBIDDEN = {
     "rmdir": r"rmdir\(",
     "os.removedirs": r"removedirs",
     "shutil.move": r"shutil\.move",
-    "rename": r"(?<!fs)\.rename\(",  # fs.rename is SafeFS
-    "os.replace / Path.replace": r"os\.replace\(|\.replace\(\s*[A-Za-z_][\w.]*\s*\)",
+    # Only SafeFS renames: "self.fs.rename(" or "fs.rename(" or "self.fs().rename(", nothing that merely ends in "fs".
+    "rename": r"(?<![\w.()\[\]])(?!(?:self\.)?fs(?:\(\))?\.rename\()[\w.()\[\]]*\.rename\(",
+    # os.replace, and Path.replace(target): one argument that is no string (str.replace has two,
+    # datetime.replace takes keywords).
+    "os.replace / Path.replace": r"os\.replace\(|\.replace\((?!\s*[rbf]?['\"])(?:[^(),=]|\([^()]*\))+\)",
     "truncate": r"\.truncate\(",
-    "open for writing": r"open\([^)]*['\"][wa]b?['\"]",
+    "open for writing": r"open\([^)]*['\"](?:[wax]|r[bt]*\+)[bt+]*['\"]|mode\s*=\s*['\"](?:[wax]|r[bt]*\+)",
+    "os.renames": r"os\.renames\(",
+    "os.open": r"os\.open\(",
+    "copy": r"shutil\.copy|copyfile|copytree",
+    "link": r"os\.link\(|os\.symlink\(|\.symlink_to\(|\.hardlink_to\(",
 }
 # Torrent client calls that delete data.
 FORBIDDEN_API = r"torrents/delete|torrent-remove|deleteFiles|delete-local-data|removeTorrent|delete_files"
-# Files that may write new files: only into SceneShelf's own SRR cache in /config.
-WRITE_ALLOWED = {"core.py", "web/app.py"}
+# The only writes outside SafeFS, each into SceneShelf's own folders (covers, SRR cache): a new
+# one fails this test until it is checked and added here.
+WRITES_ALLOWED = {
+    ("core.py", "(self.env.picture_dir / name).write_bytes(data)"),  # artist pictures in /config
+    ("core.py", "target.write_bytes(data)"),  # cover thumbnails in /config
+    ("core.py", "target.write_bytes(result.srr_data)"),  # the SRR folder, never inside a library
+    ("web/app.py", "target.write_bytes(checker.build_srr(Path(row[\"path\"])))"),  # the same SRR folder
+}
 
 
 def _sources():
@@ -59,9 +72,24 @@ def test_only_safefs_touches_files():
             for match in re.finditer(pattern, text):
                 line = text.count("\n", 0, match.start()) + 1
                 offenders.append(f"{rel}:{line}: {label}")
-        if re.search(r"write_bytes|write_text", text) and rel not in WRITE_ALLOWED:
-            offenders.append(f"{rel}: writes files")
+        for number, line in enumerate(text.splitlines(), 1):
+            if re.search(r"write_bytes|write_text", line) and (rel, line.strip()) not in WRITES_ALLOWED:
+                offenders.append(f"{rel}:{number}: writes a file")
     assert offenders == [], "file operations outside safefs.py:\n" + "\n".join(offenders)
+
+
+def test_the_guard_catches_what_it_should():
+    def caught(code: str) -> bool:
+        return any(re.search(p, code) for p in FORBIDDEN.values())
+    for bad in ("os.link(a, b)", "shutil.copy2(a, b)", "shutil.copyfile(a, b)", "x = os.open(p, flags)",
+                "open(p, 'w+')", "open(p, \"r+b\")", "open(p, mode='a')", "path.replace(other / name)",
+                "notsafefs.rename(a, b)", "Path(a).rename(b)", "p.symlink_to(q)", "open(p, 'xb')",
+                "open(p, 'rb+')", "p.open('rb+')", "os.renames(a, b)"):
+        assert caught(bad), bad
+    for fine in ("self.fs.rename(a, b)", "fs.rename(a, b)", "self.fs().rename(a, b)", "s.replace('a', 'b')",
+                 "d.replace(tzinfo=timezone.utc)", "open(p, 'rb')", "open(p)", "name.replace(\"/\", \"-\")",
+                 "v.replace(\"(\", \"\")", "datetime.strptime(d, f).replace(hour=12, tzinfo=tz)"):
+        assert not caught(fine), fine
 
 
 def test_safefs_itself_deletes_nothing():
@@ -516,3 +544,18 @@ def test_symlinks_in_a_download_never_pull_other_files_into_the_library(tmp_path
     assert (elsewhere / "secret.txt").read_text() == "not music" and (release / "link.txt").is_symlink()
 
 
+def test_checking_everything_on_an_unmounted_library_changes_nothing(lib, tmp_path):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.jobs import Job
+    from sceneshelf.settings import Env
+    music, downloads = lib
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"library_paths": [str(music)], "inbox_paths": [str(downloads)]})
+    core.scan()
+    before = [tuple(r) for r in core.db.query("SELECT id, path, status, checked_at FROM releases ORDER BY id")]
+    assert before
+    music.rename(tmp_path / "unmounted")  # the share is gone
+    music.mkdir()  # an empty mount point is left
+    job = Job(0, "check", "Check", lambda job: None, core.db)
+    assert core.check_all(job).startswith("skipped")
+    assert [tuple(r) for r in core.db.query("SELECT id, path, status, checked_at FROM releases ORDER BY id")] == before
