@@ -1361,7 +1361,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             if "bool" in str(kind):
                 changes[key] = raw is not None
             elif "int" in str(kind):
-                changes[key] = int(raw or 0)
+                try:
+                    changes[key] = int(str(raw or 0).strip())
+                except ValueError:
+                    flash(request, f"{key.replace('_', ' ').capitalize()}: enter a whole number.", "error")
+                    return back(request)
             elif "list[str]" in str(kind):
                 changes[key] = [line.strip() for line in str(raw).replace(",", "\n").splitlines() if line.strip()]
             elif str(kind).startswith("dict[str, str]"):
@@ -1390,6 +1394,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 organize.template_tokens(changes["sort_template"])
             except organize.TemplateError as exc:
                 flash(request, f"Folder template: {exc}", "error")
+                return back(request)
+        if "sort_unknown_date" in changes:
+            try:
+                organize.check_unknown_date_template(changes["sort_unknown_date"])
+            except organize.TemplateError as exc:
+                flash(request, f"Template for releases without a date: {exc}", "error")
                 return back(request)
         problem = folder_problem(changes.get("library_paths", core.settings.library_paths),
                                  changes.get("inbox_paths", core.settings.inbox_paths), core.env.config_dir,

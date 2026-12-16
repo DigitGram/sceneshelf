@@ -493,3 +493,8 @@ def test_secrets_are_for_sceneshelfs_user_only(tmp_path):
     assert mode(backup) == 0o600 and not list(core.env.db_backup_dir.glob("*.part"))
 
 
+def test_download_folders_inside_each_other_are_refused():
+    assert "contain each other" in folder_problem(["/data/music"], ["/data/dl", "/data/dl/music"], Path("/config"))
+    assert folder_problem(["/data/music"], ["/data/dl", "/data/slsk"], Path("/config")) is None
+
+

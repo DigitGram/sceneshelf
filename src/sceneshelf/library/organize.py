@@ -56,6 +56,12 @@ def _safe(value: str) -> str:
     return value or "_"
 
 
+def check_unknown_date_template(template: str) -> None:
+    """The template for releases without a pre time must work without one."""
+    template_tokens(template)
+    render(template, "Artist-Album-2020-GROUP", "Rock", None, "UTC", "Unknown", "-")
+
+
 def safe_part(value: str) -> str:
     """One folder name: no slashes or characters other systems refuse."""
     return _safe(value)
@@ -136,7 +142,10 @@ def plan_for(root: Path, src: Path, template: str, unknown_date_template: str, g
                      margin_hours)
         reason = ""
     except TemplateError as exc:
-        rel = render(unknown_date_template, name, genre, None, tz, unknown_genre, slash, genre_exact=genre_exact)
+        try:
+            rel = render(unknown_date_template, name, genre, None, tz, unknown_genre, slash, genre_exact=genre_exact)
+        except TemplateError as no_date:  # a template for releases without a date that needs one
+            return Plan(release_id, name, src, src, f"kept: {exc}; the template for no date: {no_date}")
         reason = str(exc)
     if not rel.endswith(name):
         rel = f"{rel}/{name}"

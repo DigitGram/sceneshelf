@@ -865,6 +865,18 @@ def test_a_restore_keeps_the_journal_redoes_the_time_fix_and_refuses_unsafe_fold
     assert core.settings.library_paths == [str(release.parent)]
 
 
+def test_settings_refuse_a_template_for_no_date_that_needs_one_and_words_in_number_fields(client, tmp_path):
+    from sceneshelf.library import organize
+    assert "whole number" in client.post("/settings", data={"has_check_interval_hours": "1", "check_interval_hours": "abc"},
+                                          follow_redirects=True).text
+    r = client.post("/settings", data={"has_sort_unknown_date": "1", "sort_unknown_date": "{year}/{release}"},
+                    follow_redirects=True)
+    assert "without a date" in r.text and client.core.settings.sort_unknown_date == "_Unsorted/No date/{release}"
+    plan = organize.plan_for(tmp_path, tmp_path / "Artist-Album-2020-GROUP", "{genre}/{year}/{release}",
+                             "{year}/{release}", "Rock", None, "UTC", "Unknown", "-")  # stored before this check
+    assert plan.dst == plan.src and plan.reason.startswith("kept")
+
+
 def test_a_real_server_believes_only_its_trusted_proxy(client, tmp_path):
     import socket
     import threading

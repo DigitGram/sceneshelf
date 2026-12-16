@@ -229,6 +229,11 @@ def folder_problem(library: list[str], inbox: list[str], config_dir: Path, srr_f
             ra, rb = real(a), real(b)
             if ra == rb or ra in rb.parents or rb in ra.parents:
                 return f"The library folders {a} and {b} contain each other."
+    for i, a in enumerate(inbox):  # the inner one would look like a release in the outer one
+        for b in inbox[i + 1:]:
+            ra, rb = real(a), real(b)
+            if ra == rb or ra in rb.parents or rb in ra.parents:
+                return f"The download folders {a} and {b} contain each other."
     if srr_folder.strip():
         folder = srr_folder.strip()
         if not folder.startswith("/"):
