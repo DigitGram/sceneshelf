@@ -653,5 +653,30 @@ def test_settings_keys_info_panel_and_client_fields(client):
     # A long explanation sits in the side panel behind an i, the field keeps a one-line hint.
     assert 'data-info="g-auto_repair"' in page and "What gets repaired" in page and 'id="info-panel"' in page
     assert "Off: repairs wait for your OK. On: they run right after a check." in page
+    page = client.get("/settings/library").text
+    assert 'class="form-group adv" id="g-transfer_mode"' in page and 'class="form-group" id="g-inbox_paths"' in page
+    assert "data-adv-toggle" in page
     page = client.get("/settings/clients").text
     assert 'data-when="f-usenet_client" data-is="sabnzbd"' in page and 'data-is="qbittorrent transmission deluge rtorrent"' in page and 'data-is="deluge"' in page
+
+
+def test_autobrr_waits_for_the_genre(client, monkeypatch):
+    core = client.core
+    core.db.execute("DELETE FROM rules")
+    core.db.execute("INSERT INTO rules(name, genre) VALUES('BM', 'Black Metal')")
+    name = "Fresh_Band-New_Album-WEB-2026-GRP"
+    core.pre.upsert([(name, "MP3", "GRP", 1797400000, None, None, 0, None, None, None)], "ngp", "search")
+    nfo_text = {"text": None}
+    monkeypatch.setattr(core, "find_nfo", lambda *a, **k: (nfo_text["text"], "predatabase"))
+    ask = lambda unknown: client.post(f"/api/v1/autobrr/check?unknown={unknown}", json={"release": name})
+    assert ask("wait").status_code == 425  # no NFO yet: ask again later
+    assert ask("accept").status_code == 200 and ask("reject").status_code == 403
+    nfo_text["text"] = "Genre ..........: Black Metal\n"
+    r = ask("wait")
+    assert r.status_code == 200 and r.json()["genre"] == "Black Metal"
+    assert core.pre.get(name).genre == "Black Metal"  # kept: the next tracker's announce needs no lookup
+    nfo_text["text"] = None
+    assert ask("wait").status_code == 200
+    other = "Other_Band-Schlager-WEB-2026-GRP"
+    core.pre.upsert([(other, "MP3", "GRP", 1797400000, None, None, 0, None, "Pop", None)], "ngp", "search")
+    assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 403

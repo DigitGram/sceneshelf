@@ -63,6 +63,13 @@ SETTINGS_SECTIONS = [
 ]
 
 # What a stored secret is called in "Remove the stored …?".
+# Settings most people set once or never: hidden until "Show advanced" is on, like Radarr's.
+ADVANCED_SETTINGS = frozenset({
+    "inbox_settle_seconds", "transfer_mode", "sort_unknown_date", "genre_slash", "check_interval_hours",
+    "srr_folder", "srr_own_for_srrdb", "srrdb_daily_budget", "srrdb_cache_days", "m2v_nfos_per_run",
+    "genre_from_pre_field", "predb_sources", "predb_sync_hours", "missing_interval_hours", "timezone",
+})
+
 SECRET_NAMES = {
     "srrdb_password": "srrdb password", "predatabase_key": "predataba.se key", "ngp_key": "NGP.re key",
     "sabnzbd_api_key": "SABnzbd API key", "nzbget_password": "NZBGet password", "slskd_api_key": "slskd API key",
@@ -1016,7 +1023,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if section not in {key for key, _, _ in SETTINGS_SECTIONS}:
             raise HTTPException(404)
         return render(request, "settings.html", section=section, s=core.settings,
-                      secret=core.settings_store.public(), api_key=core.settings.api_key, secret_names=SECRET_NAMES,
+                      secret=core.settings_store.public(), api_key=core.settings.api_key, secret_names=SECRET_NAMES, advanced=ADVANCED_SETTINGS,
                       indexer_categories=INDEXER_CATEGORIES,
                       backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir,
                       predb_backups=core.predb_backups() if section == "backup" else [])
@@ -1279,6 +1286,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
         Skips releases that are already in the library (or a dupe of an owned
         album) and releases whose genre is known and matches no watch rule.
+        ``unknown`` decides about a genre that is not known yet: accept (200), reject (403)
+        or wait (425 Too Early, for autobrr to ask again a little later, when the NFO is out).
         """
         try:
             body = await request.json()
@@ -1306,10 +1315,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             text, _ = await asyncio.to_thread(core.find_nfo, name, None, None, int(time.time()))
             hit = nfo.extract_genre(text) if text else None
             genre = hit.genre if hit else None
+            if genre and pre:
+                # The next ask, or the same release announced on another tracker, needs no lookup.
+                core.pre.set_genre(pre.name, genres.normalize(genre, core.settings.genre_aliases), "nfo")
         rules = [r for r in core.rules() if r.enabled]
         if not rules:
             return {"want": True, "reason": "no watch rules", "genre": genre}
         if genre is None:
+            if unknown == "wait":
+                return JSONResponse({"want": False, "reason": "genre not known yet, ask again later", "genre": None},
+                                    status_code=425)
             ok = unknown != "reject"
             return JSONResponse({"want": ok, "reason": "genre unknown", "genre": None}, status_code=200 if ok else 403)
         matched = [r.name for r in rules if genres.matches(genre, r.genre, r.match_mode)]

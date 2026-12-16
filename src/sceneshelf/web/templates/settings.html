@@ -10,7 +10,7 @@
 {# A setting: its label, the field, a one-line hint, and an i that opens the longer explanation in the side panel. #}
 {% macro row(key, label, help='') -%}
 {%- set more = more_text(key, base, backup_dir)|trim -%}
-<div class="form-group" id="g-{{ key }}"><div class="form-label"><label for="f-{{ key }}">{{ label }}</label>
+<div class="form-group{{ ' adv' if key in advanced }}" id="g-{{ key }}"><div class="form-label"><label for="f-{{ key }}"{% if key in advanced %} data-tip="Advanced setting"{% endif %}>{{ label }}</label>
   {%- if more %}<button type="button" class="info-btn" data-info="g-{{ key }}" aria-label="More about {{ label }}" aria-controls="info-panel">{{ icon('info') }}</button>{% endif %}</div>
   <div class="form-input">{{ caller() }}{% if help %}<small class="help">{{ help|safe }}</small>{% endif %}</div>
   {%- if more %}<template class="more"><h3>{{ label }}</h3>{{ more|safe }}</template>{% endif %}</div>
@@ -68,9 +68,11 @@
 {%- endmacro %}
 
 {% block content %}
-<nav class="stabs" aria-label="Settings">
+<div class="stabs-bar"><nav class="stabs" aria-label="Settings">
   {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
 </nav>
+  {% if current %}<button type="button" class="adv-toggle" data-adv-toggle aria-pressed="false" hidden>{{ icon('settings') }}<span>Show advanced</span><small></small></button>{% endif %}
+</div>
 {% if current %}
 <button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} Save changes</button>
 {% for service in ['folders', 'srrdb', 'predatabase', 'ngp', 'torrent', 'usenet', 'indexers', 'slskd'] %}
@@ -329,10 +331,36 @@
 {% endif %}
 {% if section == 'general' %}
 <fieldset id="api"><legend>API & autobrr</legend>
-  <div class="form-group"><span class="form-label">API key</span><div class="form-input"><div class="row nowrap"><code>{{ api_key }}</code>
-    <form class="inline" method="post" action="{{ base }}/settings/new-api-key" data-confirm="Create a new API key?" data-confirm-text="The old key stops working at once. Update autobrr and your other tools afterwards." data-confirm-ok="Create key" data-confirm-kind="warn"><button class="btn small">{{ icon('refresh') }} New key</button></form></div></div></div>
-  <div class="form-group"><span class="form-label">autobrr</span><div class="form-input"><small class="help">Filters → External → Webhook: <code>POST {{ base or 'http://sceneshelf:7979' }}/api/v1/autobrr/check?apikey=…</code> with body <code>{"release": "{{ '{{ .TorrentName }}' }}"}</code>, expected status 200. SceneShelf answers 403 for releases you already own (also other releases of the same album) and for genres that match none of your watch rules. Add <code>&unknown=reject</code> to skip releases whose genre is still unknown.</small></div></div>
+  {%- set hook = (base or '') ~ '/api/v1/autobrr/check' %}
+  {% call row('api', 'API key', 'For autobrr and your own scripts.') %}
+    <div class="copy-field" data-secret>
+      <input type="password" id="f-api" value="{{ api_key }}" readonly aria-label="API key">
+      <button type="button" class="btn small" data-reveal aria-label="Show the key">{{ icon('eye') }}</button>
+      <button type="button" class="btn small" data-copy="#f-api" aria-label="Copy the key">{{ icon('copy') }}</button>
+      <button class="btn small" form="new-api-key">{{ icon('refresh') }} New key</button>
+    </div>{% endcall %}
+  {% call row('autobrr', 'autobrr webhook', 'In autobrr: your filter, External, Webhook.') %}
+    <div class="hook-grid">
+      <span>Unknown genre</span>
+      <div><select id="f-hook-unknown" data-hook-unknown aria-label="When the genre is not known yet">
+        <option value="wait" selected>Wait for the NFO (recommended)</option>
+        <option value="accept">Grab it anyway</option>
+        <option value="reject">Skip it</option>
+      </select></div>
+      <span>URL</span>
+      <div class="copy-field"><input type="text" id="f-hook" value="{{ hook }}?apikey=••••••••&amp;unknown=wait" data-copy-value="{{ hook }}?apikey={{ api_key }}&amp;unknown=wait" data-origin readonly aria-label="Webhook URL">
+        <button type="button" class="btn small" data-copy="#f-hook" aria-label="Copy the URL with your key">{{ icon('copy') }}</button></div>
+      <span>Method</span><div><code>POST</code></div>
+      <span>Data</span>
+      <div class="copy-field"><input type="text" id="f-hook-body" value='{"release": "{{ '{{ .TorrentName }}' }}"}' readonly aria-label="Data (JSON)">
+        <button type="button" class="btn small" data-copy="#f-hook-body" aria-label="Copy the data">{{ icon('copy') }}</button></div>
+      <span>Status</span><div><code>200</code></div>
+      <span data-when="f-hook-unknown" data-is="wait">Retry</span>
+      <div data-when="f-hook-unknown" data-is="wait" class="hook-retry">
+        <span>status <code>425</code></span><span>attempts <code>6</code></span><span>delay <code>20</code> seconds</span></div>
+    </div>{% endcall %}
 </fieldset>
+<form id="new-api-key" method="post" action="{{ base }}/settings/new-api-key" data-confirm="Create a new API key?" data-confirm-text="The old key stops working at once. Update autobrr and your other tools afterwards." data-confirm-ok="Create key" data-confirm-kind="warn"></form>
 {% endif %}
 </div>
 <aside class="info-panel" id="info-panel" aria-live="polite" aria-label="About this setting">

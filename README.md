@@ -178,12 +178,23 @@ SceneShelf can act as an external filter in [autobrr](https://autobrr.com), so y
 
 In the filter, under **External**, add a webhook:
 
-- **Endpoint:** `http://sceneshelf:7979/api/v1/autobrr/check?apikey=<your API key>`
+- **Endpoint:** `http://sceneshelf:7979/api/v1/autobrr/check?apikey=<your API key>&unknown=wait`
 - **Method:** `POST`
 - **Data:** `{"release": "{{ .TorrentName }}"}`
 - **Expected HTTP status:** `200`
+- **Retry HTTP status:** `425`, **maximum retry attempts:** `6`, **retry delay:** `20` seconds
 
-SceneShelf answers `403` for releases you already own (also in another version) and for releases whose genre matches none of your watch rules. Releases with an unknown genre are accepted; add `&unknown=reject` to skip them instead. The API key is under **Settings → General**, in **API & autobrr**.
+SceneShelf answers `403` for releases you already own (also in another version) and for releases whose genre matches none of your watch rules. **Settings → General → API & autobrr** shows the address with your key, ready to copy.
+
+Trackers often announce a release seconds after the pre, before its NFO and so its genre are known. `unknown` decides what happens then:
+
+| `unknown=` | Answer while the genre is unknown |
+|---|---|
+| `wait` | `425`: autobrr asks again after the retry delay. Once the NFO is out, the genre decides. Still unknown after the last attempt, the release is skipped. |
+| `accept` (default) | `200`: grabbed, whatever its genre turns out to be. |
+| `reject` | `403`: skipped. |
+
+A genre SceneShelf looks up this way is kept in your PreDB, so the next attempt, or the same release on another tracker, is answered at once.
 
 ## API
 

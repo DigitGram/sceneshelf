@@ -391,3 +391,70 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   ["input", "change", "click", "pointerup", "keyup"].forEach((type) => form.addEventListener(type, later));
   check();
 })();
+
+// Copy buttons, a hidden key that the eye shows, and addresses completed with the page's own origin.
+(() => {
+  document.querySelectorAll("input[data-origin]").forEach((input) => {
+    input.value = location.origin + input.value;
+    if (input.dataset.copyValue) input.dataset.copyValue = location.origin + input.dataset.copyValue;
+  });
+  // The autobrr URL follows the choice for releases whose genre is not known yet.
+  document.querySelectorAll("select[data-hook-unknown]").forEach((select) => {
+    select.addEventListener("change", () => {
+      const hook = document.getElementById("f-hook");
+      const set = (url) => url.replace(/&unknown=\w+/, `&unknown=${select.value}`);
+      hook.value = set(hook.value);
+      hook.dataset.copyValue = set(hook.dataset.copyValue);
+    });
+  });
+  document.addEventListener("click", async (event) => {
+    const reveal = event.target.closest("[data-reveal]");
+    if (reveal) {
+      const input = reveal.closest("[data-secret]").querySelector("input");
+      const shown = input.type === "text";
+      input.type = shown ? "password" : "text";
+      reveal.classList.toggle("on", !shown);
+      reveal.setAttribute("aria-label", shown ? "Show the key" : "Hide the key");
+      return;
+    }
+    const copy = event.target.closest("[data-copy]");
+    if (!copy) return;
+    const input = document.querySelector(copy.dataset.copy);
+    const value = input.dataset.copyValue || input.value;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // Plain http on a LAN address has no clipboard API: fall back to a selected copy.
+      const area = Object.assign(document.createElement("textarea"), { value });
+      document.body.append(area); area.select(); document.execCommand("copy"); area.remove();
+    }
+    copy.classList.add("copied");
+    setTimeout(() => copy.classList.remove("copied"), 1400);
+  });
+})();
+
+// Settings: "Show advanced" shows the settings most people never change. The browser remembers it.
+(() => {
+  const toggle = document.querySelector("[data-adv-toggle]");
+  const main = document.querySelector(".settings-main");
+  if (!toggle || !main) return;
+  const count = main.querySelectorAll(".form-group.adv").length;
+  if (!count) return; // nothing advanced on this page
+  toggle.hidden = false;
+  const apply = (on) => {
+    main.classList.toggle("show-adv", on);
+    toggle.setAttribute("aria-pressed", String(on));
+    toggle.querySelector("span").textContent = on ? "Hide advanced" : "Show advanced";
+    toggle.querySelector("small").textContent = on ? "" : String(count);
+  };
+  let on = false;
+  try { on = localStorage.getItem("sceneshelf.advanced") === "1"; } catch { /* private mode */ }
+  // A link straight to an advanced setting shows it, without changing what the browser remembers.
+  const target = location.hash && document.getElementById(location.hash.slice(1));
+  apply(on || Boolean(target && target.closest(".form-group.adv")));
+  toggle.addEventListener("click", () => {
+    on = !on;
+    try { localStorage.setItem("sceneshelf.advanced", on ? "1" : "0"); } catch { /* private mode */ }
+    apply(on);
+  });
+})();

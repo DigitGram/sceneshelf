@@ -181,7 +181,36 @@
   <li>Moves seeding torrents across volumes</li>
   <li>Never repairs files a torrent still seeds</li>
 </ul>
+<h4>Supported clients</h4>
+<dl class="opts">
+  <dt>qBittorrent, Transmission, Deluge</dt><dd>The client moves the data itself and goes on seeding from the new place. For Deluge, enter the address and password of its web interface.</dd>
+  <dt>rTorrent</dt><dd>Reached over XML-RPC, for example ruTorrent's <code>/RPC2</code>. rTorrent cannot move data on its own: SceneShelf stops the torrent, has rTorrent move the folder, and starts it again from the new place.</dd>
+</dl>
 <div class="callout"><b>Same paths</b>The client must see the files under the same paths as SceneShelf.</div>
+{%- elif key == 'api' -%}
+<p class="lead">The key other programs use to talk to SceneShelf, such as autobrr or your own scripts.</p>
+<ul class="ticks">
+  <li>Send it as the header <code>X-Api-Key</code>, or as <code>?apikey=</code> in the address.</li>
+  <li>It is hidden on the page: the eye shows it, the copy button copies it. The autobrr URL has it built in.</li>
+</ul>
+<div class="callout"><b>New key</b>The old key stops working at once. Update autobrr and your scripts afterwards.</div>
+{%- elif key == 'autobrr' -%}
+<p class="lead">autobrr asks SceneShelf before it grabs a release, so you only get what you are missing.</p>
+<h4>SceneShelf says no (403) for</h4>
+<ul class="dots">
+  <li>Releases you already have</li>
+  <li>Other releases of an album you own, such as a second group's WEB release</li>
+  <li>Genres that match none of your watch rules</li>
+</ul>
+<h4>Unknown genre</h4>
+<p>Trackers often announce a release seconds after the pre, before any pre database has its NFO. SceneShelf then does not know the genre yet.</p>
+<dl class="opts">
+  <dt>Wait for the NFO</dt><dd>SceneShelf answers 425, and autobrr asks again after the delay you set. Once the NFO is out, the release is grabbed or skipped by its genre. Still unknown after the last attempt, it is skipped.</dd>
+  <dt>Grab it anyway</dt><dd>Fast, but you also get releases of other genres.</dd>
+  <dt>Skip it</dt><dd>Only releases whose genre is already known pass. You miss most fresh ones.</dd>
+</dl>
+<div class="callout"><b>Retry in autobrr</b>For waiting, set the webhook's retry fields: status <code>425</code>, attempts <code>6</code>, delay <code>20</code> seconds. Six tries with 20 seconds between them wait up to 100 seconds. More attempts wait longer.</div>
+<div class="callout"><b>Address</b>The URL uses the address you opened SceneShelf with. If autobrr runs in Docker next to it, the container name may be the right host, such as <code>http://sceneshelf:7979</code>.</div>
 {%- elif key == 'slskd_api_key' -%}
 <p class="lead">Soulseek through <a href="https://github.com/slskd/slskd" target="_blank" rel="noopener">slskd</a>.</p>
 <ul class="ticks">
