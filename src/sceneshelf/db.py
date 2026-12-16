@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 SCHEMA = [
     # 1: initial schema
@@ -206,6 +206,14 @@ SCHEMA = [
     ALTER TABLE requests ADD COLUMN exact_name TEXT;
     """,
 ]
+
+
+def any_of(clauses: Iterable[str]) -> str:
+    """``(a OR b OR …)``, in groups: SQLite refuses an expression nested deeper than 1000."""
+    items = list(clauses)
+    if len(items) > 50:
+        items = [any_of(items[at:at + 50]) for at in range(0, len(items), 50)]
+    return "(" + " OR ".join(items) + ")"
 
 
 class Database:

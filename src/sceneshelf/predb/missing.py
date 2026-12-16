@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from ..db import Database
+from ..db import Database, any_of
 from ..scene import genres, names
 
 
@@ -26,6 +26,11 @@ class Rule:
     skip_dupes: bool
     auto_grab: str
     enabled: bool
+
+    @property
+    def genres(self) -> list[str]:
+        """A rule may name several genres, split by commas; a regular expression stays whole."""
+        return [self.genre] if self.match_mode == "regex" else genres.split(self.genre)
 
     @classmethod
     def from_row(cls, row) -> "Rule":
@@ -99,8 +104,8 @@ def find_missing(db: Database, rule: Rule) -> MissingReport:
     if rule.match_mode == "contains":
         spellings = [sorted(words) for words in genres.word_sets(rule.genre)]
         if spellings:
-            genre_clause = " AND (" + " OR ".join(
-                "(" + " AND ".join("genre LIKE ?" for _ in words) + ")" for words in spellings) + ")"
+            genre_clause = " AND " + any_of("(" + " AND ".join("genre LIKE ?" for _ in words) + ")"
+                                            for words in spellings)
             genre_params = [f"%{w}%" for words in spellings for w in words]
     rows = db.query(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
                     f"{genre_clause} ORDER BY pretime", params + genre_params)

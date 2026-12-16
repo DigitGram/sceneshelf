@@ -470,3 +470,142 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   mode.addEventListener("change", apply);
   accent.addEventListener("change", apply);
 })();
+
+// Genre dialog: tick one or several genres for the field next to the button.
+(() => {
+  const dialog = document.getElementById("genre-dialog");
+  if (!dialog) return;
+  const base = document.body.dataset.base || "";
+  const search = document.getElementById("genre-search"), list = document.getElementById("genre-options");
+  const picked = document.getElementById("genre-picked"), apply = document.getElementById("genre-ok");
+  const key = (genre) => genre.toLowerCase().replace(/[\s.\-_]/g, "");  // as genres.spelling_key()
+  const split = (text) => text.split(",").map((part) => part.trim()).filter(Boolean);
+  // As genres.matches(): "Metal" also finds "Black Metal", so ticking it ticks that one as well.
+  const words = (genre) => new Set(genre.toLowerCase().replace("dance hall", "dancehall").split(/[^a-z0-9&]+/).filter(Boolean));
+  const finds = (a, b) => key(a) === key(b)
+    || (!exact && (words(b).has(key(a)) || [...words(a)].every((word) => words(b).has(word))));
+  let field, opener, exact = false, loaded = null;
+  let chosen = new Map();  // key -> genre, in the order they were ticked
+
+  const boxes = (inside = list) => [...inside.querySelectorAll(".genre-option input")];
+  const isOn = (genre) => [...chosen.values()].some((one) => finds(one, genre));
+
+  function add(genres) {
+    genres.forEach((genre) => { if (!isOn(genre)) chosen.set(key(genre), genre); });
+    // What a broader choice finds anyway needs no entry of its own.
+    const all = [...chosen];
+    all.forEach(([id, genre]) => {
+      if (all.some(([other, one]) => other !== id && chosen.has(other) && finds(one, genre))) chosen.delete(id);
+    });
+  }
+
+  function remove(genres) {
+    // Without "Black Metal", "Metal" has to go too: the other genres it found stay, each on its own.
+    const gone = (genre) => genres.some((one) => key(one) === key(genre));
+    const before = boxes().map((box) => box.value).filter((genre) => isOn(genre) && !gone(genre));
+    [...chosen].forEach(([id, one]) => { if (genres.some((genre) => finds(one, genre))) chosen.delete(id); });
+    add(before.filter((genre) => !genres.some((one) => finds(genre, one))));
+  }
+
+  function show() {
+    boxes().forEach((box) => { box.checked = isOn(box.value); });
+    list.querySelectorAll(".genre-family").forEach((family) => {
+      const all = boxes(family), on = all.filter((box) => box.checked).length;
+      const head = family.querySelector(".family-box");
+      if (head) { head.checked = on === all.length; head.indeterminate = on > 0 && on < all.length; }
+      family.querySelector(".family-state").textContent = !on ? "" : on === all.length ? "all" : `${on} chosen`;
+    });
+    picked.replaceChildren(...[...chosen].map(([id, genre]) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip genre";
+      chip.textContent = `${genre} ×`;
+      chip.setAttribute("aria-label", `Remove ${genre}`);
+      chip.addEventListener("click", () => { chosen.delete(id); show(); });
+      return chip;
+    }));
+    document.getElementById("genre-clear").disabled = !chosen.size;
+  }
+
+  function filter() {
+    const wanted = key(search.value);
+    let known = false;
+    list.querySelectorAll(".genre-family").forEach((family) => {
+      const named = wanted && key(family.querySelector("b").textContent).includes(wanted);
+      let any = false;
+      family.querySelectorAll(".genre-option").forEach((option) => {
+        option.hidden = !named && !option.dataset.key.includes(wanted);
+        any ||= !option.hidden;
+        known ||= option.dataset.key === wanted;
+      });
+      family.hidden = !any;
+      family.open = Boolean(wanted) && any;  // a search shows its finds, else only the families show
+    });
+    // Not in the list: it can still be used, the same as typing it into the field.
+    list.querySelector(".genre-add")?.remove();
+    if (!wanted || known || search.value.includes(",")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn genre-add";
+    button.textContent = `Add “${search.value.trim()}”`;
+    button.addEventListener("click", addTyped);
+    list.append(button);
+  }
+
+  function addTyped() {
+    add(split(search.value).map((genre) => boxes().find((box) => key(box.value) === key(genre))?.value || genre));
+    search.value = "";
+    filter();
+    show();
+    search.focus();
+  }
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-genre-pick]");
+    if (!button) return;
+    opener = button;
+    field = opener.parentElement.querySelector("input");
+    exact = field.form.elements.match_mode?.value === "exact";
+    chosen = new Map(split(field.value).map((genre) => [key(genre), genre]));
+    document.getElementById("genre-hint").hidden = exact;
+    search.value = "";
+    const of = button.dataset.genrePick;
+    if (loaded === of) filter(); else list.textContent = "Loading …";
+    show();
+    dialog.showModal();
+    list.scrollTop = 0;
+    search.focus();
+    if (loaded === of) return;
+    try {
+      const response = await fetch(`${base}/genres?of=${of}`, { credentials: "same-origin" });
+      if (!response.ok || response.redirected) throw new Error(response.status);
+      list.innerHTML = await response.text();
+      loaded = of;
+      filter();
+      show();
+    } catch (_) {
+      list.textContent = "Could not load the genres. You can still type them into the field.";
+    }
+  });
+  list.addEventListener("change", (event) => {
+    const family = event.target.matches(".family-box") && event.target.closest(".genre-family");
+    const genres = family ? boxes(family).map((box) => box.value) : [event.target.value];
+    if (event.target.checked) add(genres); else remove(genres);
+    show();
+  });
+  search.addEventListener("input", filter);
+  search.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (search.value.trim()) addTyped(); else apply.click();
+  });
+  document.getElementById("genre-clear").addEventListener("click", () => { chosen.clear(); show(); });
+  apply.addEventListener("click", () => {
+    field.value = [...chosen.values()].join(", ");
+    dialog.close();
+    if (opener.hasAttribute("data-submit")) field.form.requestSubmit();
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || event.target.closest("[data-genre-cancel]")) dialog.close();
+  });
+})();

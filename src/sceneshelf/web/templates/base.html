@@ -61,7 +61,22 @@
   {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
-{% if nav in ('predb', 'library', 'missing') %}<datalist id="genre-list">{% for g in genre_choices() %}<option value="{{ g }}">{% endfor %}</datalist>{% endif %}
+{% if nav in ('predb', 'library', 'missing') %}
+<dialog id="genre-dialog" class="genre-dialog" aria-labelledby="genre-title">
+  <div class="genre-head">
+    <h3 id="genre-title">Choose genres</h3>
+    <button type="button" class="icon-btn" data-genre-cancel aria-label="Close">{{ icon('x') }}</button>
+    <label class="search-box">{{ icon('search') }}<input type="search" id="genre-search" placeholder="Find a genre" autocomplete="off"></label>
+    <div id="genre-picked" class="genre-chips" aria-label="Chosen genres"></div>
+  </div>
+  <div id="genre-options"></div>
+  <div class="genre-foot">
+    <span class="small muted" id="genre-hint">“Black Metal” also finds “Raw Black Metal”.</span><span class="spacer"></span>
+    <button type="button" class="btn" id="genre-clear">Clear</button>
+    <button type="button" class="btn primary" id="genre-ok">Apply</button>
+  </div>
+</dialog>
+{% endif %}
 <dialog id="confirm-dialog" class="confirm-dialog">
   <form method="dialog">
     <div class="confirm-icon" data-icon="info">{{ icon('info') }}</div>

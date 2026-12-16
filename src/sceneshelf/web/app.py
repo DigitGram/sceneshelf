@@ -33,6 +33,7 @@ from .. import __version__
 from .. import album_requests
 from .. import backup as backups
 from ..core import SceneShelf
+from ..db import any_of
 from ..library import organize, release_info, scanner
 from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
@@ -327,7 +328,6 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
                                        if f.is_file())).hexdigest()[:10]
-    templates.env.globals.update(genre_choices=lambda: pre_facets()["genres"])
     templates.env.globals.update(uncertain_hours=uncertain_hours, uncertain_reason=uncertain_reason)
     templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
                                  settings_sections=SETTINGS_SECTIONS, theme_modes=THEME_MODES, theme_accents=THEME_ACCENTS)
@@ -529,9 +529,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if q:
             clauses.append("(name LIKE ? OR genre_exact LIKE ?)")
             params += [f"%{q.replace(' ', '%')}%", f"%{q}%"]
-        if genre:  # the main genre or the exact one: "Black Metal" also finds "Raw Black Metal"
-            clauses.append("(genre LIKE ? OR genre_exact LIKE ?)")
-            params += [f"%{genre}%", f"%{genre}%"]
+        if listed := genres.split(genre):  # the main genre or the exact one: "Black Metal" also finds "Raw Black Metal"
+            clauses.append(any_of("genre LIKE ? OR genre_exact LIKE ?" for _ in listed))
+            params += [f"%{g}%" for g in listed for _ in (1, 2)]
         order = {"name": "name COLLATE NOCASE", "pre": "pretime DESC", "checked": "checked_at DESC",
                  "genre": "genre COLLATE NOCASE, name"}.get(sort, "name COLLATE NOCASE")
         where = " AND ".join(clauses)
@@ -806,6 +806,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                   match_mode: str = Form("contains"), sections: str = Form("MP3"), date_from: str = Form(""),
                   date_to: str = Form(""), exclude: str = Form(""), include_nuked: str = Form(""),
                   skip_dupes: str = Form(""), auto_grab: str = Form("off"), enabled: str = Form("")):
+        if match_mode != "regex":
+            genre = ", ".join(genres.split(genre))
+        if not genre.strip():
+            flash(request, "Enter at least one genre.", "error")
+            return RedirectResponse("/missing", status_code=303)
         values = (name.strip(), genre.strip(), match_mode, sections.upper().replace(" ", ""), date_from or None,
                   date_to or None, exclude.strip(), int(bool(include_nuked)), int(bool(skip_dupes)), auto_grab,
                   int(bool(enabled)))
@@ -948,21 +953,34 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return facets_cache
         sections = [r["section"] for r in core.db.query(
             "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
-        # One entry per genre: "Tech House", "Tech-House" and "Techhouse" are one, in the most common spelling.
-        common: dict[str, list] = {}  # spelling key -> [spelling, count]
-        for r in core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
-                               "ORDER BY n DESC LIMIT 600"):
-            entry = common.setdefault(genres.spelling_key(r["genre"]), [r["genre"], 0])
-            entry[1] += r["n"]
-        ranked = sorted(common.items(), key=lambda item: -item[1][1])[:400]
-        own = {genres.spelling_key(r["genre"]): r["genre"] for r in core.db.query(
-            "SELECT DISTINCT genre FROM releases WHERE genre IS NOT NULL")}
+        choices = genres.choices([(r["genre"], r["n"]) for r in core.db.query(
+            "SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre")])
         facets_cache.update(
             at=time.time(),
             sections=sorted(sections, key=str.casefold),
-            genres=sorted({**own, **{key: entry[0] for key, entry in ranked}}.values(), key=str.casefold),
-            popular=sorted((entry[0] for _, entry in ranked[:14]), key=str.casefold))  # quick chips
+            genres=choices,
+            popular=sorted((genre for genre, _ in choices[:14]), key=str.casefold))  # quick chips
         return facets_cache
+
+    @app.get("/genres", response_class=HTMLResponse)
+    def genre_list(request: Request, of: str = ""):
+        """What the genre dialog offers, by family: the genres of the PreDB, or those of the library."""
+        own: dict[str, int] = {}
+        for column in ("genre", "genre_exact"):  # the main genres and the exact ones
+            for r in core.db.query(f"SELECT {column} g, COUNT(*) n FROM releases WHERE location='library' "
+                                   f"AND {column} IS NOT NULL GROUP BY {column}"):
+                own[r["g"]] = max(own.get(r["g"], 0), r["n"])
+        if of == "library":
+            choices = genres.choices(list(own.items()), tidy=False)
+        else:
+            choices = pre_facets()["genres"]
+            known = {genres.spelling_key(genre) for genre, _ in choices}
+            choices = choices + [(g, 0) for g in own if "," not in g and genres.spelling_key(g) not in known]
+        families: dict[str, list] = {name: [] for name, _ in genres.FAMILIES}
+        for genre, count in choices:
+            families.setdefault(genres.family(genre), []).append((genre, genres.spelling_key(genre), count))
+        return render(request, "_genres.html", families={name: found for name, found in families.items() if found},
+                      own=of == "library")
 
     @app.get("/predb", response_class=HTMLResponse)
     def predb(request: Request, q: str = "", genre: str = "", section: str = "", group: str = "",

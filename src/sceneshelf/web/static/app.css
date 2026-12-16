@@ -909,3 +909,56 @@ html[data-adv] .adv-toggle .adv-off, html:not([data-adv]) .adv-toggle .adv-on { 
   .rule-form .fields.three { grid-template-columns: 1fr; gap: 0; }
   .rule-form .range { grid-column: 1 / -1; }
 }
+
+/* Genre field with its button, and the dialog behind it. */
+.genre-field { display: flex; gap: 6px; min-width: 0; }
+.genre-field input { flex: 1; min-width: 0; }
+.genre-field .btn { flex: none; padding-inline: 10px; }
+form.row > .genre-field { width: 240px; }
+.field.genre { display: grid; gap: 4px; margin-bottom: 12px; align-content: start; }
+.field.genre > span:first-child { font-weight: 550; font-size: 14.5px; }
+.field.genre > small { color: var(--muted); font-size: 13.5px; }
+.filter-grid .genre { display: grid; gap: 4px; min-width: 0; grid-column: span 2; }
+.filter-grid .genre > span:first-child { font-size: 12.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+@media (max-width: 560px) { .filter-grid .genre { grid-column: 1 / -1; } }
+/* a regular expression is typed, not picked */
+form:has([name=match_mode] option[value=regex]:checked) :is(.genre-field .btn, .field.genre > small) { display: none; }
+
+.genre-dialog { width: min(94vw, 880px); height: min(88vh, 760px); max-width: none; max-height: none; padding: 0; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+.genre-dialog::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(2px); }
+.genre-dialog[open] { display: flex; flex-direction: column; animation: pop .14s ease-out; }
+.genre-head { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 16px 20px 14px; border-bottom: 1px solid var(--line); }
+.genre-head h3 { margin: 0; font-size: 18px; }
+.genre-head .search-box, #genre-picked { grid-column: 1 / -1; }
+#genre-picked { max-height: 76px; overflow-y: auto; }
+#genre-picked:empty { display: none; }
+#genre-picked button { display: inline-flex; align-items: center; gap: 5px; border: 0; font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+#genre-options { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; }
+.genre-family { border-bottom: 1px solid var(--line); }
+.genre-family:last-of-type { border-bottom: 0; }
+.genre-family summary { display: flex; align-items: center; gap: 10px; padding: 11px 8px; border-radius: 8px; cursor: pointer; list-style: none; }
+.genre-family summary::-webkit-details-marker { display: none; }
+.genre-family summary:hover { background: var(--panel-2); }
+.genre-family summary b { font-weight: 600; }
+.genre-family summary small { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.genre-family summary svg { flex: none; width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; transition: transform .15s; }
+.genre-family[open] summary svg { transform: rotate(180deg); }
+.genre-family input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.genre-family:not(:has(.family-box)) summary b { margin-left: 26px; }
+.family-state { color: var(--accent); }
+.genre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 14px; padding: 2px 0 12px 26px; }
+.genre-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.genre-option:hover { background: var(--panel-2); }
+.genre-option:has(:checked) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.genre-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.genre-option small { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.genre-family[hidden], .genre-option[hidden] { display: none; }
+.genre-add { margin-top: 14px; }
+.genre-foot .btn:disabled { opacity: .45; pointer-events: none; }
+.genre-foot { display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .genre-head, .genre-foot { padding-inline: 14px; } #genre-options { padding-inline: 14px; }
+  .genre-grid { grid-template-columns: 1fr 1fr; gap: 2px 6px; padding-left: 4px; } .genre-option { padding-inline: 4px; gap: 7px; }
+  .genre-option small, #genre-hint { display: none; }
+}

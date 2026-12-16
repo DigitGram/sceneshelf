@@ -1,9 +1,9 @@
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, genre_field %}
 <form class="rule-form" method="post" action="{{ base }}/rules">
   <input type="hidden" name="rule_id" value="{{ rule.id if rule else 0 }}">
   <div class="fields three">
     <label class="field"><span>Name</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>
-    <label class="field"><span>Genre</span><input type="text" name="genre" required value="{{ rule.genre if rule else '' }}" placeholder="Black Metal" list="genre-list" autocomplete="off"></label>
+    <div class="field genre"><span>Genre</span>{{ genre_field(rule.genre if rule else '', 'Black Metal, Doom Metal', required=True) }}<small>One or several, separated by commas. A release needs only one of them.</small></div>
     <label class="field"><span>Matching</span><select name="match_mode">
       {% for key, label in [('contains', 'contains all words (Raw Black Metal, Black/Death Metal)'), ('exact', 'exact genre only'), ('regex', 'regular expression')] %}
       <option value="{{ key }}" {{ 'selected' if rule and rule.match_mode == key }}>{{ label }}</option>{% endfor %}

@@ -1649,16 +1649,17 @@ class SceneShelf:
                 continue
             sections = rule.sections or s.predb_sections
             floor = _day_start(rule.date_from)
-            key = f"predatabase_genre.{rule.genre.lower()}|{','.join(sorted(sections))}"
-            done = self.state_get(key) or {}
-            # A rule whose start date moved back needs the older part as well.
-            if done.get("floor", 0) <= floor and done.get("synced"):
-                since = done["synced"] - 3600
-            else:
-                since = floor
-            added += self.pre.sync_genre(client, rule.genre, sections, since, progress)
-            self.state_set(key, {"floor": min(floor, done.get("floor", floor)), "synced": now})
-            job.raise_if_cancelled()
+            for genre in rule.genres:
+                key = f"predatabase_genre.{genre.lower()}|{','.join(sorted(sections))}"
+                done = self.state_get(key) or {}
+                # A rule whose start date moved back needs the older part as well.
+                if done.get("floor", 0) <= floor and done.get("synced"):
+                    since = done["synced"] - 3600
+                else:
+                    since = floor
+                added += self.pre.sync_genre(client, genre, sections, since, progress)
+                self.state_set(key, {"floor": min(floor, done.get("floor", floor)), "synced": now})
+                job.raise_if_cancelled()
         genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress,
                                                   self.other_nfos)
         self.state_set("last_predb_sync", now)

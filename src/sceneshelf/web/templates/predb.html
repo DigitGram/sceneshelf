@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, nuke_chip, tag_chips %}
+{% from "_macros.html" import genre_field, icon, nuke_chip, tag_chips %}
 {% block title %}PreDB{% endblock %}
 {% block heading %}PreDB{% endblock %}
 {% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
@@ -18,7 +18,7 @@
     {% if f.active %}<a class="btn" href="{{ base }}/predb">Clear</a>{% endif %}
   </div>
   <div class="filter-grid">
-    <label><span>Genre</span><input type="text" name="genre" value="{{ f.genre }}" list="genre-list" placeholder="any, or several: House, Black Metal" autocomplete="off" data-tip="Several genres split by commas; each also finds its subgenres"></label>
+    <div class="genre"><span>Genre</span>{{ genre_field(f.genre, 'any, or several: House, Black Metal', submit=True) }}</div>
     <label><span>Genre known</span><select name="no_genre">
       <option value="">all</option><option value="1" {{ 'selected' if f.no_genre }}>only unknown</option></select></label>
     <label><span>Section</span><select name="section"><option value="">all</option>

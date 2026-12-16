@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import re
+from functools import lru_cache
 
 from mutagen.id3 import TCON
 
@@ -207,20 +208,70 @@ def tokens(value: str) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9&]+", value.lower()) if t}
 
 
-def word_sets(pattern: str) -> list[set[str]]:
-    """The words a genre must have for a "contains" rule, once per spelling: "Dancehall" also finds
-    "Raw Dance Hall", and "Dance Hall" also finds "Raw Dancehall"."""
-    clean = normalize(pattern)
-    sets = []
-    for words in (tokens(clean), tokens(pattern), tokens(spelling_key(clean))):
-        if words and words not in sets:
-            sets.append(words)
-    return sets
+def split(pattern: str) -> list[str]:
+    """The genres of a list as rules and filters hold it: "House, Black Metal". Each genre once."""
+    found: dict[str, str] = {}
+    for part in pattern.split(","):
+        if part := part.strip():
+            found.setdefault(spelling_key(part), part)
+    return list(found.values())
+
+
+def choices(counts: list[tuple[str, int]], tidy: bool = True) -> list[tuple[str, int]]:
+    """The genres worth offering in a list, the most common first: ``counts`` without its clutter.
+
+    One entry per genre, in its most common spelling. Combinations ("House, Electro") are left out,
+    as each of their genres finds them. ``tidy`` also drops rare finds and typos, whose words no
+    other genre has. The genres of the ID3 list always stay.
+    """
+    words: dict[str, int] = {}
+    for genre, _ in counts:
+        for word in tokens(genre):
+            words[word] = words.get(word, 0) + 1
+    found: dict[str, list] = {}
+    for genre, count in sorted(counts, key=lambda item: -item[1]):
+        key = spelling_key(genre)
+        if key in found:
+            found[key][1] += count
+        elif key in _CANONICAL or (not re.search(r'[,/|()<>;:?"]', genre) and (
+                not tidy or (count >= 20 and is_plausible(genre, strict=True)
+                             and all(words[word] >= 4 and len(word) > 1 for word in tokens(genre))))):
+            found[key] = [genre, count]
+    return sorted(((genre, count) for genre, count in found.values()), key=lambda item: -item[1])
+
+
+@lru_cache(maxsize=512)
+def word_sets(pattern: str) -> tuple[frozenset[str], ...]:
+    """For a "contains" rule: a genre fits if it has all the words of one of these sets.
+
+    One set per genre of the list and spelling: "Dancehall" also finds "Raw Dance Hall", and
+    "Dance Hall" also finds "Raw Dancehall".
+    """
+    sets: dict[frozenset[str], None] = {}
+    for genre in split(pattern):
+        clean = normalize(genre)
+        for words in (tokens(clean), tokens(genre), tokens(spelling_key(clean))):
+            if words:
+                sets[frozenset(words)] = None
+    return tuple(sets)
+
+
+@lru_cache(maxsize=512)
+def _exact_keys(pattern: str) -> frozenset[str]:
+    return frozenset(spelling_key(normalize(genre)) for genre in (pattern, *split(pattern)))
+
+
+@lru_cache(maxsize=32768)  # a rule looks at many pres with the same few genres
+def _clean_key(genre: str) -> tuple[str, frozenset[str]]:
+    clean = normalize(genre)
+    # Dance hall is reggae: a rule for "Dance" does not mean it.
+    return spelling_key(clean), frozenset(tokens(clean.lower().replace("dance hall", "dancehall")))
 
 
 def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
     """Does ``genre`` satisfy a watch-rule ``pattern``?
 
+    The pattern may list several genres ("House, Black Metal"): one that fits is enough.
     ``exact``: same genre after normalisation. ``contains``: every word of the
     pattern occurs in the genre ("Black Metal" matches "Raw Black Metal" and
     "Black/Death Metal", not "Blackened Death Metal"). ``regex``: Python regex,
@@ -229,13 +280,13 @@ def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
     if not genre:
         return False
     if mode == "exact":
-        return spelling_key(normalize(genre)) == spelling_key(normalize(pattern))
+        return _clean_key(genre)[0] in _exact_keys(pattern)
     if mode == "regex":
         try:
             return re.search(pattern, genre, flags=re.I) is not None
         except re.error:
             return False
-    words = tokens(normalize(genre))
+    words = _clean_key(genre)[1]
     return any(wanted <= words for wanted in word_sets(pattern))
 
 

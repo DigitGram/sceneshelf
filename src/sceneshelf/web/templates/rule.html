@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chip, icon %}
+{% from "_macros.html" import chip, genre_chips, icon %}
 {% block title %}{{ report.rule.name }}{% endblock %}
 {% block heading %}{{ report.rule.name }}{% endblock %}
-{% block sub %}<span class="chip genre">{{ report.rule.genre }}</span> {{ report.rule.sections|join(', ') }}{% endblock %}
+{% block sub %}{{ genre_chips(report.rule.genres) }} {{ report.rule.sections|join(', ') }}{% endblock %}
 {% block actions %}
 <a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">Export as text</a>
 <a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">Export as CSV</a>

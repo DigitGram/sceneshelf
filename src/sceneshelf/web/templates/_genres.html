@@ -1,0 +1,17 @@
+{% from "_macros.html" import icon %}
+{% for family, found in families.items() %}
+{% set rest = family == 'Other' %}
+<details class="genre-family">
+  <summary>{% if not rest %}<input type="checkbox" class="family-box" aria-label="All of {{ family }}" data-tip="{{ family }} with all its subgenres">{% endif %}
+    <b>{{ 'More genres' if rest else family }}</b><span class="family-state small"></span>
+    <small>{{ found|length }} {{ 'genre' if found|length == 1 else 'genres' }}</small>{{ icon('chevron') }}</summary>
+  <div class="genre-grid">
+  {% for genre, key, count in found %}
+    <label class="genre-option" data-key="{{ key }}"><input type="checkbox" value="{{ genre }}"><span>{{ genre }}</span>
+      {% if count %}<small title="{{ "{:,}".format(count) }} {{ 'releases in your library' if own else 'pres' }}">{{ "{:,}".format(count) }}</small>{% endif %}</label>
+  {% endfor %}
+  </div>
+</details>
+{% else %}
+<p class="empty">{{ 'No release in your library has a genre yet.' if own else 'Your PreDB has no genres yet.' }} You can still type one above.</p>
+{% endfor %}

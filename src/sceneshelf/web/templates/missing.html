@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chip, icon %}
+{% from "_macros.html" import chip, genre_chips, icon %}
 {% block title %}Watch rules – Wanted{% endblock %}
 {% block heading %}Wanted{% endblock %}
 {% block actions %}
@@ -15,7 +15,7 @@
     <h2><a href="{{ base }}/missing/{{ report.rule.id }}">{{ report.rule.name }}</a>
       {% if not report.rule.enabled %}<span class="chip">paused</span>{% endif %}
       <span class="hint">{{ report.rule.sections|join(', ') }}, {{ report.rule.date_from or 'any time' }} to {{ report.rule.date_to or 'today' }}</span></h2>
-    <div class="row"><span class="chip genre">{{ report.rule.genre }}</span><span class="small muted">{{ {'contains': 'all words', 'exact': 'exact genre', 'regex': 'regular expression'}.get(report.rule.match_mode, report.rule.match_mode) }}</span>
+    <div class="row">{{ genre_chips(report.rule.genres) }}<span class="small muted">{{ {'contains': 'all words', 'exact': 'exact genre', 'regex': 'regular expression'}.get(report.rule.match_mode, report.rule.match_mode) }}</span>
       <span class="spacer"></span><b>{{ pct }}%</b></div>
     <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin:8px 0"><span style="width:{{ pct }}%"></span></div>
     <p class="small muted" style="margin:0 0 10px">You own {{ "{:,}".format(report.owned) }} of {{ "{:,}".format(report.total) }}; <b>{{ "{:,}".format(report.missing|length) }} are missing</b>.

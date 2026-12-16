@@ -15,7 +15,8 @@ from datetime import datetime
 from typing import Callable
 from zoneinfo import ZoneInfo
 
-from ..db import Database
+from ..db import Database, any_of
+from ..scene.genres import split
 from .store import PreStore
 
 PAGE = 100
@@ -97,7 +98,7 @@ class Filters:
 
     @property
     def genres(self) -> list[str]:
-        return [g.strip() for g in self.genre.split(",") if g.strip()]
+        return split(self.genre)
 
 
 @dataclass
@@ -140,7 +141,7 @@ def _where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> t
         elif f.genres:
             # "Tech House" also finds "Tech-House" and "Techhouse": the genre lists show them as one.
             spellings = {s for g in f.genres for s in (g, *(sep.join(re.split(r"[\s-]+", g)) for sep in (" ", "-", "")))}
-            clauses.append("(" + " OR ".join("p.genre LIKE ?" for _ in spellings) + ")")
+            clauses.append(any_of("p.genre LIKE ?" for _ in spellings))
             params += [f"%{s}%" for s in sorted(spellings)]
     if f.section:
         clauses.append("(p.section = ? OR p.section LIKE ?)")

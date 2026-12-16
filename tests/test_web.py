@@ -1018,7 +1018,40 @@ def test_stored_genres_are_repaired_once_and_listed_once(client):
     core.ensure_genres_repaired()
     assert not core.jobs.busy("genre-repair")
 
-    choices = client.get("/predb").text.split('<datalist id="genre-list">')[1].split("</datalist>")[0]
-    assert re.findall('value="([^"]+)"', choices) == ["Black Metal", "Dance Hall", "House", "Rap", "Tech House"]
+    offered = re.findall('value="([^"]+)"', client.get("/genres").text)
+    assert sorted(offered) == ["Black Metal", "Dance Hall", "House", "Rap"]  # four pres are too few for Tech House
     found = re.sub(r"<[^>]+>", "", client.get("/predb", params={"genre": "Tech House"}).text)
     assert all(f"Album_{index}-WEB" in found for index in (4, 5, 6, 7)) and "Album_0-WEB" not in found
+
+
+def test_rules_and_filters_with_several_genres(client):
+    core = client.core
+    for name, genre in (("Deep-House-WEB-2023-GRP", "Deep House"), ("Other-Rap-WEB-2023-GRP", "Rap")):
+        core.db.execute("INSERT INTO pre(name, section, pretime, genre, genre_source, source) "
+                        "VALUES(?, 'MP3', 1688000000, ?, 'nfo', 't')", (name, genre))
+    form = {"name": "Two", "genre": " House ,, Black Metal, house", "sections": "MP3", "enabled": "1"}
+    assert "Watch rule saved" in client.post("/rules", data=form, follow_redirects=True).text
+    rule = next(r for r in core.rules() if r.name == "Two")
+    assert rule.genres == ["House", "Black Metal"]
+    missing = {item.name for item in core.report(rule.id).missing}
+    assert "Deep-House-WEB-2023-GRP" in missing and "Other-Rap-WEB-2023-GRP" not in missing
+    assert '<span class="chip genre">House</span><span class="chip genre">Black Metal</span>' in client.get("/missing").text
+    assert "Enter at least one genre" in client.post("/rules", data={**form, "genre": " , "}, follow_redirects=True).text
+
+    many = ", ".join(f"Genre {n}" for n in range(1500))  # more than SQLite nests in one expression
+    core.db.execute("UPDATE rules SET genre=? WHERE id=?", (many + ", House", rule.id))
+    assert [item.name for item in core.report(rule.id).missing] == ["Deep-House-WEB-2023-GRP"]
+
+    core.db.execute("UPDATE releases SET genre='Black Metal', genre_exact='Raw Black Metal'")
+    assert NAME in re.sub(r"<[^>]+>", "", client.get("/library", params={"genre": "Rap, Black Metal"}).text)
+    assert NAME not in re.sub(r"<[^>]+>", "", client.get("/library", params={"genre": "Rap, House"}).text)
+    assert client.get("/library", params={"genre": ","}).status_code == 200
+
+
+def test_the_genre_dialog_lists_genres_by_family(client):
+    assert 'id="genre-dialog"' in client.get("/missing").text
+    client.core.db.execute("UPDATE releases SET genre='Black Metal', genre_exact='Raw Black Metal'")
+    listed = client.get("/genres", params={"of": "library"}).text
+    assert "<b>Metal</b>" in listed and 'value="Black Metal"' in listed and 'value="Raw Black Metal"' in listed
+    client.core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL")
+    assert "No release in your library has a genre yet" in client.get("/genres", params={"of": "library"}).text

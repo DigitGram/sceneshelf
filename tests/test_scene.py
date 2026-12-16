@@ -261,3 +261,25 @@ def test_genre_families():
 ])
 def test_common_genre_typos(stored, clean):
     assert genres.normalize(stored) == clean
+
+
+def test_a_rule_may_name_several_genres():
+    rule = "House, Black Metal, house"
+    assert genres.split(rule) == ["House", "Black Metal"]
+    assert genres.matches("Raw Black Metal", rule) and genres.matches("Deep House", rule)
+    assert not genres.matches("Death Metal", rule) and not genres.matches("Metal", " , ")
+    assert genres.matches("Black Metal", rule, "exact") and not genres.matches("Raw Black Metal", rule, "exact")
+    assert genres.matches("Trance", "^(trance|techno){1,2}$", "regex")  # a comma in a pattern stays one
+
+
+def test_a_dance_rule_leaves_dance_hall_out():
+    assert not genres.matches("Dance Hall", "Dance") and genres.matches("Eurodance, Dance", "Dance")
+    assert genres.matches("Dance Hall", "Dancehall") and genres.matches("Raw Dance Hall", "Dance Hall")
+
+
+def test_the_genre_list_leaves_out_clutter():
+    counts = [("House", 900), ("Tech House", 50), ("Deep House", 40), ("Techhouse", 30), ("Acid House", 30),
+              ("House, Techno", 80), ("Instrumental Houseraber", 60), ("Whom Knows", 500), ("Math Rock", 2)]
+    counts += [(f"Tech {word}", 1) for word in ("One", "Two", "Three")]
+    assert genres.choices(counts) == [("House", 900), ("Tech House", 80), ("Math Rock", 2)]
+    assert ("Whom Knows", 500) in genres.choices(counts, tidy=False)  # the library's own genres all count

@@ -26,6 +26,7 @@
 {%- elif name == 'trash' %}<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>
 {%- elif name == 'shield' %}<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>
 {%- elif name == 'upload' %}<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>
+{%- elif name == 'chevron' %}<path d="m6 9 6 6 6-6"/>
 {%- elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
 {%- elif name == 'play' %}<path d="M7 4v16l13-8z"/>
 {%- elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
@@ -70,4 +71,14 @@
 {% macro status_pill(status, detail='') -%}
 {%- set label = {'ok': 'OK', 'repaired': 'Repaired', 'attention': 'Needs attention', 'unverified': 'Partly verified', 'new': 'Not checked yet', 'error': 'Check failed', 'imported': 'Imported'}.get(status, status) -%}
 <span class="pill-status {{ status }}" {% if detail %}data-tip="{{ detail }}"{% endif %}>{% if status in ('ok', 'repaired') %}{{ icon('check') }}{% elif status in ('attention', 'error') %}{{ icon('alert') }}{% else %}{{ icon('info') }}{% endif %}{{ label }}</span>
+{%- endmacro %}
+
+{# a text field for one or several genres, with a button that opens the genre dialog #}
+{% macro genre_field(value, placeholder, of='', submit=False, required=False) -%}
+<span class="genre-field"><input type="text" name="genre" value="{{ value }}" placeholder="{{ placeholder }}" autocomplete="off" aria-label="Genre" {{ 'required' if required }}><button type="button" class="btn" data-genre-pick="{{ of }}" {{ 'data-submit' if submit }} data-tip="Choose from a list" aria-label="Choose genres from a list">{{ icon('list') }}</button></span>
+{%- endmacro %}
+
+{# the genres of a watch rule; a long list is cut short #}
+{% macro genre_chips(genres) -%}
+{% for g in genres[:6] %}<span class="chip genre">{{ g }}</span>{% endfor %}{% if genres|length > 6 %}<span class="chip" data-tip="{{ genres[6:]|join(', ') }}">+{{ genres|length - 6 }} more</span>{% endif %}
 {%- endmacro %}

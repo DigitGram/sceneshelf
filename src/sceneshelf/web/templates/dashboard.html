@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import chip, icon, status_pill %}
+{% from "_macros.html" import chip, genre_chips, icon, status_pill %}
 {% block title %}Dashboard{% endblock %}
 {% block heading %}Dashboard{% endblock %}
 {% block actions %}
@@ -37,7 +37,7 @@
     {% set pct = (report.coverage * 100)|round|int %}
     <div style="margin-bottom:14px">
       <div class="row"><a href="{{ base }}/missing/{{ report.rule.id }}"><b>{{ report.rule.name }}</b></a>
-        <span class="chip genre">{{ report.rule.genre }}</span><span class="spacer"></span>
+        {{ genre_chips(report.rule.genres) }}<span class="spacer"></span>
         <span class="small muted">{{ "{:,}".format(report.owned) }} of {{ "{:,}".format(report.total) }} ({{ pct }}%)</span></div>
       <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin-top:6px"><span style="width:{{ pct }}%"></span></div>
       <div class="small muted" style="margin-top:4px">{{ "{:,}".format(report.missing|length) }} missing.{% if report.unknown_genre %} {{ "{:,}".format(report.unknown_genre) }} releases in this range have no known genre yet.{% endif %}</div>
