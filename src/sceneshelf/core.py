@@ -1645,6 +1645,15 @@ class SceneShelf:
             self.settings_store.save({"predb_sources": order[:at] + ["ngp"] + order[at:]})
         self.state_set("cleanup.add_ngp_source", True)
 
+    def clear_false_times(self) -> None:
+        """Once: drop the impossible pre times of an earlier dump import (a new import does it itself)."""
+        if self.state_get("cleanup.false_times"):
+            return
+        if cleared := self.pre.clear_false_times():
+            self.event("info", "predb", _("%(count)s pres had an impossible pre time; their date now shows as unknown.",
+                                          count=cleared))
+        self.state_set("cleanup.false_times", True)
+
     def fix_dump_times(self) -> None:
         """Turn predataba.se's local-time pre times of 2014 to 2023 into UTC (see predb/timefix.py).
 

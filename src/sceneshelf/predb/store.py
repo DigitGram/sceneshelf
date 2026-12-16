@@ -53,6 +53,16 @@ _TAKES_TIME = f"(pre.pretime IS NULL OR pre.pretime=0 OR ({_REPLACEABLE} AND exc
 # Sources whose times come from predataba.se's database: stored already corrected (timefix.fix).
 CORRECTED = ("dump", "predatabase")
 
+YEAR_0 = 365 * 86400  # times within 1970 are a zero that went through a time zone
+MP3_SCENE = 838857600  # 1 August 1996: no MP3 groups before it
+FIRST_YEARS_END = 915148800  # 1 January 1999
+_YEAR_NAME = re.compile(r"-(?:19|20)\d\d-[^-]+$")
+
+
+def _bare_group(group: str | None) -> str:
+    """XTC for XTC and XTC_iNT, in lower case."""
+    return (group or "").lower().removesuffix("_int")
+
 
 def _shaky_source(source: str | None, pretime: int) -> bool:
     window = SHAKY.get(source or "")
@@ -420,7 +430,38 @@ class PreStore:
                 self.upsert(batch, "dump", twins=False)
         with self.db.tx():
             self.merge_twins()
+        self.clear_false_times()
         return count
+
+    def clear_false_times(self) -> int:
+        """Set pre times that cannot be true to 0 (unknown); returns how many.
+
+        predataba.se has some 470: zero, a time in the future, or the day the album came out (a 1994
+        album dated 1994, by a group that began in 2001). Other pre databases know no better: what
+        they give is mostly the day they took the pre in, years after it. Old pres of other things
+        filed as MP3 (games, tools) carry no year in their name and keep their time.
+        """
+        now = int(time.time())
+        rows = self.db.query("SELECT id, name, grp, pretime FROM pre WHERE (pretime > 0 AND pretime < ?) OR pretime > ?",
+                             (FIRST_YEARS_END, now + 86400))
+        early = [r for r in rows if YEAR_0 < r["pretime"] < FIRST_YEARS_END and _YEAR_NAME.search(r["name"])]
+        bad = [r["id"] for r in rows if not YEAR_0 < r["pretime"] <= now + 86400]
+        starts = self._group_starts({_bare_group(r["grp"]) for r in early})
+        bad += [r["id"] for r in early if r["pretime"] < max(MP3_SCENE, starts.get(_bare_group(r["grp"]), 0))]
+        with self.db.tx() as conn:
+            conn.executemany("UPDATE pre SET pretime=0 WHERE id=?", [(i,) for i in bad])
+        return len(bad)
+
+    def _group_starts(self, groups: set[str]) -> dict[str, int]:
+        """When each group began, less 18 months, going by its pres from 1999 on; under 20 of them say nothing."""
+        times: dict[str, list[int]] = {}
+        if groups:
+            for grp, pretime in self.db.connect().execute("SELECT grp, pretime FROM pre WHERE pretime >= ?",
+                                                          (FIRST_YEARS_END,)):
+                if (bare := _bare_group(grp)) in groups:
+                    times.setdefault(bare, []).append(pretime)
+        # Past the first 2%: a few of those may be dated too early as well.
+        return {g: sorted(t)[len(t) // 50] - 548 * 86400 for g, t in times.items() if len(t) >= 20}
 
     def import_nfo_dump(self, path: Path, progress: Progress | None = None, start: int = 0,
                         checkpoint: Callable[[int], None] | None = None) -> int:

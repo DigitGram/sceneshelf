@@ -2,7 +2,7 @@
 
 import html
 import time
-from datetime import date
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -172,3 +172,30 @@ def test_sync_finds_music_filed_without_a_section(client, monkeypatch):
     core.sync_predb(SimpleNamespace(progress=lambda *_: None, raise_if_cancelled=lambda: None))
     assert {r["name"]: r["section"] for r in core.db.query("SELECT name, section FROM pre WHERE source='predatabase'")} == {
         "A-B-WEBFLAC-2026-G": "FLAC", "C-D-WEB-2026-G": "MP3", "Odd.Name-G": "MP3"}
+
+
+def test_impossible_pre_times_become_unknown(client):
+    core = client.core
+    store = core.pre
+    day = lambda text: int(datetime.fromisoformat(text + "T12:00+00:00").timestamp())
+
+    def add(name, when, source="dump"):
+        store.upsert([(name, "MP3", name.rsplit("-", 1)[-1], when, None, None, 0, None, None, None)], source, twins=False)
+    for i in range(60):
+        add(f"New-Album_{i}-2002-EOS", day("2002-01-01") + i * 86400)
+        add(f"New-Album_{i}-1999-RNS", day("1999-07-01") + i * 86400)
+    false = {"Slayer-Divine_Intervention-1994-EOS": day("1994-09-26"),  # the day the album came out
+             "Ks_Choice-Cocoon_Crash-1998-EOS_INT": day("1998-09-05"),
+             "Life_Story-2000-WCR": 7200, "Toob-How_to_Spell_Toob-2005-bmw": 1999999999}
+    true = {"Madonna-Ray_Of_Light-1998-RNS": day("1998-02-27"),  # shortly before the group's other pres
+            "Beastie_Boys-Tough_Guys-1997-FGR": day("1997-05-12"),  # nothing known about the group
+            "Simon_the_Sorcerer-TDT": day("1993-10-07")}  # a game filed as MP3
+    for name, when in {**false, **true}.items():
+        add(name, when)
+    assert store.clear_false_times() == len(false)
+    assert {n: core.db.scalar("SELECT pretime FROM pre WHERE name=?", (n,)) for n in false} == dict.fromkeys(false, 0)
+    assert {n: core.db.scalar("SELECT pretime FROM pre WHERE name=?", (n,)) for n in true} == true
+    page = client.get("/predb?q=Toob").text
+    assert "Date unknown" in page and "1970" not in page
+    add("Toob-How_to_Spell_Toob-2005-bmw", day("2005-03-01"), "ngp")  # a real time still fills it
+    assert core.db.scalar("SELECT pretime FROM pre WHERE name LIKE 'Toob%'") == day("2005-03-01")

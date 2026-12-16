@@ -193,11 +193,11 @@ def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day]
     days: list[Day] = []
     for row in rows[:PAGE]:
         moment = datetime.fromtimestamp(row["pretime"] or 0, tz)
-        label = i18n.long_date(moment)
+        label = i18n.long_date(moment) if row["pretime"] else _("Date unknown")
         if not days or days[-1].label != label:
             days.append(Day(label))
         last = history.get(PreStore.predb_id(row["ext_id"]))
-        days[-1].rows.append({**dict(row), "clock": moment.strftime("%H:%M"),
+        days[-1].rows.append({**dict(row), "clock": moment.strftime("%H:%M") if row["pretime"] else "–",
                               "lifted": last if last is not None and not row["nuked"] else None})
     return days, has_more, used_index
 

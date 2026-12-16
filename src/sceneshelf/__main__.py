@@ -33,6 +33,7 @@ def main() -> None:
     core.retry_nfo_genres()
     core.add_ngp_source()
     core.fix_dump_times()
+    core.clear_false_times()
     core.merge_pre_twins()
     core.sync_main_genres()
     core.apply_genre_policy()

@@ -81,7 +81,7 @@ def owned_sets(db: Database) -> tuple[set[str], set[str]]:
 
 def find_missing(db: Database, rule: Rule) -> MissingReport:
     report = MissingReport(rule)
-    clauses = ["pretime IS NOT NULL"]
+    clauses = ["pretime > 0"]
     params: list = []
     if rule.sections:
         # "MP3" also covers sub-sections such as "MP3-WEB".

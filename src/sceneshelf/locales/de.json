@@ -14,6 +14,7 @@
   "%(count)s history entries read, %(changed)s pres updated": "%(count)s Einträge im Verlauf gelesen, %(changed)s Pres aktualisiert",
   "%(count)s music releases imported": "%(count)s Musik-Releases importiert",
   "%(count)s nukes of music releases read": "%(count)s Nukes von Musik-Releases gelesen",
+  "%(count)s pres had an impossible pre time; their date now shows as unknown.": "%(count)s Pres hatten eine unmögliche Pre-Zeit; ihr Datum wird jetzt als unbekannt angezeigt.",
   "%(count)s release each on average": [
     "im Schnitt %(count)s Release pro Gruppe",
     "im Schnitt %(count)s Releases pro Gruppe"
@@ -439,6 +440,7 @@
   "Data": "Data",
   "Data (JSON)": "Data (JSON)",
   "Database": "Datenbank",
+  "Date unknown": "Datum unbekannt",
   "Dates": "Datum",
   "Day": "Tag",
   "Days.": "Tagen.",
