@@ -13,6 +13,7 @@ from sceneshelf.predb import stats
 from sceneshelf.predb.browse import Filters
 from sceneshelf.predb.store import PreStore
 from sceneshelf.sources.predatabase import PreDatabase
+from sceneshelf.sources.srrdb import SrrdbFile, SrrdbLimitReached, SrrdbRelease
 
 from .conftest import NFO_TEXT
 from .test_web import client  # noqa: F401  (a fixture)
@@ -136,6 +137,36 @@ def test_an_nfo_is_fetched_once_and_then_opens_offline(client, monkeypatch):
     core.settings_store.save({"nfo_store": False})
     core.find_nfo("Not-Kept-WEB-2025-Z"), core.find_nfo("Not-Kept-WEB-2025-Z")
     assert asked.count("Not-Kept-WEB-2025-Z") == 2
+
+
+def test_a_damaged_nfo_is_replaced_by_an_intact_one(client, monkeypatch):
+    core, name, broken = client.core, "X-Y-WEB-2018-Z", NFO_TEXT + "\ufffd" * 80
+    downloads = []
+    copies = [(broken, "predb.net")]
+    monkeypatch.setattr(core, "_predatabase_nfo", lambda *_: iter(()))
+    monkeypatch.setattr(core, "other_nfos", lambda *_: ((core.keep_nfo(name, t, o), o) for t, o in copies))
+
+    class Srr:
+        def details(self, _name):
+            return SrrdbRelease(name, [SrrdbFile("00-x.nfo", 1, "0")], [])
+
+        def download_file(self, _name, filename):
+            downloads.append(filename)
+            if len(downloads) == 1:
+                raise SrrdbLimitReached("limit")
+            return NFO_TEXT.encode()
+    srrdb = Srr()
+    monkeypatch.setattr(core, "srrdb", lambda: srrdb)
+    assert core.find_nfo(name) == (broken, "predb.net")  # no better one today
+    assert core.find_nfo(name) == (NFO_TEXT, "srrdb")  # tomorrow
+    assert core.find_nfo(name) == (NFO_TEXT, "srrdb")
+    assert len(downloads) == 2
+    # An intact copy from a source without a limit spares the srrdb download.
+    name = "X-Y2-WEB-2018-Z"
+    copies.append(("no genre, but intact", "nfodb.ru"))
+    assert core.find_nfo(name) == ("no genre, but intact", "nfodb.ru")
+    assert core.nfos.get(name)[:2] == ("no genre, but intact", "nfodb.ru")
+    assert len(downloads) == 2
 
 
 def test_sync_goes_on_where_an_imported_dump_ends(client, tmp_path):

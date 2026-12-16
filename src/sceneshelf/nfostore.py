@@ -33,21 +33,25 @@ class NfoStore:
             conn = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
-            # whole: it names a genre, so it is not cut short. searched: when every source was asked.
+            # whole: it names a genre, so it is not cut short, and its characters are intact.
+            # searched: when every source was asked.
             conn.execute("CREATE TABLE IF NOT EXISTS nfo (name TEXT PRIMARY KEY COLLATE NOCASE, data BLOB NOT NULL, "
                          "origin TEXT NOT NULL, whole INTEGER NOT NULL, searched INTEGER NOT NULL DEFAULT 0)")
             self._local.conn = conn
         return conn
 
     def put(self, name: str, text: str, origin: str) -> None:
-        """Keep an NFO. A whole one replaces one that is cut short, otherwise the first stays."""
+        """Keep an NFO. A whole one replaces one that is cut short or damaged, otherwise the first stays."""
         if not text.strip() or len(text) > MAX_TEXT:
             return
+        whole = bool(nfo.extract_genre(text)) and not nfo.is_damaged(text)
+        kept = self.get(name)
+        mend = bool(kept) and nfo.is_damaged(kept[0]) and not nfo.is_damaged(text)
         try:
             self._connect().execute(
                 "INSERT INTO nfo(name, data, origin, whole) VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET "
-                "data=excluded.data, origin=excluded.origin, whole=excluded.whole WHERE excluded.whole > nfo.whole",
-                (name, zlib.compress(text.encode("utf-8", "replace"), 9), origin, int(bool(nfo.extract_genre(text)))))
+                "data=excluded.data, origin=excluded.origin, whole=excluded.whole WHERE excluded.whole > nfo.whole OR ?",
+                (name, zlib.compress(text.encode("utf-8", "replace"), 9), origin, int(whole), mend))
         except (sqlite3.Error, OSError) as exc:
             log.warning("NFO of %s not kept: %s", name, exc)
 
@@ -68,7 +72,9 @@ class NfoStore:
             row = self._connect().execute("SELECT data, origin, whole, searched FROM nfo WHERE name=?", (name,)).fetchone()
             if row is None:
                 return None
-            return zlib.decompress(row[0]).decode("utf-8"), row[1], bool(row[2]) or time.time() - row[3] < LOOK_AGAIN
+            text = zlib.decompress(row[0]).decode("utf-8")
+            whole = bool(row[2]) and not nfo.is_damaged(text)
+            return text, row[1], whole or time.time() - row[3] < LOOK_AGAIN
         except (sqlite3.Error, OSError, zlib.error, UnicodeDecodeError) as exc:
             log.warning("kept NFO of %s is not readable: %s", name, exc)
             return None

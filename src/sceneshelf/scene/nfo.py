@@ -54,6 +54,11 @@ def decode(data: bytes) -> str:
     return "\n".join(lines)
 
 
+def is_damaged(text: str) -> bool:
+    """Lost its special characters at the source: the art of some NFOs on predb.net is only "\ufffd" signs."""
+    return text.count("\ufffd") > 3
+
+
 def _collapse_spaced(value: str) -> str:
     """Turn ``B l a c k   M e t a l`` into ``Black Metal``."""
     if re.fullmatch(r"(?:\S ){2,}\S(?:\s{2,}(?:\S ?)+)*", value.strip()):

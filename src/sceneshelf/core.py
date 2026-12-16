@@ -18,6 +18,7 @@ from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
+from itertools import chain
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Callable, Iterator
@@ -1528,10 +1529,12 @@ class SceneShelf:
     def find_nfo(self, name: str, ext_id: str | None = None, folder: Path | None = None,
                  pretime: int | None = None) -> tuple[str | None, str]:
         """The NFO of a release: your own copy, else the one kept from an earlier look, else the first
-        one with a genre from predataba.se, predb.net, m2v.ru or nfodb.ru, else the first one found at
-        all. Returns (text, where from).
+        good one from predataba.se, predb.net, m2v.ru or nfodb.ru, else the best one found at all.
+        Returns (text, where from).
 
-        Some copies are cut short, so a copy without a genre does not end the search.
+        Some copies are cut short or lost their special characters, so one without a genre or with
+        damaged characters does not end the search. For a damaged one even srrdb is asked, whose
+        downloads are limited.
         """
         if folder is None:
             row = self.db.one("SELECT path FROM releases WHERE name=? COLLATE NOCASE AND location='library'", (name,))
@@ -1542,18 +1545,28 @@ class SceneShelf:
         kept = self.nfos.get(name)
         if kept and kept[2]:
             return kept[:2]
-        first: tuple[str, str] | None = None
-        for text, origin in self._predatabase_nfo(name, ext_id):
-            if nfo_mod.extract_genre(text):
+        found: list[tuple[str, str]] = [kept[:2]] if kept else []
+        for text, origin in chain(self._predatabase_nfo(name, ext_id), self.other_nfos(name, pretime, ext_id)):
+            if nfo_mod.extract_genre(text) and not nfo_mod.is_damaged(text):
                 return text, origin
-            first = first or (text, origin)
-        for text, origin in self.other_nfos(name, pretime, ext_id):
-            if nfo_mod.extract_genre(text):
-                return text, origin
-            first = first or (text, origin)
-        if first:
+            found.append((text, origin))
+        intact = [copy for copy in found if not nfo_mod.is_damaged(copy[0])]
+        if found and not intact:
+            intact = list(self._srrdb_nfo(name))
+        if intact:
             self.nfos.searched(name)
-        return first or (kept[:2] if kept else (None, ""))
+        return (intact or found or [(None, "")])[0]
+
+    def _srrdb_nfo(self, name: str) -> Iterator[tuple[str, str]]:
+        try:
+            client = self.srrdb()
+            release = client.details(name)
+            stored = next((f for f in release.files if f.name.lower().endswith(".nfo")), None) if release else None
+            if stored:
+                text = nfo_mod.decode(client.download_file(release.name, stored.name))
+                yield self.keep_nfo(name, text, "srrdb"), "srrdb"
+        except Exception as exc:  # also when the daily limit is reached: the damaged copy is shown then
+            log.info("NFO of %s from srrdb: %s", name, exc)
 
     def keep_nfo(self, name: str, text: str, origin: str) -> str:
         """Keep an NFO that came from the web, unless that is switched off. Returns the text."""
