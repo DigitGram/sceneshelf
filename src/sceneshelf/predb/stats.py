@@ -223,7 +223,8 @@ def collect(db: Database, f: Filters, p: Period, tz_name: str) -> Stats:
     stats = Stats(p)
 
     def source(of: Period) -> tuple[str, list]:
-        chosen = replace(f, date_from=of.start.isoformat(), date_to=of.end.isoformat())
+        # Authors and topics would mix with artists and genres: audiobooks only count when asked for.
+        chosen = replace(f, section=f.section or "MUSIC", date_from=of.start.isoformat(), date_to=of.end.isoformat())
         _join, clauses, params, _used = where(db, chosen, tz)
         # A long range reads most of the table: in its own order that is twice as fast as by time.
         return f"FROM pre p {'NOT INDEXED' if of.days > 3 * 366 else ''} WHERE {' AND '.join(clauses)}", params

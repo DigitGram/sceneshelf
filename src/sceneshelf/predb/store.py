@@ -18,6 +18,7 @@ from typing import Callable, Iterable
 from ..i18n import _
 from ..db import Database
 from ..scene import genres, nfo
+from ..scene.names import in_sections, is_audiobook, music_section
 from . import timefix
 from ..sources import dumps
 from ..sources.predatabase import PreDatabase, PreEntry
@@ -291,7 +292,7 @@ class PreStore:
         """
         rows = []
         for e in entries:
-            if e.section.split("-", 1)[0] not in sections and e.section not in sections:
+            if not in_sections(e.section, sections):
                 continue
             genre = genres.normalize(e.genre) if e.genre and genres.is_plausible(e.genre) else None
             rows.append((e.name, e.section, e.group, e.pretime, e.size, e.files, int(bool(e.nuke)), e.nuke,
@@ -451,6 +452,15 @@ class PreStore:
         with self.db.tx() as conn:
             conn.executemany("UPDATE pre SET pretime=0 WHERE id=?", [(i,) for i in bad])
         return len(bad)
+
+    def file_audiobooks(self) -> int:
+        """Move the audiobooks among the music to their own section; returns how many."""
+        moved = [(music_section(section, name), i) for i, name, section in self.db.connect().execute(
+            "SELECT id, name, section FROM pre WHERE section NOT LIKE 'AUDIOBOOK%' "
+            "AND (name LIKE '%book-%' OR name LIKE '%hoerbuch-%' OR section LIKE '%BOOK%')") if is_audiobook(name, section)]
+        with self.db.tx() as conn:
+            conn.executemany("UPDATE pre SET section=? WHERE id=?", moved)
+        return len(moved)
 
     def _group_starts(self, groups: set[str]) -> dict[str, int]:
         """When each group began, less 18 months, going by its pres from 1999 on; under 20 of them say nothing."""
@@ -642,7 +652,7 @@ class PreStore:
                 progress(0.0, _("%(section)s: page %(page)s", section=section, page=page + 1))
 
         for entry in client.latest(section, since, on_page=on_page):
-            if keep and entry.section not in keep:
+            if keep and not in_sections(entry.section, keep):
                 continue
             batch.append(entry)
             if len(batch) >= 500:

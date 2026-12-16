@@ -348,7 +348,12 @@ def test_a_music_name_settles_a_missing_or_wrong_section():
         ("MVID", "Fly_My_Pretties-Heavy_Weather-2009-FRAY", "MVID"),
         ("MUSIC-HD-X264", "Voidwomb-Live_At_Wacken_(2024)-DDC-1080p-h264-2024-SRP", "MUSIC-HD-X264"),
         ("PRE", "Jan_Weiler-Die_Aeltern-2CD-DE-2020-FKKAuDiOBooK", "PRE"),
-        ("ABOOK", "Ken_Follett-Die_Tore_Der_Welt-12CD-DE-2008-GRP", "ABOOK"),
+        ("ABOOK", "Ken_Follett-Die_Tore_Der_Welt-12CD-DE-2008-GRP", "AUDIOBOOK-MP3"),
+        ("FLAC-ABOOKS", "Ken_Follett-Die_Tore_Der_Welt-12CD-DE-FLAC-2008-GRP", "AUDIOBOOK-FLAC"),
+        ("MP3", "L_Sherman_-_Doedens_Kyst-AUDiOBOOK-WEB-DK-2026-CRAViNGS_iNT", "AUDIOBOOK-MP3"),
+        ("MP3/FLAC", "VA-TKKG_117-DE-AUDIOBOOK-CD-FLAC-1999-NBFLAC", "AUDIOBOOK-FLAC"),
+        ("MP3", "The_Band-My_Audiobook-WEB-2019-GRP", "MP3"),
+        ("EBOOK", "Ken.Follett.Die.Tore.2008.RETAIL.ePub.eBook-GRP", "EBOOK"),
         ("PRE", "Kings.Game.S01E03.WEB.x264-ANiURL", "PRE"),
         ("GAMES", "International.Basketball.Manager.Season.2019-2020-SKIDROW", "GAMES"),
     ]:
@@ -1357,7 +1362,7 @@ def test_live_updates_read_only_what_is_new_and_catch_up_after_a_break(tmp_path,
     fake = FakeNgp([ngp_item(1, "Old-Album-WEB-2026-GRP", now - 7200)])
     monkeypatch.setattr(core, "ngp", lambda: fake)
     asked = []
-    monkeypatch.setattr(core.pre, "sync_latest", lambda client, section, since, progress=None: asked.append(since) or 0)
+    monkeypatch.setattr(core.pre, "sync_latest", lambda client, section, since, progress=None, keep=None: asked.append(since) or 0)
     assert core.live_predb() == 0 and fake.sinces == [] and asked == []  # no full run yet: nothing to follow from
     core.state_set("ngp.synced_to", now - 7200)
     core.state_set("predatabase_latest.MP3", now - 60)

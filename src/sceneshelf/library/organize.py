@@ -101,7 +101,7 @@ def render(template: str, name: str, genre: str | None, pretime: int | None, tz:
         "group": _safe(parsed.group or "NOGRP"),
         "genre": genres.folder_safe(genres.primary(genre), slash) if genre else _safe(unknown_genre),
         "genre_full": genres.folder_safe(exact, slash) if exact else _safe(unknown_genre),
-        "family": genres.family(exact) if exact else _safe(unknown_genre),
+        "family": ("Audiobook" if genre == "Audiobook" else genres.family(exact)) if exact else _safe(unknown_genre),
         "initial": parsed.initial,
         "source": parsed.source or "UNKNOWN",
     }

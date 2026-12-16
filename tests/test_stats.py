@@ -280,3 +280,32 @@ def test_the_counts_of_a_big_predb_never_keep_a_page_waiting(client, monkeypatch
         time.sleep(0.05)
     assert shown() == before + 10_200
     assert 'value="FLAC"' in client.get("/predb").text
+
+
+def test_audiobooks_have_a_section_of_their_own(client, tmp_path):
+    core = client.core
+    book, flac = "L_Sherman_-_Doedens_Kyst-AUDiOBOOK-WEB-DK-2026-CRAViNGS_iNT", "VA-TKKG_117-DE-AUDIOBOOK-CD-FLAC-1999-NBFLAC"
+    sql = tmp_path / "p.sql"
+    sql.write_bytes(("INSERT INTO `predb` VALUES\n" + ",".join(
+        f"({i},'{section}','{name}','G',0,NULL,NULL,1797000000,1,1,NULL)" for i, (section, name) in enumerate(
+            [("ABOOK", book), ("MP3/FLAC", flac), ("MP3", "Band-Song-WEB-2026-GRP")], 1)) + ";\n").encode())
+    assert core.pre.import_predb_dump(sql, {"MP3", "FLAC"})
+    held = lambda: dict(core.db.execute("SELECT name, section FROM pre WHERE name IN (?,?)", (book, flac)).fetchall())
+    assert held() == {}  # only where the section is kept
+    core.pre.import_predb_dump(sql, {"MP3", "FLAC", "AUDIOBOOK"})
+    assert held() == {book: "AUDIOBOOK-MP3", flac: "AUDIOBOOK-FLAC"}
+    # Those an earlier version filed as music move once.
+    core.db.execute("UPDATE pre SET section='MP3' WHERE name=?", (book,))
+    assert core.pre.file_audiobooks() == 1 and core.pre.file_audiobooks() == 0
+    assert held()[book] == "AUDIOBOOK-MP3"
+    # The genre is the topic: shown as it is, never among the music genres or in the statistics.
+    core.db.execute("UPDATE pre SET genre='Crime' WHERE name IN (?,?)", (book, flac))
+    assert core._main_genre(book, "Crime") == "Audiobook" != core._main_genre("Band-Song-WEB-2026-GRP", "Crime")
+    shown = lambda query: "Doedens" in client.get(f"/predb?{query}").text
+    assert shown("section=AUDIOBOOK&genre=crime") and shown("") and not shown("section=MUSIC")
+    day = date(2026, 12, 11)
+    count = lambda section: stats.collect(core.db, Filters(section=section), stats.period("", "2026-12", "", "", day), "UTC").total
+    assert count("AUDIOBOOK") == 2
+    music = count("")
+    core.db.execute("DELETE FROM pre WHERE name IN (?,?)", (book, flac))
+    assert count("") == music

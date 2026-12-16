@@ -366,7 +366,7 @@ class SceneShelf:
                 found = (pre.genre, "predb") if pre and pre.genre else None
             if found:
                 self.db.execute("UPDATE releases SET genre=?, genre_exact=?, genre_source=? WHERE id=?",
-                                (genres.main(found[0]), found[0], found[1], release_id))
+                                (self._main_genre(row["name"], found[0]), found[0], found[1], release_id))
         pretime = row["pretime"]
         # A time only good to a few hours is looked up again: a dump or key added since gives the exact one.
         if not pretime or better_elsewhere(row["pretime_source"], pretime):
@@ -1706,6 +1706,14 @@ class SceneShelf:
                                           count=cleared))
         self.state_set("cleanup.false_times", True)
 
+    def file_audiobooks(self) -> None:
+        """Once: give the audiobooks that were filed as music their own section."""
+        if self.state_get("cleanup.audiobooks"):
+            return
+        if moved := self.pre.file_audiobooks():
+            self.event("info", "predb", _("%(count)s audiobooks moved from the music to a section of their own.", count=moved))
+        self.state_set("cleanup.audiobooks", True)
+
     def fix_dump_times(self) -> None:
         """Turn predataba.se's local-time pre times of 2014 to 2023 into UTC (see predb/timefix.py).
 
@@ -1756,10 +1764,17 @@ class SceneShelf:
                                           merged=merged))
         return merged
 
+    def _main_genre(self, name: str, exact: str) -> str | None:
+        """The genre of an audiobook is its topic ("Crime"), which no music genre stands for."""
+        if names_mod.is_audiobook(name, self.db.scalar("SELECT section FROM pre WHERE name=?", (name,))):
+            return "Audiobook"
+        return genres.main(exact)
+
     def sync_main_genres(self) -> None:
         """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""
-        rows = self.db.query("SELECT id, genre, genre_exact FROM releases WHERE genre_exact IS NOT NULL")
-        changed = [(main, row["id"]) for row in rows if (main := genres.main(row["genre_exact"])) != row["genre"]]
+        rows = self.db.query("SELECT id, name, genre, genre_exact FROM releases WHERE genre_exact IS NOT NULL")
+        changed = [(main, row["id"]) for row in rows
+                   if (main := self._main_genre(row["name"], row["genre_exact"])) != row["genre"]]
         if changed:
             with self.db.tx() as conn:
                 conn.executemany("UPDATE releases SET genre=? WHERE id=?", changed)
@@ -1839,8 +1854,7 @@ class SceneShelf:
         for section in (*s.predb_sections, *(x for x in self.LOOSE_SECTIONS if x not in wanted)):
             key = f"predatabase_latest.{section.upper()}"
             since = int(self.state_get(key) or now - 7 * 86400)
-            keep = None if section.upper() in wanted else wanted
-            added += self.pre.sync_latest(client, section, since - 3600, progress, keep)
+            added += self.pre.sync_latest(client, section, since - 3600, progress, wanted)
             self.state_set(key, now)
             job.raise_if_cancelled()
         for rule in self.rules():
@@ -1883,7 +1897,9 @@ class SceneShelf:
             if job:
                 job.progress(fraction, f"m2v.ru {day}: {text}")
 
-        entries = list(client.day(day, on_page=lambda page: note(_("page %(page)s", page=page))))
+        wanted = {x.upper() for x in self.settings.predb_sections}
+        entries = [e for e in client.day(day, on_page=lambda page: note(_("page %(page)s", page=page)))
+                   if names_mod.in_sections(e.section, wanted) or not names_mod.is_audiobook(e.name)]
         added = self.pre.add_m2v(entries)
         need = self.pre.without_genre([e.name for e in entries])
         todo = [e for e in entries if e.name.lower() in need]
@@ -1918,7 +1934,7 @@ class SceneShelf:
             fetchers["nfodbru"] = from_nfodbru
         # nfodb.ru holds MP3 releases only: FLAC goes to m2v.ru alone, which takes it first.
         def sources_for(entry) -> list[str]:
-            return [s for s in fetchers if s == "m2v" or entry.section != "FLAC"]
+            return [s for s in fetchers if s == "m2v" or not entry.section.endswith("FLAC")]
         mp3 = deque(e for e in todo[:budget] if len(sources_for(e)) > 1)
         only_m2v = deque(e for e in todo[:budget] if len(sources_for(e)) == 1)
         queues = {"m2v": (only_m2v, mp3), "nfodbru": (mp3,)}
@@ -2047,7 +2063,7 @@ class SceneShelf:
                 if since := max(int(self.state_get(key) or 0), int(full or 0)):
                     now = int(time.time())
                     if self._live_round("predatabase", lambda: self.pre.sync_latest(
-                            client, section, int(since) - self.LIVE_OVERLAP)):
+                            client, section, int(since) - self.LIVE_OVERLAP, keep={x.upper() for x in s.predb_sections})):
                         self.state_set(key, now)
             self._live_round("predatabase", lambda: self._live_genres(client))
         new = self.pre.count() - before

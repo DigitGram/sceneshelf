@@ -25,6 +25,7 @@ from typing import Callable, Iterator
 
 import httpx
 
+from ..scene.names import music_section
 from . import http
 
 BASE = "https://m2v.ru"
@@ -52,7 +53,7 @@ class Entry:
 
     @property
     def section(self) -> str:
-        return "FLAC" if _FLAC.search(self.name) else "MP3"
+        return music_section("FLAC" if _FLAC.search(self.name) else "MP3", self.name)
 
     @property
     def timestamp(self) -> int:

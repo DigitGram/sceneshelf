@@ -10,6 +10,7 @@
 {% include "_page_tabs.html" %}
 {% include "_donate.html" %}
 
+{% set spoken = f.section|upper|truncate(9, True, '') == 'AUDIOBOOK' %}
 <form method="get" class="card filters" action="{{ base }}/predb">
   <div class="filter-main">
     <label class="search-box">{{ icon('search') }}
@@ -18,10 +19,11 @@
     {% if f.active %}<a class="btn" href="{{ base }}/predb">{% trans %}Clear{% endtrans %}</a>{% endif %}
   </div>
   <div class="filter-grid">
-    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{{ genre_field(f.genre, _('any, or several: House, Black Metal'), submit=True) }}</div>
+    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{% if spoken %}{{ genre_field(f.genre, _('any, or several: Crime, Romance'), of='audiobooks', submit=True) }}{% else %}{{ genre_field(f.genre, _('any, or several: House, Black Metal'), submit=True) }}{% endif %}</div>
     <label><span>{% trans %}Genre known{% endtrans %}</span><select name="no_genre">
       <option value="">{% trans %}all{% endtrans %}</option><option value="1" {{ 'selected' if f.no_genre }}>{% trans %}only unknown{% endtrans %}</option></select></label>
     <label><span>{% trans %}Section{% endtrans %}</span><select name="section"><option value="">{% trans %}all{% endtrans %}</option>
+      {% if 'AUDIOBOOK' in facets.sections %}<option value="MUSIC" {{ 'selected' if f.section|upper == 'MUSIC' }}>{% trans %}music without audiobooks{% endtrans %}</option>{% endif %}
       {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{% if '-' in sec %}{{ sec }}{% else %}{% trans %}{{ sec }} and subsections{% endtrans %}{% endif %}</option>{% endfor %}</select></label>
     <label><span>{% trans %}Group{% endtrans %}</span><input type="text" name="group" value="{{ f.group }}" placeholder="{{ _("any") }}"></label>
     <label data-tip="{{ _("A whole month in one click, instead of From and To") }}"><span>{% trans %}Month{% endtrans %}</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
@@ -33,9 +35,10 @@
     <label><span>{% trans %}In your library{% endtrans %}</span><select name="have">
       <option value="">{% trans %}all{% endtrans %}</option><option value="no" {{ 'selected' if f.have == 'no' }}>{% trans %}missing{% endtrans %}</option><option value="yes" {{ 'selected' if f.have == 'yes' }}>{% trans %}owned{% endtrans %}</option></select></label>
   </div>
-  {% if facets.popular %}
+  {% set popular = facets.popular_topics if spoken else facets.popular %}
+  {% if popular %}
   <div class="genre-chips"><span class="chips-label">{% trans %}Popular{% endtrans %}</span>
-    {% for g in facets.popular %}<a class="chip genre {{ 'on' if f.genre|lower == g|lower }}" href="?genre={{ g|urlquote }}">{{ g }}</a>{% endfor %}
+    {% for g in popular %}<a class="chip genre {{ 'on' if f.genre|lower == g|lower }}" href="?{% if spoken %}section={{ f.section|urlquote }}&amp;{% endif %}genre={{ g|urlquote }}">{{ g }}</a>{% endfor %}
   </div>
   {% endif %}
 </form>

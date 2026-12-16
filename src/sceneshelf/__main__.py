@@ -34,6 +34,7 @@ def main() -> None:
     core.add_ngp_source()
     core.fix_dump_times()
     core.clear_false_times()
+    core.file_audiobooks()
     core.merge_pre_twins()
     core.sync_main_genres()
     core.apply_genre_policy()

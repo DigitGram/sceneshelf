@@ -1001,9 +1001,19 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def count_facets() -> dict:
         sections = [r["section"] for r in core.db.query(
             "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
-        choices = genres.choices([(r["genre"], r["n"]) for r in core.db.query(
-            "SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre")])
-        return {"sections": sorted(sections, key=str.casefold),
+        music, topics = [], []
+        for genre, spoken, n in core.db.connect().execute(
+                "SELECT genre, COALESCE(section, '') LIKE 'AUDIOBOOK%', COUNT(*) FROM pre "
+                "WHERE genre IS NOT NULL GROUP BY 1, 2"):
+            (topics if spoken else music).append((genre, n))
+        choices = genres.choices(music)
+        # An audiobook's genre is its topic: any word can be one, but "Speech" or "Audio Books" says nothing.
+        no_topic = {"speech", "audiobook", "audiobooks", "hoerbuch", "hörbuch", "talbok", "other"}
+        topics = [(genre, n) for genre, n in genres.choices(topics, tidy=False)
+                  if n >= 3 and genres.spelling_key(genre) not in no_topic]
+        return {"sections": sorted({*sections, *(s.split("-", 1)[0] for s in sections)}, key=str.casefold),
+                "topics": topics,
+                "popular_topics": sorted((genre for genre, _ in topics[:14]), key=str.casefold),
                 "genres": choices,
                 "popular": sorted((genre for genre, _ in choices[:14]), key=str.casefold)}  # quick chips
 
@@ -1019,6 +1029,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             for r in core.db.query(f"SELECT {column} g, COUNT(*) n FROM releases WHERE location='library' "
                                    f"AND {column} IS NOT NULL GROUP BY {column}"):
                 own[r["g"]] = max(own.get(r["g"], 0), r["n"])
+        if of == "audiobooks":
+            return render(request, "_genres.html", own=False, families={"Audiobook": [
+                (genre, genres.spelling_key(genre), count) for genre, count in pre_facets()["topics"]]})
         if of == "library":
             choices = genres.choices(list(own.items()), tidy=False)
         else:

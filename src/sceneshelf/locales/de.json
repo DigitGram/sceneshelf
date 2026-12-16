@@ -1,4 +1,5 @@
 {
+  "%(count)s audiobooks moved from the music to a section of their own.": "%(count)s Hörbücher sind von der Musik in eine eigene Sektion umgezogen.",
   " (deferred: the torrent client still seeds this folder)": " (aufgeschoben: Der Torrent-Client seedet diesen Ordner noch)",
   " (not repaired: %(exc)s)": " (nicht repariert: %(exc)s)",
   "%(added)s new wanted, %(done)s arrived": "%(added)s neu gesucht, %(done)s eingetroffen",
@@ -387,7 +388,7 @@
   "Click a source to switch it off.": "Ein Klick auf eine Quelle schaltet sie ab.",
   "Click for every release of this genre.": "Klicke, um alle Releases dieses Genres zu sehen.",
   "Click one to insert it at the cursor.": "Ein Klick fügt ihn am Cursor ein.",
-  "Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.": "Zum Auswählen klicken. Untersektionen sind eingeschlossen: <b>MP3</b> behält auch MP3-WEB und MP3-VINYL.",
+  "Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL. Older audiobooks come with the next import of the pre list.": "Zum Auswählen klicken. Untersektionen sind eingeschlossen: <b>MP3</b> behält auch MP3-WEB und MP3-VINYL. Ältere Hörbücher kommen mit dem nächsten Import der Pre-Liste dazu.",
   "Client": "Client",
   "Close": "Schließen",
   "Coming soon from your artists": "Demnächst von deinen Künstlern",
@@ -1375,6 +1376,8 @@
   "any": "beliebig",
   "any time": "beliebige Zeit",
   "any, or several: House, Black Metal": "beliebig, oder mehrere: House, Black Metal",
+  "music without audiobooks": "Musik ohne Hörbücher",
+  "any, or several: Crime, Romance": "beliebig, oder mehrere: Krimi, Romantik",
   "attempts <code>6</code>": "Versuche <code>6</code>",
   "attention": "auffällig",
   "audio CRC does not match": "CRC der Audiodaten stimmt nicht",

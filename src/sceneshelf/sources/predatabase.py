@@ -53,6 +53,12 @@ def _without_brackets(name: str) -> str:
     return re.sub(r"[()\[\]{}]", "", name).lower()
 
 
+def _section_filters(sections: list[str]) -> list[str]:
+    """Several sections find the pres of each. Audiobooks are filed under two names."""
+    return [f"section:{name}" for s in sections
+            for name in (("audiobook", "abook") if s.upper() == "AUDIOBOOK" else (s.lower(),))]
+
+
 class PreDatabaseError(Exception):
     pass
 
@@ -115,10 +121,10 @@ class PreDatabase:
             page += 1
 
     def latest(self, section: str, since: int, on_page=None) -> Iterator[PreEntry]:
-        return self.walk([f"section:{section.lower()}"], since, on_page=on_page)
+        return self.walk(_section_filters([section]), since, on_page=on_page)
 
     def by_genre(self, genre: str, sections: list[str], since: int = 0, on_page=None) -> Iterator[PreEntry]:
-        filters = [f"genre:{genre.lower()}"] + [f"section:{s.lower()}" for s in sections]
+        filters = [f"genre:{genre.lower()}"] + _section_filters(sections)
         return self.walk(filters, since, on_page=on_page)
 
     def lookup(self, name: str) -> PreEntry | None:

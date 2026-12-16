@@ -87,7 +87,7 @@ class Filters:
     q: str = ""
     genre: str = ""  # one genre or several, split by commas: "House, Black Metal"
     no_genre: str = ""  # "1": only releases whose genre is still unknown
-    section: str = ""  # "MP3" includes MP3-WEB etc.; "MP3-WEB" is exact
+    section: str = ""  # "MP3" includes MP3-WEB etc.; "MP3-WEB" is exact; "MUSIC" is all but audiobooks
     group: str = ""
     date_from: str = ""  # YYYY-MM-DD
     date_to: str = ""
@@ -146,7 +146,9 @@ def where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> tu
             spellings = {s for g in f.genres for s in (g, *(sep.join(re.split(r"[\s-]+", g)) for sep in (" ", "-", "")))}
             clauses.append(any_of("p.genre LIKE ?" for _ in spellings))
             params += [f"%{s}%" for s in sorted(spellings)]
-    if f.section:
+    if f.section.upper() == "MUSIC":
+        clauses.append("COALESCE(p.section, '') NOT LIKE 'AUDIOBOOK%'")
+    elif f.section:
         clauses.append("(p.section = ? OR p.section LIKE ?)")
         params += [f.section.upper(), f.section.upper() + "-%"]
     if f.group.strip():

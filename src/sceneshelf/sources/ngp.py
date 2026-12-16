@@ -14,6 +14,7 @@ import httpx
 
 from ..i18n import _
 from ..scene import genres
+from ..scene.names import music_section
 from . import http
 
 API = "https://ngp.re/api/v1"
@@ -60,7 +61,7 @@ def parse(item: dict) -> Entry:
     return Entry(
         id=int(item["id"]),
         name=item["name"],
-        section=(item.get("section") or "").upper(),
+        section=music_section(item.get("section") or "", item["name"]),
         group=item.get("group") or "",
         pretime=int(item.get("time") or 0),
         size=item.get("size_mb"),
@@ -74,7 +75,7 @@ def parse(item: dict) -> Entry:
 def queries(sections: list[str]) -> list[str]:
     """The section parameters that cover the sections SceneShelf keeps."""
     wanted = {s.upper().split("-", 1)[0] for s in sections}
-    out = ["AUDIO"] if wanted & {"MP3", "FLAC", "CHARTS"} else []
+    out = ["AUDIO"] if wanted & {"MP3", "FLAC", "CHARTS", "AUDIOBOOK"} else []
     video = [VIDEO[s] for s in sorted(wanted & set(VIDEO))]
     return out + ([",".join(video)] if video else [])
 

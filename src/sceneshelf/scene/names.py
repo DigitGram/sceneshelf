@@ -25,7 +25,7 @@ TYPES = {
     "REMASTER", "LTD", "LIMITED", "DIGIPAK", "BOXSET", "BOX", "OST", "DELUXE", "COMPILATION",
     "RERIP", "PROPER", "REPACK", "READ_NFO", "DIRFIX", "NFOFIX", "BONUS", "RETAIL", "ADVANCE",
     "MIXTAPE", "ANTHOLOGY", "UNOFFICIAL", "EXPANDED", "VA",
-    "PROOFFIX", "SAMPLEFIX", "TRACKFIX", "SFVFIX", "M3UFIX", "INTERNAL",
+    "PROOFFIX", "SAMPLEFIX", "TRACKFIX", "SFVFIX", "M3UFIX", "INTERNAL", "AUDIOBOOK", "ABOOK", "HOERBUCH",
 }
 LANGUAGE = re.compile(r"^[A-Z]{2}$")
 YEAR = re.compile(r"^(19[5-9]\d|20\d\d)$")
@@ -116,15 +116,29 @@ _NOT_MUSIC = re.compile(
     r"m?blu-?ray|bdrip|ddc|\d{3,4}[pi]|wmv|abooks?|ebook|hoerbuch|hoerspiel)(?=[-_.)]|$)", re.I)
 # Audiobooks and music videos are named like music, not always with a word that gives them away.
 _OTHER_SECTION = re.compile(r"BOOK|^MV|VIDEO")
+_AUDIOBOOK_NAME = re.compile(r"-(?:audi?o?book|abook|hoerbuch)(?=-)", re.I)
+_AUDIOBOOK_SECTION = re.compile(r"^(?:MP3-|FLAC-)?(?:ABOOK|AUDIO-?BOOK)")
+
+
+def is_audiobook(name: str, section: str | None = "") -> bool:
+    return bool(_AUDIOBOOK_NAME.search(name) or _AUDIOBOOK_SECTION.match((section or "").upper()))
+
+
+def in_sections(section: str, wanted: set[str]) -> bool:
+    """"MP3" in ``wanted`` also covers "MP3-WEB"; "MP3-WEB" covers only itself."""
+    return section.upper() in wanted or section.upper().split("-", 1)[0] in wanted
 
 
 def music_section(section: str, name: str) -> str:
     """The section in capitals; where it does not say MP3 or FLAC, a music name does.
 
     predataba.se files most music pres of 2017 to 2019 under "MP3/FLAC", and over 140,000 under
-    "PRE", "MUSIC", "UNCATAGORIZED" or a wrong section such as "GAMES".
+    "PRE", "MUSIC", "UNCATAGORIZED" or a wrong section such as "GAMES". Audiobooks are spread over
+    "ABOOK", "AUDIOBOOK-MP3", "MP3" and others; here they all are AUDIOBOOK-MP3 or AUDIOBOOK-FLAC.
     """
     section = section.upper()
+    if is_audiobook(name, section):
+        return "AUDIOBOOK-FLAC" if _FLAC_NAME.search(name) else "AUDIOBOOK-MP3"
     if section.split("-", 1)[0] in ("MP3", "FLAC"):
         return section
     if set(section.split("/")) == {"MP3", "FLAC"} or (

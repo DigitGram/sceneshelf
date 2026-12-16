@@ -166,7 +166,7 @@
 <fieldset><legend>{% trans %}Sync{% endtrans %}</legend>
   {{ check('predb_live', _('Live updates'), _('Every minute the newest pres from NGP.re and predataba.se, and the genres of fresh pres.')) }}
   {{ order('predb_sources', _('Pre time sources'), [('local', _('Your PreDB')), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], _('Asked from left to right. Drag to reorder, click to switch off.')) }}
-  {{ choose('predb_sections', _('Sections to keep'), ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], _('Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.'), _('add section')) }}
+  {{ choose('predb_sections', _('Sections to keep'), ['MP3', 'FLAC', 'AUDIOBOOK', 'MVID', 'MDVDR', 'MBLURAY'], _('Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL. Older audiobooks come with the next import of the pre list.'), _('add section')) }}
   {{ number('predb_sync_hours', _('Full sync every'), _('Hours. Genres, your watch rules\' past and m2v.ru.')) }}
   {{ number('predb_nfo_per_run', _('NFOs to read per sync'), _('Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.')) }}
 </fieldset>

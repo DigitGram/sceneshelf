@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
-from ..scene.names import music_section
+from ..scene.names import in_sections, music_section
 
 CHUNK = 8 * 1024 * 1024
 MAX_TAIL = 64 * 1024 * 1024
@@ -147,7 +147,7 @@ def iter_predb(path: Path, sections: set[str], progress: ProgressFn | None = Non
         for m in iter_rows(stream, PREDB_ROW, progress, total, start, on_chunk):
             filed_as = unescape(m.group(2)) or ""
             section = music_section(filed_as, unescape(m.group(3)) or "")
-            if not _wanted(section, wanted):
+            if not in_sections(section, wanted):
                 continue
             yield PreRow(
                 id=int(m.group(1)),
@@ -314,11 +314,6 @@ def clean_name(raw: str) -> tuple[str, str | None] | None:
     return name, genre or None
 
 
-def _wanted(section: str, wanted: set[str]) -> bool:
-    upper = section.upper()
-    return upper in wanted or upper.split("-", 1)[0] in wanted
-
-
 def _group(name: str) -> str | None:
     return name.rsplit("-", 1)[1] if "-" in name else None
 
@@ -387,7 +382,7 @@ def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = 
                 section = music_section(unescape(m.group(3)) or "", cleaned[0] if cleaned else "")
                 noon = _noon(m.group(1).decode())
                 # nZEDb's list cuts some names before the group ("...-CD-FLAC-1998"): no scene name.
-                if cleaned and noon and _wanted(section, wanted) and not _CUT.search(cleaned[0]):
+                if cleaned and noon and in_sections(section, wanted) and not _CUT.search(cleaned[0]):
                     yield OldPre(cleaned[0], section, _group(cleaned[0]), noon, False, genre=cleaned[1])
             return
         row_re = re.compile(rb"\(" + rb",".join([_FIELD] * len(columns)) + rb"\)", re.S)
@@ -396,7 +391,7 @@ def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = 
             cleaned = clean_name(_first(row, NAME_COLUMNS) or "")
             section = music_section(_first(row, SECTION_COLUMNS) or "", cleaned[0] if cleaned else "")
             when = _time(_first(row, TIME_COLUMNS))
-            if not cleaned or not when or not _wanted(section, wanted):
+            if not cleaned or not when or not in_sections(section, wanted):
                 continue
             name = cleaned[0]
             nuke = (row.get("nuked") or row.get("nuke") or row.get("status") or "").lower()
