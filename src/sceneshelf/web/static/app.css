@@ -887,7 +887,7 @@ table.requests td:first-child { min-width: 190px; }
 /* Advanced settings (like Radarr's): hidden until "Show advanced" is on, then marked in violet. */
 .stabs-bar { display: flex; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--line); margin: -4px 0 22px; }
 .stabs-bar .stabs { flex: 1; min-width: 0; border-bottom: 0; margin: 0; }
-.adv-toggle { flex: none; display: inline-flex; align-items: center; gap: 7px; margin: 0 0 6px; padding: 6px 12px; border-radius: 999px;
+.adv-toggle { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
 .adv-toggle svg { width: 16px; height: 16px; }
 .adv-toggle:hover { color: var(--text); }
@@ -897,7 +897,6 @@ html:not([data-adv]) .settings-main .form-group.adv { display: none; }
 html:not([data-adv]) .settings-main fieldset:not(:has(.form-group:not(.adv))):has(.form-group.adv) { display: none; }
 html[data-adv] .adv-toggle .adv-off, html:not([data-adv]) .adv-toggle .adv-on { display: none; }
 .form-group.adv .form-label label { color: color-mix(in srgb, var(--accent-2) 75%, var(--text)); }
-@media (max-width: 760px) { .stabs-bar { flex-direction: column; align-items: stretch; } .adv-toggle { align-self: flex-end; margin-top: 8px; } }
 /* page tabs (Library, Wanted, PreDB): a count such as the inbox's */
 .stabs a .n { font-size: 12px; font-weight: 700; padding: 1px 7px; margin-left: 4px; border-radius: 999px; background: var(--panel-2); color: var(--muted); }
 .stabs a.on .n { background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); color: var(--text); }

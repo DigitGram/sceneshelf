@@ -5,7 +5,8 @@
 {% block title %}{{ current[1] ~ ' – ' if current }}Settings{% endblock %}
 {% block heading %}Settings{% endblock %}
 {% block sub %}changes apply at once, no restart needed{% endblock %}
-{% block actions %}{% endblock %}
+{# In the header, beside the title: the tabs below get the whole width. #}
+{% block actions %}{% if current and section != 'about' %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}{% endblock %}
 
 {# A setting: its label, the field, a one-line hint, and an i that opens the longer explanation in the side panel. #}
 {% macro row(key, label, help='') -%}
@@ -71,7 +72,6 @@
 <div class="stabs-bar"><nav class="stabs" aria-label="Settings">
   {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
 </nav>
-  {% if current and section != 'about' %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}
 </div>
 {% if section == 'about' %}
 {% include "_about.html" %}
