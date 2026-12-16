@@ -215,22 +215,35 @@ def test_the_combined_section_is_eight_hours_early(client, tmp_path):
     assert entry.pretime == times["A-B-WEB-2018-G"]
 
 
-def test_the_filter_lists_never_keep_a_page_waiting(client):
+def test_the_counts_of_a_big_predb_never_keep_a_page_waiting(client, monkeypatch):
     core = client.core
+    monkeypatch.setattr("sceneshelf.core.KEPT_FROM", 200)
 
-    def add(section, start):
+    def add(count, section):
+        start = core.db.scalar("SELECT COALESCE(MAX(id), 0) FROM pre")
         with core.db.tx() as conn:
             conn.executemany("INSERT INTO pre(name, section, pretime, source) VALUES(?,?,1500000000,'dump')",
-                             [(f"A{i}-B-WEB-2017-G", section) for i in range(start, start + 100)])
+                             [(f"A{start + i}-B-WEB-2017-G", section) for i in range(count)])
 
-    add("MP3", 0)
+    def shown():
+        return core.stats()["pre"]
+
+    before = shown()
+    add(100, "MP3")
+    assert shown() == before + 100  # small: always counted
+    add(10_000, "MP3")
+    assert shown() == before + 10_100  # grew a lot: counted at once
     assert 'value="MP3"' in client.get("/predb").text
-    add("FLAC", 100)
-    assert 'value="FLAC"' not in client.get("/predb").text  # the kept lists
-    core.state_set("predb.facets", {**core.state_get("predb.facets"), "at": 0})
-    assert 'value="FLAC"' not in client.get("/predb").text  # old, but shown at once
+    add(100, "FLAC")
+    client.get("/predb/sources")
+    assert shown() == before + 10_100  # the kept count
+    for key in ("numbers", "facets"):
+        core.state_set(f"kept.{key}", {**core.state_get(f"kept.{key}"), "at": 0})
+    assert shown() == before + 10_100  # old by now, but shown at once
+    assert 'value="FLAC"' not in client.get("/predb").text
     for _ in range(100):
-        if "FLAC" in core.state_get("predb.facets")["sections"]:
+        if all(core.state_get(f"kept.{key}")["at"] for key in ("numbers", "facets")):
             break
         time.sleep(0.05)
+    assert shown() == before + 10_200
     assert 'value="FLAC"' in client.get("/predb").text

@@ -13,7 +13,6 @@ import os
 import re
 import secrets
 import sqlite3
-import threading
 import time
 import zipfile
 from datetime import datetime, timezone
@@ -999,41 +998,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return RedirectResponse("/missing", status_code=303)
 
     # -- pre database --------------------------------------------------------------------
-    facets_lock = threading.Lock()
-
     def count_facets() -> dict:
         sections = [r["section"] for r in core.db.query(
             "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
         choices = genres.choices([(r["genre"], r["n"]) for r in core.db.query(
             "SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre")])
-        facets = {"at": time.time(),
-                  "sections": sorted(sections, key=str.casefold),
-                  "genres": choices,
-                  "popular": sorted((genre for genre, _ in choices[:14]), key=str.casefold)}  # quick chips
-        try:
-            core.state_set("predb.facets", facets)
-        except sqlite3.OperationalError:
-            pass  # a long import holds the database: the next page counts again
-        return facets
-
-    def recount_facets() -> None:
-        try:
-            count_facets()
-        finally:
-            facets_lock.release()
+        return {"sections": sorted(sections, key=str.casefold),
+                "genres": choices,
+                "popular": sorted((genre for genre, _ in choices[:14]), key=str.casefold)}  # quick chips
 
     def pre_facets() -> dict:
-        """Sections and genres for the filters, A to Z.
-
-        Counting millions of rows takes seconds while the disk is cold, so the last count is kept, also
-        over a restart. Once it is 10 minutes old, it is renewed in the background and no page waits for it.
-        """
-        facets = core.state_get("predb.facets") or {}
-        if not facets.get("sections"):
-            return count_facets()
-        if facets["at"] < time.time() - 600 and facets_lock.acquire(blocking=False):
-            threading.Thread(target=recount_facets, name="sceneshelf-facets", daemon=True).start()
-        return facets
+        """Sections and genres for the filters, A to Z."""
+        return core.kept("facets", count_facets)
 
     @app.get("/genres", response_class=HTMLResponse)
     def genre_list(request: Request, of: str = ""):
@@ -1221,8 +1197,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.get("/predb/sources", response_class=HTMLResponse)
     def predb_sources(request: Request):
-        by_source = core.db.query("SELECT source, COUNT(*) n FROM pre GROUP BY source ORDER BY n DESC")
-        by_genre_source = core.db.query("SELECT COALESCE(genre_source,'none') g, COUNT(*) n FROM pre GROUP BY g")
+        by_source, by_genre_source = core.kept("sources", lambda: [[dict(row) for row in core.db.query(sql)] for sql in (
+            "SELECT source, COUNT(*) n FROM pre GROUP BY source ORDER BY n DESC",
+            "SELECT COALESCE(genre_source,'none') g, COUNT(*) n FROM pre GROUP BY g")])
         dump_dir = core.env.config_dir / "dumps"
         dumps = []
         if dump_dir.is_dir():

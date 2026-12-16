@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import sqlite3
 import threading
 from contextlib import contextmanager
 import time
@@ -60,6 +61,8 @@ log = logging.getLogger(__name__)
 class FilesBusy(SafetyError):
     """Another task is moving files; try again when it is done."""
 
+KEPT_FROM = 200_000  # pres from which on counting them all is worth keeping, see SceneShelf.kept()
+
 
 class SceneShelf:
     def __init__(self, env: Env | None = None):
@@ -84,6 +87,8 @@ class SceneShelf:
         self._files = threading.RLock()
         self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
+        self._counting_lock = threading.Lock()
+        self._counting: set[str] = set()  # see kept()
         self._cover_queue: list[tuple[str, str]] = []
         self.started_at = time.time()
 
@@ -123,6 +128,40 @@ class SceneShelf:
     def state_set(self, key: str, value) -> None:
         self.db.execute("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                         (f"_state.{key}", json.dumps(value)))
+
+    def kept(self, key: str, count: Callable[[], object]):
+        """What ``count`` finds in the PreDB, without a page waiting for it.
+
+        Counting millions of pres takes seconds while the disk is cold. A big PreDB shows the last count,
+        also after a restart, and renews it in the background once it is a minute old. It is counted at
+        once while the PreDB is small or after it grew a lot, such as by an import.
+        """
+        size = self.db.scalar("SELECT MAX(id) FROM pre") or 0
+        last = self.state_get(f"kept.{key}") or {}
+        if size < KEPT_FROM or abs(size - last.get("size", 0)) > size / 100:
+            return self._count_and_keep(key, count, size)
+        if last["at"] < time.time() - 60:
+            with self._counting_lock:
+                due = key not in self._counting
+                self._counting.add(key)
+            if due:
+                threading.Thread(target=self._recount, args=(key, count, size), name="sceneshelf-count", daemon=True).start()
+        return last["value"]
+
+    def _count_and_keep(self, key: str, count: Callable[[], object], size: int):
+        value = count()
+        if size >= KEPT_FROM:
+            try:
+                self.state_set(f"kept.{key}", {"at": time.time(), "size": size, "value": value})
+            except sqlite3.OperationalError:
+                pass  # a long import holds the database: the next page counts again
+        return value
+
+    def _recount(self, key: str, count: Callable[[], object], size: int) -> None:
+        try:
+            self._count_and_keep(key, count, size)
+        finally:
+            self._counting.discard(key)
 
     def fs(self) -> SafeFS:
         s = self.settings
@@ -2136,8 +2175,9 @@ class SceneShelf:
             "attention": q("SELECT COUNT(*) FROM releases WHERE location='library' AND status IN ('attention','error')") or 0,
             "unverified": q("SELECT COUNT(*) FROM releases WHERE location='library' AND status='unverified'") or 0,
             "unchecked": q("SELECT COUNT(*) FROM releases WHERE location='library' AND checked_at IS NULL") or 0,
-            "pre": q("SELECT COUNT(*) FROM pre") or 0,
-            "pre_genre": q("SELECT COUNT(*) FROM pre WHERE genre IS NOT NULL") or 0,
+            **self.kept("numbers", lambda: {
+                "pre": q("SELECT COUNT(*) FROM pre") or 0,
+                "pre_genre": q("SELECT COUNT(*) FROM pre WHERE genre IS NOT NULL") or 0}),
             "file_lists": int(self.state_get("files.releases", 0) or 0),
             "wanted": q("SELECT COUNT(*) FROM wanted WHERE state IN ('wanted','searching')") or 0,
             "grabbed": q("SELECT COUNT(*) FROM wanted WHERE state='grabbed'") or 0,
