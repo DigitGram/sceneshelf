@@ -34,8 +34,10 @@ def main() -> None:
     app = create_app(core, scheduler)
     logging.getLogger(__name__).info("SceneShelf %s on http://%s:%s (config: %s)", __version__, env.host, env.port,
                                      env.config_dir)
+    # Forwarded headers only from the proxies named in SCENESHELF_TRUSTED_PROXIES: anyone else could
+    # claim to be 127.0.0.1 and pass "No login from the local network".
     uvicorn.run(app, host=env.host, port=env.port, root_path=env.base_url, log_level="warning",
-                proxy_headers=True, forwarded_allow_ips="*")
+                proxy_headers=bool(env.trusted_proxies), forwarded_allow_ips=env.trusted_proxies or None)
 
 
 if __name__ == "__main__":

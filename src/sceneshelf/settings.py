@@ -22,6 +22,10 @@ class Env:
     host: str = os.environ.get("SCENESHELF_HOST", "0.0.0.0")
     port: int = int(os.environ.get("SCENESHELF_PORT", "7979"))
     base_url: str = os.environ.get("SCENESHELF_BASE_URL", "").rstrip("/")
+    # Reverse proxies whose X-Forwarded-For SceneShelf believes (comma-separated IPs). Empty: none.
+    # "*" would let anyone claim any address, so it counts as none.
+    trusted_proxies: str = ",".join(p.strip() for p in os.environ.get("SCENESHELF_TRUSTED_PROXIES", "").split(",")
+                                    if p.strip() and p.strip() != "*")
 
     @property
     def db_path(self) -> Path:

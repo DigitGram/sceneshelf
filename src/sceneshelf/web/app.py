@@ -47,6 +47,7 @@ from . import auth
 HERE = Path(__file__).parent
 PAGE_SIZE = 100
 PUBLIC_PATHS = ("/login", "/setup", "/static/", "/api/v1/health")
+FORWARD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
 
 
 
@@ -187,6 +188,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         target = request.headers.get("referer") or default
         return RedirectResponse(target, status_code=303)
 
+    def local_without_login(request: Request) -> bool:
+        """"No login from the local network": only for a client SceneShelf can be sure of.
+
+        Through a reverse proxy that is not in SCENESHELF_TRUSTED_PROXIES every request seems to come
+        from the proxy's private address, so a forwarded request never counts as local then.
+        """
+        if not core.settings.auth_disabled_for_local or not request.client:
+            return False
+        if not core.env.trusted_proxies and any(h in request.headers for h in FORWARD_HEADERS):
+            return False
+        return auth.is_local(request.client.host)
+
     # -- auth middleware ------------------------------------------------------------
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -203,8 +216,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return JSONResponse({"error": "missing or wrong API key"}, status_code=401)
         if not s.auth_username:
             return RedirectResponse(f"{core.env.base_url}/setup", status_code=303)
-        if request.session.get("user") or (s.auth_disabled_for_local and auth.is_local(
-                request.client.host if request.client else None)):
+        if request.session.get("user") or local_without_login(request):
             return await call_next(request)
         return RedirectResponse(f"{core.env.base_url}/login?next={quote(path)}", status_code=303)
 

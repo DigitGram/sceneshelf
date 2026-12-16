@@ -660,6 +660,22 @@ def test_settings_keys_info_panel_and_client_fields(client):
     assert 'data-when="f-usenet_client" data-is="sabnzbd"' in page and 'data-is="qbittorrent transmission deluge rtorrent"' in page and 'data-is="deluge"' in page
 
 
+
+def test_no_login_from_the_lan_only_for_clients_it_can_be_sure_of(client):
+    client.core.settings_store.save({"auth_disabled_for_local": True})
+    client.cookies.clear()
+    from fastapi.testclient import TestClient
+    from sceneshelf.web.app import create_app
+    lan = TestClient(create_app(client.core), client=("192.168.1.20", 50000))
+    assert lan.get("/library", follow_redirects=False).status_code == 200
+    # A forwarded request from an unknown proxy: the real client is unknown, so a login is needed.
+    for header in ({"X-Forwarded-For": "127.0.0.1"}, {"X-Real-IP": "10.0.0.2"}, {"Forwarded": "for=127.0.0.1"}):
+        r = lan.get("/library", headers=header, follow_redirects=False)
+        assert r.status_code == 303 and "/login" in r.headers["location"], header
+    outside = TestClient(create_app(client.core), client=("93.184.216.34", 50000))
+    assert outside.get("/library", follow_redirects=False).status_code == 303
+
+
 def test_autobrr_waits_for_the_genre(client, monkeypatch):
     core = client.core
     core.db.execute("DELETE FROM rules")
