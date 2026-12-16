@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
 import xmlrpc.client
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -181,8 +182,11 @@ class RTorrent:
         auth = (username, password) if username else None
         self._http = http.client(auth=auth, headers={"Content-Type": "text/xml"})
 
-    def _call(self, method: str, *params):
-        response = self._http.post(self.url, content=xmlrpc.client.dumps(params, method, allow_none=False))
+    MOVE_TIMEOUT = 6 * 3600  # rTorrent answers a mv only when it is done, after a copy to another disk
+
+    def _call(self, method: str, *params, timeout: float | None = None):
+        extra = {"timeout": timeout} if timeout else {}
+        response = self._http.post(self.url, content=xmlrpc.client.dumps(params, method, allow_none=False), **extra)
         response.raise_for_status()
         try:
             return xmlrpc.client.loads(response.content)[0][0]
@@ -207,13 +211,29 @@ class RTorrent:
         if multi is None:
             raise RuntimeError("rTorrent no longer has this torrent")
         target = str(PurePosixPath(new_save_path) / torrent.name)
+        source = torrent.content_path
         self._call("d.stop", torrent.id)
         self._call("d.close", torrent.id)
+        moved = lambda: not os.path.lexists(source) and os.path.lexists(target)
         try:
-            self._call("execute.throw", "", "mv", "-n", "--", torrent.content_path, target)
-        except Exception:
-            self._call("d.start", torrent.id)  # nothing moved: go on seeding from the old place
+            self._call("execute.throw", "", "mv", "-n", "--", source, target, timeout=self.MOVE_TIMEOUT)
+        except RuntimeError:
+            # rTorrent answered: mv itself failed. With the data still in its old place, seed on from there.
+            if os.path.lexists(source) and not moved():
+                self._call("d.start", torrent.id)
             raise
+        except Exception as exc:
+            # No answer (a timeout, a proxy's 502/504, a dropped connection): mv may still be running.
+            # Starting the torrent at either place could damage the data, so it stays stopped.
+            if not moved():
+                raise RuntimeError(f"rTorrent did not report the end of moving {torrent.name}; the torrent "
+                                   "stays stopped. Start it in rTorrent once the move is done.") from exc
+        # Some mv versions skip an existing target with -n and still report success: SceneShelf sees
+        # the same paths, so it checks what really happened before rTorrent is pointed anywhere.
+        if not moved():
+            if os.path.lexists(source):
+                self._call("d.start", torrent.id)
+            raise RuntimeError(f"rTorrent did not move {torrent.name} to {target}")
         if multi:
             self._call("d.directory_base.set", torrent.id, target)
         else:
