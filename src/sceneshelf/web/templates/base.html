@@ -29,7 +29,7 @@
   {# One entry per area; pages of an area are tabs under its heading (see _page_tabs.html). #}
   {% set links = [('dashboard','/',_('Dashboard'), ()),('discover','/discover',_('Discover'), ()),
                   ('library','/library',_('Library'), ('release','inbox','sorting')),
-                  ('missing','/missing',_('Wanted'), ('rule','soulseek','requests')),('predb','/predb','PreDB', ('predb_sources',)),
+                  ('missing','/missing',_('Wanted'), ('rule','soulseek','requests')),('predb','/predb','PreDB', ('predb_stats','predb_sources')),
                   ('activity','/activity',_('Activity'), ()),('settings','/settings',_('Settings'), ('settings_section',))] %}
   {% for key, href, label, also in links %}
   <a class="nav {% if nav == key or nav in also %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>

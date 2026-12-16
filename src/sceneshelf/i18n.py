@@ -10,7 +10,7 @@ language it was written in.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from importlib import resources
 
@@ -107,6 +107,16 @@ def day_month(month: int, day: int) -> str:
     """Jan 23, or 23. Jan."""
     name = months()[month - 1]
     return f"{day}. {name}" if _current == "de" else f"{name} {day}"
+
+
+def short_day(day: date) -> str:
+    """Jan 23, 2026, or 23. Jan 2026."""
+    return f"{day_month(day.month, day.day)}{'' if _current == 'de' else ','} {day.year}"
+
+
+def month_year(day: date) -> str:
+    """January 2026, or Januar 2026."""
+    return f"{translate(MONTHS[day.month - 1])} {day.year}"
 
 
 def long_date(moment: datetime) -> str:

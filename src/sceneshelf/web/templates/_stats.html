@@ -1,0 +1,97 @@
+{% from "_macros.html" import icon %}
+{% set span = "from=" ~ s.period.start ~ "&to=" ~ s.period.end %}
+
+{# one chart: columns is a list of (height in %, marker in % or none, tooltip, label below or '', link or none) #}
+{% macro chart(columns, top, label, small=False) %}
+<div class="cols-chart {{ 'small' if small }}" role="group" aria-label="{{ label }}">
+  <div class="cols-axis" aria-hidden="true">{% for part in (1, 0.5, 0) %}<span style="bottom:{{ part * 100 }}%">{{ (top * part)|round|int|num }}</span>{% endfor %}</div>
+  <div class="cols {{ 'dense' if columns|length > 40 }} {{ 'tight' if not small and columns|length > 8 and columns[1][3] }}">
+    {% for height, marker, tip, below, href in columns %}
+    <{{ 'a' if href else 'div' }} class="col" {% if href %}href="{{ href }}"{% else %}tabindex="0"{% endif %} data-tip="{{ tip }}" aria-label="{{ tip }}">
+      <span class="fill" style="height:{{ height }}%"></span>
+      {% if marker is not none %}<span class="mark" style="bottom:{{ marker }}%"></span>{% endif %}
+      {% if below %}<span class="below" aria-hidden="true">{{ below }}</span>{% endif %}
+    </{{ 'a' if href else 'div' }}>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
+
+{# a ranking: entries with name, count and rate; the bar is relative to the first #}
+{% macro ranking(entries, field, extra='', kind='', show=none) %}
+<ol class="ranking {{ kind }} {{ show or '' }}">
+  {% for e in entries %}
+  <li>{% if field %}<a href="{{ base }}/predb?{{ span }}{{ keep if field != 'genre' or not f.genre else ('&section=' ~ f.section|urlquote if f.section else '') }}&{{ field }}={{ e.name|urlquote }}{{ extra }}">{{ e.name }}</a>{% else %}<span class="mono">{{ e.name }}</span>{% endif %}
+    <span class="num">{{ e.count|num }}</span><span class="share">{% if show == 'none' %}{% elif show == 'of' %}{% trans total=e.total|num, rate=e.rate|decimal %}of {{ total }} ({{ rate }}%){% endtrans %}{% else %}{% trans rate=e.rate|decimal %}{{ rate }}%{% endtrans %}{% endif %}</span>
+    <span class="track" aria-hidden="true"><span style="width:{{ 100 * e.count / entries[0].count }}%"></span></span></li>
+  {% endfor %}
+</ol>
+{% endmacro %}
+
+{% if not s.total %}
+<div class="card"><p class="empty">{% trans %}No releases in this period match the filters.{% endtrans %}</p></div>
+{% else %}
+<div class="grid stats figures">
+  <div class="card stat"><div class="num">{{ s.total|num }}</div><div class="label">{% trans %}releases{% endtrans %}</div>
+    {% if s.change is not none %}<div class="sub">{% if s.change >= 0 %}{% trans change=s.change|decimal %}{{ change }}% more than a year earlier{% endtrans %}{% else %}{% trans change=(-s.change)|decimal %}{{ change }}% fewer than a year earlier{% endtrans %}{% endif %}</div>{% endif %}</div>
+  <div class="card stat"><div class="num">{{ s.per_day|round|int|num if s.per_day >= 10 else s.per_day|decimal }}</div><div class="label">{% trans %}a day on average{% endtrans %}</div>
+    <div class="sub">{% trans day=s.best_day|short_day, count=s.best_count|num %}Peak: {{ count }} on {{ day }}{% endtrans %}</div></div>
+  <div class="card stat"><div class="num">{{ s.group_count|num }}</div><div class="label">{% trans %}active groups{% endtrans %}</div>
+    <div class="sub">{% trans count=(s.total / s.group_count)|round|int if s.group_count else 0 %}{{ count }} release each on average{% pluralize %}{{ count }} releases each on average{% endtrans %}</div></div>
+  <div class="card stat"><div class="num">{{ s.nuked|num }}</div><div class="label">{% trans %}nuked{% endtrans %}</div>
+    <div class="sub">{% trans rate=(100 * s.nuked / s.total)|decimal(2) %}{{ rate }}% of all releases{% endtrans %}{% if s.deleted %}<br>{% trans deleted=s.deleted|num %}and {{ deleted }} deleted{% endtrans %}{% endif %}</div></div>
+  {% if s.sized %}<div class="card stat"><div class="num">{{ (s.size * 1048576)|size }}</div><div class="label">{% trans %}of music{% endtrans %}</div>
+    {% if s.sized < s.total * 0.98 %}<div class="sub">{% trans rate=(100 * s.sized / s.total)|round|int %}The size of {{ rate }}% of the releases is known{% endtrans %}</div>{% endif %}</div>{% endif %}
+  <div class="card stat"><div class="num">{{ s.owned|num }}</div><div class="label">{% trans %}in your library{% endtrans %}</div>
+    <div class="sub">{% trans rate=(100 * s.owned / s.total)|decimal(2) %}{{ rate }}% of all releases{% endtrans %}</div></div>
+</div>
+
+<div class="card">
+  {% set step = s.period.step %}
+  {% set compared = s.columns and s.columns[0].before is not none and s.before %}
+  <h2>{% if step == 'day' %}{% trans %}Releases per day{% endtrans %}{% elif step == 'month' %}{% trans %}Releases per month{% endtrans %}{% else %}{% trans %}Releases per year{% endtrans %}{% endif %}</h2>
+  {% if compared %}<div class="cols-legend"><span class="key"></span>{{ s.period.start.year }}<span class="key mark"></span>{{ s.period.start.year - 1 }}</div>{% endif %}
+  {% set columns = [] %}
+  {% set every = (s.columns|length / 12)|round(0, 'ceil')|int if step != 'month' or s.columns|length > 12 else 1 %}
+  {% for c in s.columns %}
+    {% set name = c.start|short_day if step == 'day' else c.start|month_year if step == 'month' else c.start.year|string %}
+    {% set tip = _("%(name)s: %(count)s", name=name, count=c.count|num) ~ ((", " ~ _("%(year)s: %(count)s", year=(c.start.year - 1)|string, count=c.before|num)) if c.before is not none else '') %}
+    {% set below = '' if loop.index0 % every else c.start.day|string if step == 'day' and s.period.kind == 'month' else c.start.isoformat()|short_date if step == 'day' else (months()[c.start.month - 1] ~ ('' if s.columns|length <= 12 else " " ~ c.start.strftime('%y'))) if step == 'month' else c.start.year|string %}
+    {% set href = base ~ '/predb?from=' ~ c.start ~ '&to=' ~ c.end ~ keep if step == 'day' else '?month=' ~ c.start.strftime('%Y-%m') ~ keep if step == 'month' else '?year=' ~ c.start.year ~ keep %}
+    {% set _unused = columns.append((100 * c.count / s.scale, 100 * c.before / s.scale if compared else none, tip, below, href)) %}
+  {% endfor %}
+  {{ chart(columns, s.scale, _("Releases over time")) }}
+</div>
+
+<div class="grid two stats-lists">
+  <div class="card"><h2>{% trans %}Top groups{% endtrans %} <span class="hint" data-tip="{{ _("Internal releases (XTC_iNT) count for their group (XTC).") }}">{% trans %}by releases{% endtrans %}</span></h2>
+    {{ ranking(s.groups, 'group') }}</div>
+  <div class="card"><h2>{% trans %}Genres{% endtrans %} <span class="hint">{% trans rate=(100 * s.with_genre / s.total)|round|int %}known for {{ rate }}% of the releases{% endtrans %}</span></h2>
+    {% if s.genres %}{{ ranking(s.genres, 'genre') }}{% else %}<p class="empty">{% trans %}No genres known yet.{% endtrans %}</p>{% endif %}</div>
+  <div class="card"><h2>{% trans %}Most nuked groups{% endtrans %} <span class="hint">{% trans %}share of their releases{% endtrans %}</span></h2>
+    {% if s.nuked_groups %}{{ ranking(s.nuked_groups, 'group', '&nuked=yes', 'bad', 'of') }}{% else %}<p class="empty">{% trans %}Nothing was nuked.{% endtrans %}</p>{% endif %}</div>
+  <div class="card"><h2>{% trans %}Nuke reasons{% endtrans %} <span class="hint">{% trans %}similar ones grouped{% endtrans %}</span></h2>
+    {% if s.reasons %}{{ ranking(s.reasons, '', kind='bad') }}{% else %}<p class="empty">{% trans %}Nothing was nuked.{% endtrans %}</p>{% endif %}</div>
+  <div class="card"><h2>{% trans %}Most released artists{% endtrans %} <span class="hint" data-tip="{{ _("Read from the start of the release names, up to the first hyphen. Compilations (VA) are left out.") }}">{% trans %}without compilations{% endtrans %}</span></h2>
+    {{ ranking(s.artists, 'q', show='none') }}</div>
+  <div class="card"><h2>{% trans %}Formats{% endtrans %}</h2>
+    <ol class="ranking of">
+      {% for k in s.formats[:4] if k.name != '?' %}<li><a href="{{ base }}/predb/stats?{{ span }}{{ '&genre=' ~ f.genre|urlquote if f.genre }}&section={{ k.name|urlquote }}">{{ k.name }}</a>
+        <span class="num">{{ k.count|num }}</span><span class="share">{% if k.average %}{% trans size=(k.average * 1048576)|size %}{{ size }} on average{% endtrans %}{% endif %}</span>
+        <span class="track" aria-hidden="true"><span style="width:{{ 100 * k.count / s.total }}%"></span></span></li>{% endfor %}
+    </ol>
+    {% if s.period.days >= 7 %}
+    {% set top = s.weekdays|max|round_up %}
+    <h3>{% trans %}Average per weekday{% endtrans %}</h3>
+    {% set columns = [] %}{% for n in s.weekdays %}{% set _unused = columns.append((100 * n / top, none, _("%(name)s: %(count)s", name=weekdays()[loop.index0], count=n|round|int|num), weekdays()[loop.index0][:2], none)) %}{% endfor %}
+    {{ chart(columns, top, _("Average per weekday"), small=True) }}
+    {% endif %}
+    {% if s.hours|sum %}
+    {% set top = s.hours|max|round_up %}
+    <h3>{% trans %}Time of day{% endtrans %}</h3>
+    {% set columns = [] %}{% for n in s.hours %}{% set hour = "%02d:00"|format(loop.index0) %}{% set _unused = columns.append((100 * n / top, none, _("%(name)s: %(count)s", name=hour, count=n|num), "%02d"|format(loop.index0) if loop.index0 % 6 == 0 else '', none)) %}{% endfor %}
+    {{ chart(columns, top, _("Time of day"), small=True) }}
+    {% endif %}
+  </div>
+</div>
+{% endif %}

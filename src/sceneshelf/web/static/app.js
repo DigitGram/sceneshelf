@@ -296,12 +296,15 @@ document.addEventListener("click", (event) => {
   row.scrollBy({ left: Number(button.dataset.scroll) * row.clientWidth * 0.9, behavior: "smooth" });
 });
 
-// Band card on the release page: loaded after the page, since it may ask MusicBrainz first.
+// Parts loaded after the page: the band card (it may ask MusicBrainz first) and the PreDB statistics.
 document.querySelectorAll("[data-load]").forEach(async (box) => {
+  // The statistics stay and say so; a missing band card is no loss.
+  const failed = () => { const line = box.querySelector(".empty"); if (line) line.textContent = tr("Could not load this. Reload the page to try again."); else box.remove(); };
   try {
-    const r = await fetch(box.dataset.load, { credentials: "same-origin" });
-    if (r.ok) box.innerHTML = await r.text(); else box.remove();
-  } catch { box.remove(); }
+    let r;
+    do r = await fetch(box.dataset.load, { credentials: "same-origin" }); while (r.status === 202); // still counting: ask again
+    if (r.ok) box.innerHTML = await r.text(); else failed();
+  } catch { failed(); }
 });
 
 // PreDB → Sources and Settings → Backup: upload a large file with a progress bar, then reload to show what happened.

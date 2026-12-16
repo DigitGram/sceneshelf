@@ -39,6 +39,7 @@ from ..db import any_of
 from ..library import organize, release_info, scanner
 from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
+from ..predb import stats as pre_stats
 from ..predb.missing import export_csv, export_text
 from ..predb.store import uncertain_hours, uncertain_reason
 from ..scene import genres, names
@@ -354,7 +355,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     templates.env.filters.update(hue=lambda text: int(hashlib.md5(str(text).encode()).hexdigest()[:4], 16) % 360,
                                  source=lambda name: names.parse(name).source, short_date=short_date, scene_tags=scene_tags, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
-                                 wrap=breakable, num=i18n.number, t=label)
+                                 wrap=breakable, num=i18n.number, decimal=i18n.decimal, short_day=i18n.short_day,
+                                 month_year=i18n.month_year, round_up=pre_stats.round_up, t=label)
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
                                        if f.is_file())).hexdigest()[:10]
@@ -364,7 +366,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     templates.env.globals.update(uncertain_hours=uncertain_hours, uncertain_reason=uncertain_reason)
     templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
                                  settings_sections=SETTINGS_SECTIONS, theme_modes=THEME_MODES, theme_accents=THEME_ACCENTS, languages=list(i18n.LANGUAGES.items()),
-                                 language=i18n.language, months=i18n.months)
+                                 language=i18n.language, months=i18n.months, weekdays=lambda: [_(day) for day in i18n.WEEKDAYS])
 
     def appearance() -> tuple[str, str]:
         s = core.settings
@@ -1038,6 +1040,34 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "predb.html", days=days, f=filters, month=month, page=max(1, page), has_more=has_more,
                       params=params, facets=pre_facets(), stats=core.stats(), settings=core.settings,
                       index_ready=browse.index_ready(core.db), unknown=unknown)
+
+    stats_cache = pre_stats.Cache()
+
+    def stats_choice(request: Request) -> tuple[browse.Filters, pre_stats.Period]:
+        chosen = request.query_params.get
+        today = datetime.now(ZoneInfo(core.settings.timezone)).date()
+        return (browse.Filters(section=chosen("section", ""), genre=chosen("genre", "").strip()),
+                pre_stats.period(chosen("year", ""), chosen("month", ""), chosen("from", ""), chosen("to", ""), today))
+
+    def kept(f: browse.Filters) -> str:
+        """The filters as the end of a link, so that they stay on while looking around."""
+        return "".join(f"&{k}={quote(v)}" for k, v in (("section", f.section), ("genre", f.genre)) if v)
+
+    @app.get("/predb/stats", response_class=HTMLResponse)
+    def predb_stats(request: Request):
+        f, p = stats_choice(request)
+        today = datetime.now(ZoneInfo(core.settings.timezone)).date()
+        return render(request, "predb_stats.html", f=f, period=p, beside=p.beside(today), facets=pre_facets(),
+                      keep=kept(f), years=range(today.year, pre_stats.FIRST_YEAR - 1, -1))
+
+    @app.get("/predb/stats/numbers", response_class=HTMLResponse)
+    def predb_stats_numbers(request: Request):
+        """The part of the page that takes a while; 202 while it is still being counted."""
+        f, p = stats_choice(request)
+        found = stats_cache.get(core.db, f, p, core.settings.timezone)
+        if found is None:
+            return HTMLResponse("", status_code=202)
+        return render(request, "_stats.html", s=found, f=f, keep=kept(f))
 
     @app.get("/predb/nfo/{pre_id}", response_class=HTMLResponse)
     def predb_nfo(request: Request, pre_id: int):

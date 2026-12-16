@@ -11,9 +11,10 @@
   <a href="{{ base }}/missing" class="{{ 'on' if nav == 'missing' }}">{% trans %}Watch rules{% endtrans %}</a>
   <a href="{{ base }}/requests" class="{{ 'on' if nav == 'requests' }}">{% trans %}Requests{% endtrans %}{% if counts.requests %} <span class="n">{{ counts.requests }}</span>{% endif %}</a>
 </nav>
-{% elif nav in ('predb', 'predb_sources') %}
+{% elif nav in ('predb', 'predb_stats', 'predb_sources') %}
 <nav class="stabs" aria-label="PreDB">
   <a href="{{ base }}/predb" class="{{ 'on' if nav == 'predb' }}">{% trans %}Browse{% endtrans %}</a>
+  <a href="{{ base }}/predb/stats" class="{{ 'on' if nav == 'predb_stats' }}">{% trans %}Statistics{% endtrans %}</a>
   <a href="{{ base }}/predb/sources" class="{{ 'on' if nav == 'predb_sources' }}">{% trans %}Sources &amp; import{% endtrans %}</a>
 </nav>
 {% endif %}

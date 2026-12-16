@@ -970,3 +970,46 @@ form:has([name=match_mode] option[value=regex]:checked) :is(.genre-field .btn, .
   .genre-grid { grid-template-columns: 1fr 1fr; gap: 2px 6px; padding-left: 4px; } .genre-option { padding-inline: 4px; gap: 7px; }
   .genre-option small, #genre-hint { display: none; }
 }
+
+/* PreDB statistics: one hue for amounts, the previous year as a line across its column, red only for nukes. */
+.stats-head { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+.stats-head h2 { margin: 0; font-size: 24px; }
+.stats-head .step { padding: 6px 8px; }
+.stats-head .step svg { transform: rotate(90deg); }
+.stats-head .step.next svg { transform: rotate(-90deg); }
+[data-load] > .card, [data-load] > .grid { margin-bottom: 18px; }
+.filter-grid .go { display: flex; gap: 8px; align-items: end; }
+.grid.stats.figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (min-width: 1560px) { .grid.stats.figures { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .grid.stats.figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .figures .num { font-size: 22px; } }
+.figures .num { white-space: nowrap; }
+.stat .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+.cols-chart { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; height: 240px; padding: 10px 0 26px; }
+.cols-chart.small { height: 130px; padding-bottom: 22px; }
+.cols-axis { position: relative; min-width: 52px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cols-axis span { position: absolute; right: 0; transform: translateY(50%); }
+.cols { position: relative; display: flex; align-items: stretch; gap: 2px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.cols.dense { gap: 1px; }
+.col { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; border-radius: 4px 4px 0 0; }
+.col:hover, .col:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.col .fill { width: 100%; max-width: 44px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.col .mark { position: absolute; left: 50%; width: min(100%, 54px); height: 2px; transform: translate(-50%, 50%); background: var(--text); box-shadow: 0 0 0 1px var(--panel); }
+.col .below { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+@media (max-width: 560px) { .cols.tight .col:nth-child(even) .below { display: none; } }
+.cols-legend { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13.5px; }
+.cols-legend .key { width: 12px; height: 12px; border-radius: 3px; background: var(--accent); }
+.cols-legend .key.mark { height: 2px; border-radius: 0; background: var(--text); margin-left: 10px; }
+.stats-lists h3 { margin: 20px 0 4px; font-size: 14.5px; }
+.ranking { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ranking li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(58px, auto); gap: 3px 10px; align-items: baseline; }
+.ranking.of li { grid-template-columns: minmax(0, 1fr) auto minmax(128px, auto); }
+.ranking.none li { grid-template-columns: minmax(0, 1fr) auto; } .ranking.none .share { display: none; }
+.ranking a, .ranking .mono { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.ranking a { font-weight: 600; }
+.ranking a:hover { color: var(--accent); text-decoration: underline; }
+.ranking .num { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.ranking .share { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.ranking .track { grid-column: 1 / -1; height: 5px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.ranking .track span { display: block; height: 100%; min-width: 2px; border-radius: 4px; background: var(--accent); }
+.ranking.bad .track span { background: var(--bad); }

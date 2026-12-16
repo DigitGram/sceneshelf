@@ -117,10 +117,11 @@ def _day_bounds(value: str, tz: ZoneInfo, end: bool = False) -> int | None:
     return int(day.timestamp()) + (86400 if end else 0)
 
 
+OWNED_JOIN = "FROM releases r CROSS JOIN pre p ON p.name = r.name WHERE r.location='library' AND"
 OWNED = "EXISTS (SELECT 1 FROM releases r WHERE r.name = p.name COLLATE NOCASE AND r.location='library')"
 
 
-def _where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> tuple[str, list[str], list, bool]:
+def where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> tuple[str, list[str], list, bool]:
     """The join, conditions and parameters for the filters. Returns (join, clauses, params, used_index)."""
     # Some pres carry impossible future times (nuked as "invalid.time"); they would top the list forever.
     clauses, params = ["p.pretime <= ?"], [int(time.time()) + 86400]
@@ -149,8 +150,9 @@ def _where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> t
         clauses.append("(p.section = ? OR p.section LIKE ?)")
         params += [f.section.upper(), f.section.upper() + "-%"]
     if f.group.strip():
-        clauses.append("p.grp = ? COLLATE NOCASE")
-        params.append(f.group.strip())
+        # XTC also finds its internal releases (XTC_iNT).
+        clauses.append("p.grp COLLATE NOCASE IN (?, ?)")
+        params += [f.group.strip(), f.group.strip() + "_int"]
     if f.date_from and (start := _day_bounds(f.date_from, tz)) is not None:
         clauses.append("p.pretime >= ?")
         params.append(start)
@@ -173,7 +175,7 @@ def without_genre(db: Database, f: Filters, tz_name: str) -> int:
 
     A genre filter cannot find them, so the page says how many it leaves out.
     """
-    join, clauses, params, _unused = _where(db, f, ZoneInfo(tz_name), with_genre=False)
+    join, clauses, params, _unused = where(db, f, ZoneInfo(tz_name), with_genre=False)
     clauses.append("(p.genre IS NULL OR p.genre_source = 'search')")
     return int(db.scalar(f"SELECT COUNT(*) FROM pre p {join} WHERE {' AND '.join(clauses)}", tuple(params)) or 0)
 
@@ -181,7 +183,7 @@ def without_genre(db: Database, f: Filters, tz_name: str) -> int:
 def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day], bool, bool]:
     """One page of releases, newest first, grouped by day. Returns (days, has_more, used_index)."""
     tz = ZoneInfo(tz_name)
-    join, clauses, params, used_index = _where(db, f, tz)
+    join, clauses, params, used_index = where(db, f, tz)
     sql = (f"SELECT p.*, (SELECT r.id FROM releases r WHERE r.name = p.name COLLATE NOCASE "
            f"AND r.location='library' LIMIT 1) AS owned_id FROM pre p {join} WHERE {' AND '.join(clauses)} "
            f"ORDER BY p.pretime DESC LIMIT ? OFFSET ?")

@@ -1,0 +1,102 @@
+"""The PreDB statistics."""
+
+import html
+import time
+from datetime import date
+
+import pytest
+
+from sceneshelf.predb import stats
+from sceneshelf.predb.browse import Filters
+from sceneshelf.predb.store import PreStore
+
+from .test_web import client  # noqa: F401  (a fixture)
+
+TODAY = date(2026, 12, 16)
+MAY = 1746093600  # 1 May 2025, 12:00 in Berlin
+
+
+def pre(name, at=MAY, section="MP3", nuked=0, reason=None, genre="House", size=100):
+    return (name, section, name.rsplit("-", 1)[1], at, size, 10, nuked, reason, genre, None)
+
+
+@pytest.fixture
+def filled(db):
+    PreStore(db).upsert([
+        pre("Some_Artist-One-WEB-2025-XTC"), pre("some_artist-Two-WEB-2025-XTC_iNT", nuked=1, reason="dupe.XTC.2025-04-01"),
+        pre("Some_Artist-Three-WEB-FLAC-2025-ABC", section="FLAC-WEB", nuked=1, reason="bad.encoding_rule.3.1", size=400),
+        pre("VA-Four-WEB-2025-ABC", nuked=1, reason="deleted", genre="Techno"),
+        pre("D-Nox-Five-WEB-2025-ABC", at=MAY + 86400, genre=None),
+        pre("Old-Album-WEB-2024-XTC", at=MAY - 365 * 86400), pre("Wrong-Date-WEB-2025-XTC", at=1000),
+    ], "dump", twins=False)
+    return db
+
+
+def test_period():
+    def of(*args):
+        p = stats.period(*args, TODAY)
+        return p.kind, p.start.isoformat(), p.end.isoformat()
+    assert of("2025", "", "", "") == ("year", "2025-01-01", "2025-12-31")
+    assert of("", "", "", "") == of("rubbish", "2025-13", "x", "") == ("year", "2026-01-01", "2026-12-16")
+    assert of("2025", "2024-02", "", "") == ("month", "2024-02-01", "2024-02-29")
+    assert of("2025", "2024-02", "2025-05-03", "2025-05-01") == ("range", "2025-05-01", "2025-05-03")
+    assert of("", "", "1970-01-01", "1970-02-01") == ("range", "1996-01-01", "1996-01-01")
+    assert of("", "", "2030-01-01", "2031-01-01") == ("range", "2026-12-16", "2026-12-16")
+    assert of("all", "", "", "") == ("all", "1996-01-01", "2026-12-16")
+    leap = stats.period("", "2025-02", "", "", TODAY).year_before()
+    assert (leap.start, leap.end) == (date(2024, 2, 1), date(2024, 2, 29))
+    assert stats.period("", "2026-12", "", "", TODAY).beside(TODAY) == ("month=2026-11", None)
+    assert stats.period("1996", "", "", "", TODAY).beside(TODAY) == (None, "year=1997")
+
+
+def test_round_up():
+    assert [stats.round_up(n) for n in (0, 4, 5, 12, 13, 99, 101, 1763, 24834)] == [4, 4, 5, 12, 16, 100, 120, 2000, 30000]
+
+
+def test_statistics_of_a_year(filled):
+    s = stats.collect(filled, Filters(), stats.period("2025", "", "", "", TODAY), "Europe/Berlin")
+    assert (s.total, s.nuked, s.deleted, s.before, s.group_count) == (5, 2, 1, 1, 2)
+    assert (s.best_day, s.best_count) == (date(2025, 5, 1), 4)
+    assert [c.count for c in s.columns] == [0, 0, 0, 0, 5] + [0] * 7 and s.columns[4].before == 1
+    assert s.hours[12] == 5
+    assert [(g.name, g.count) for g in s.groups] == [("ABC", 3), ("XTC", 2)]  # XTC_iNT counts for XTC
+    assert [(g.name, g.count, g.total) for g in s.nuked_groups] == [("XTC", 1, 2), ("ABC", 1, 3)]
+    assert {(r.name, r.count) for r in s.reasons} == {("dupe", 1), ("bad.encoding", 1)}
+    assert [(g.name, g.count) for g in s.genres] == [("House", 3), ("Techno", 1)]
+    assert [(a.name, a.count) for a in s.artists] == [("Some Artist", 3)]
+    assert [(k.name, k.count, k.average) for k in s.formats] == [("MP3", 4, 100), ("FLAC", 1, 400)]
+
+
+def test_statistics_with_filters_and_empty(filled):
+    year = stats.period("2025", "", "", "", TODAY)
+    assert stats.collect(filled, Filters(section="FLAC"), year, "UTC").total == 1
+    assert stats.collect(filled, Filters(genre="Techno"), year, "UTC").total == 1
+    assert stats.collect(filled, Filters(), stats.period("2001", "", "", "", TODAY), "UTC").total == 0
+    everything = stats.collect(filled, Filters(), stats.period("all", "", "", "", TODAY), "UTC")
+    assert everything.total == 6 and everything.period.step == "year"  # not the one dated 1970
+
+
+def test_statistics_page(client):
+    core = client.core
+    PreStore(core.db).upsert([pre("Some_Artist-One-WEB-2025-XTC"), pre("Some_Artist-Two-WEB-2025-XTC_iNT")], "dump", twins=False)
+    page = client.get("/predb/stats?year=2025").text
+    assert 'data-load="/predb/stats/numbers?year=2025"' in page
+    numbers = client.get("/predb/stats/numbers?year=2025").text
+    assert "/predb?from=2025-01-01&to=2025-12-31&group=XTC" in html.unescape(numbers)
+    for query in ("year=all", "month=2025-05", "from=2025-05-01&to=2025-05-03&section=MP3&genre=House", "year=1999"):
+        assert client.get(f"/predb/stats/numbers?{query}").status_code == 200
+    # the link behind a group finds its internal releases as well
+    found = client.get("/predb?from=2025-01-01&to=2025-12-31&group=XTC").text
+    assert "/predb/nfo/" in found and found.count("nfo-open") == 2
+
+
+def test_statistics_still_counting(monkeypatch, db):
+    monkeypatch.setattr(stats, "collect", lambda *a: time.sleep(0.3) or "done")
+    cache = stats.Cache()
+    year = stats.period("2025", "", "", "", TODAY)
+    assert cache.get(db, Filters(), year, "UTC", wait=0.01) is None
+    assert cache.get(db, Filters(), year, "UTC", wait=5) == "done"
+    monkeypatch.setattr(stats, "collect", lambda *a: 1 / 0)
+    assert cache.get(db, Filters(), year, "UTC") == "done"  # kept
+    with pytest.raises(ZeroDivisionError):
+        cache.get(db, Filters(section="FLAC"), year, "UTC")

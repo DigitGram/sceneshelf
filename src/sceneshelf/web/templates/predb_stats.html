@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import genre_field, icon %}
+{% block title %}{% trans %}PreDB statistics{% endtrans %}{% endblock %}
+{% block heading %}PreDB{% endblock %}
+{% block sub %}{% trans %}Which groups and genres shaped a year, how much was released, and what was nuked{% endtrans %}{% endblock %}
+{% block content %}
+{% include "_page_tabs.html" %}
+
+<form method="get" class="card filters" action="{{ base }}/predb/stats">
+  <div class="filter-grid">
+    <label><span>{% trans %}Year{% endtrans %}</span><select name="year" onchange="const f=this.form;f.month.value=f.from.value=f.to.value='';f.submit()">
+      {% if period.kind in ('month', 'range') %}<option value="" selected>–</option>{% endif %}
+      {% for y in years %}<option value="{{ y }}" {{ 'selected' if period.kind == 'year' and period.start.year == y }}>{{ y }}</option>{% endfor %}
+      <option value="all" {{ 'selected' if period.kind == 'all' }}>{% trans %}the whole PreDB{% endtrans %}</option></select></label>
+    <label><span>{% trans %}Month{% endtrans %}</span><input type="month" name="month" value="{{ period.start.strftime('%Y-%m') if period.kind == 'month' }}" onchange="const f=this.form;f.from.value=f.to.value='';f.submit()"></label>
+    <div class="range"><span>{% trans %}From – to{% endtrans %}</span><div class="range-inputs">
+      <input type="date" name="from" aria-label="{{ _("From") }}" value="{{ period.start.isoformat() if period.kind == 'range' }}"><span class="dash" aria-hidden="true">–</span>
+      <input type="date" name="to" aria-label="{{ _("To") }}" value="{{ period.end.isoformat() if period.kind == 'range' }}"></div></div>
+    <label><span>{% trans %}Section{% endtrans %}</span><select name="section" onchange="this.form.submit()"><option value="">{% trans %}all{% endtrans %}</option>
+      {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{% if '-' in sec %}{{ sec }}{% else %}{% trans %}{{ sec }} and subsections{% endtrans %}{% endif %}</option>{% endfor %}</select></label>
+    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{{ genre_field(f.genre, _('any, or several: House, Black Metal'), submit=True) }}</div>
+    <div class="go"><button class="btn primary">{% trans %}Show{% endtrans %}</button>
+    {% if f.active or period.kind != 'year' %}<a class="btn" href="{{ base }}/predb/stats">{% trans %}Clear{% endtrans %}</a>{% endif %}</div>
+  </div>
+</form>
+
+<div class="stats-head">
+  {% if beside[0] %}<a class="btn step" href="?{{ beside[0] }}{{ keep }}" data-tip="{{ _("Previous period") }}" aria-label="{{ _("Previous period") }}">{{ icon('chevron') }}</a>{% endif %}
+  <h2>{{ period.label }}</h2>
+  {% if beside[1] %}<a class="btn step next" href="?{{ beside[1] }}{{ keep }}" data-tip="{{ _("Next period") }}" aria-label="{{ _("Next period") }}">{{ icon('chevron') }}</a>{% endif %}
+</div>
+
+<div data-load="{{ base }}/predb/stats/numbers?{{ request.url.query }}">
+  <div class="card"><p class="empty">{% if period.days > 1098 %}{% trans %}Counting … The whole PreDB can take a minute or two. The result is kept for a few hours.{% endtrans %}{% else %}{% trans %}Counting …{% endtrans %}{% endif %}</p></div>
+</div>
+{% endblock %}
