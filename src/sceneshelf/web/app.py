@@ -1582,10 +1582,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return {"ok": True, "version": __version__}
 
     @app.get("/api/v1/status")
-    def api_status():
+    def api_status(stats: bool = True):
         jobs = [dict(r) for r in core.db.query("SELECT id, kind, title, state, progress, message FROM jobs "
                                                "WHERE state IN ('queued','running') ORDER BY id")]
-        return {"stats": core.stats(), "jobs": jobs}
+        # Every open page polls this for the jobs alone (?stats=false): counting everything is not free.
+        return {"stats": core.stats(), "jobs": jobs} if stats else {"jobs": jobs}
 
     @app.get("/api/v1/release/{name}")
     def api_release(name: str):

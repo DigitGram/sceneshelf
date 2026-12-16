@@ -68,6 +68,17 @@ def test_login_required(tmp_path):
         assert c.get("/api/v1/status").status_code == 401
 
 
+def test_the_page_poll_counts_nothing_and_disk_use_is_kept(client, monkeypatch):
+    core = client.core
+    first = core.disk_use()
+    (core.srr_dir() / "New-Release.srr").write_bytes(b"x")
+    assert core.disk_use() == first
+    assert "stats" in client.get("/api/v1/status").json()
+    monkeypatch.setattr(core, "stats", lambda: pytest.fail("the page poll must not count"))
+    assert client.get("/api/v1/status?stats=false").json()["jobs"] is not None
+    assert "stats" not in client.get("/api/v1/status?stats=false").json()
+
+
 def test_upload_offers_only_the_own_srr_of_an_intact_release(client):
     core = client.core
     core.settings_store.save({"srrdb_uploads": True, "srrdb_username": "someone"})

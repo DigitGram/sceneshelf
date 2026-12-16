@@ -75,6 +75,7 @@ class SceneShelf:
         self.settings_store = SettingsStore(self.db)
         self.jobs = JobRunner(self.db)
         self.pre = PreStore(self.db)
+        self._disk_use: tuple[float, list[Path], dict] | None = None  # see disk_use()
         self._inbox_lock = threading.Lock()
         # Held by everything that moves files (sorting, imports, repairs, undo, trash, P2P), so
         # two of them never work on the same folders at once, whichever lane or page starts them.
@@ -225,7 +226,14 @@ class SceneShelf:
         return target
 
     def disk_use(self) -> dict:
-        """What SceneShelf itself stores, so the user sees it never grows into a monster."""
+        """What SceneShelf itself stores, so the user sees it never grows into a monster.
+
+        Kept for five minutes: sizing tens of thousands of SRR files takes seconds on a NAS.
+        """
+        folders = self.srr_dirs()
+        cached = self._disk_use
+        if cached and cached[1] == folders and time.monotonic() - cached[0] < 300:
+            return cached[2]
         def size(path: Path) -> int:
             try:
                 return path.stat().st_size
@@ -235,11 +243,13 @@ class SceneShelf:
         db = self.env.db_path
         pictures = list(self.env.picture_dir.glob("*")) if self.env.picture_dir.is_dir() else []
         thumbs = list(self.env.thumb_dir.glob("*.jpg")) if self.env.thumb_dir.is_dir() else []
-        return {"database": size(db) + size(db.with_name(db.name + "-wal")),
+        use = {"database": size(db) + size(db.with_name(db.name + "-wal")),
                 "srr_count": len(srrs), "srr_bytes": sum(size(p) for p in srrs),
                 "own_count": sum(1 for p in srrs if p.name.endswith(".sceneshelf.srr")),
                 "picture_bytes": sum(size(p) for p in pictures), "thumb_bytes": sum(size(p) for p in thumbs),
                 "discover_bytes": self.db.scalar("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM discover_cover") or 0}
+        self._disk_use = (time.monotonic(), folders, use)
+        return use
 
     def nfo_copies(self, name: str):
         """NFO copies from sources without a daily limit: nfodb.ru first, then predataba.se.

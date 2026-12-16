@@ -44,7 +44,7 @@ const tr = (text, values = {}) => (TEXTS[text] || text).replace(/%\((\w+)\)s/g, 
   let hadJobs = box && box.children.length > 0;
   async function poll() {
     try {
-      const response = await fetch(`${base}/api/v1/status`, { credentials: "same-origin" });
+      const response = await fetch(`${base}/api/v1/status?stats=false`, { credentials: "same-origin" });
       if (!response.ok) return;
       const data = await response.json();
       render(data.jobs);
