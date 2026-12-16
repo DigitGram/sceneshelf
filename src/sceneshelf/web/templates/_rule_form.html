@@ -1,5 +1,5 @@
 {% from "_macros.html" import icon %}
-<form method="post" action="{{ base }}/rules" style="margin-top:10px">
+<form class="rule-form" method="post" action="{{ base }}/rules">
   <input type="hidden" name="rule_id" value="{{ rule.id if rule else 0 }}">
   <div class="fields three">
     <label class="field"><span>Name</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>

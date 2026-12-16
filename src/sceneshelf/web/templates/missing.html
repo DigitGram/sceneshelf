@@ -24,7 +24,7 @@
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}">Open</a>
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.txt">Export as text</a>
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.csv">Export as CSV</a>
-      <details style="margin-left:auto"><summary class="btn small">Edit</summary>
+      <details class="rule-edit"><summary class="btn small">Edit</summary>
         {% with rule = report.rule %}{% include "_rule_form.html" %}{% endwith %}
         <form method="post" action="{{ base }}/rules/{{ report.rule.id }}/delete" data-confirm="Delete this watch rule?" data-confirm-text="Its releases stay on the wanted list." data-confirm-ok="Delete rule" data-confirm-kind="danger"><button class="btn small danger">{{ icon('trash') }} Delete rule</button></form>
       </details>
