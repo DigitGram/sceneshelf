@@ -256,6 +256,10 @@
   {{ check('backup_predb_weekly', 'Back up the PreDB every week', 'The last two weeks are kept.') }}
 </fieldset>
 {% elif section == 'general' %}
+<fieldset><legend>Appearance</legend>
+  {{ select('theme_mode', 'Mode', theme_modes, 'Like the system follows your device.') }}
+  {{ select('theme_accent', 'Accent colour', theme_accents) }}
+</fieldset>
 <fieldset><legend>Information from the web</legend>
   {{ check('discover', 'Show the Discover page', 'New albums, new pres and charts for your genres.') }}
   {{ check('artist_info', 'Show band info', 'Photo, origin and links on the release page.') }}

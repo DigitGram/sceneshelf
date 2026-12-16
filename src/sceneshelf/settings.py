@@ -79,6 +79,8 @@ class Settings:
     genre_slash: str = "-"
     genre_aliases: dict[str, str] = field(default_factory=dict)
     timezone: str = os.environ.get("TZ", "UTC")
+    theme_mode: str = "system"  # system | dark | light
+    theme_accent: str = "violet"  # one of THEME_ACCENTS in web/app.py
     artist_info: bool = True  # band info on the release page from MusicBrainz, Wikipedia and Deezer
     discover: bool = True  # the Discover page: upcoming releases (MusicBrainz) and charts (Deezer)
     backup_daily: bool = True  # one backup per weekday, so the last seven days are always there

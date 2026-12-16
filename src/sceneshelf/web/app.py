@@ -102,6 +102,11 @@ SETTINGS_SECTIONS = [
 ]
 
 # What a stored secret is called in "Remove the stored …?".
+# Colours of the interface (Settings -> General -> Appearance), stored in the settings, set on <html>.
+THEME_MODES = [("system", "Like the system"), ("dark", "Dark"), ("light", "Light")]
+THEME_ACCENTS = [("violet", "Violet"), ("green", "Green"), ("blue", "Blue"), ("orange", "Orange"),
+                 ("rose", "Rose"), ("teal", "Teal")]
+
 # Settings most people set once or never: hidden until "Show advanced" is on, like Radarr's.
 ADVANCED_SETTINGS = frozenset({
     "inbox_settle_seconds", "transfer_mode", "sort_unknown_date", "genre_slash", "check_interval_hours",
@@ -208,7 +213,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     templates.env.globals.update(genre_choices=lambda: pre_facets()["genres"])
     templates.env.globals.update(uncertain_hours=uncertain_hours, uncertain_reason=uncertain_reason)
     templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
-                                 settings_sections=SETTINGS_SECTIONS)
+                                 settings_sections=SETTINGS_SECTIONS, theme_modes=THEME_MODES, theme_accents=THEME_ACCENTS)
+
+    def appearance() -> tuple[str, str]:
+        s = core.settings
+        mode = s.theme_mode if s.theme_mode in dict(THEME_MODES) else "system"
+        return mode, s.theme_accent if s.theme_accent in dict(THEME_ACCENTS) else "violet"
+    templates.env.globals.update(appearance=appearance)
 
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         # A part loaded into a page (an NFO, a shelf) leaves the message to the page around it.

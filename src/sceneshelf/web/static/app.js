@@ -455,3 +455,18 @@ document.querySelectorAll("[data-when]").forEach((box) => {
     apply(on);
   });
 })();
+
+// Settings -> General -> Appearance: show a mode or accent colour at once, before it is saved.
+(() => {
+  const mode = document.getElementById("f-theme_mode"), accent = document.getElementById("f-theme_accent");
+  if (!mode || !accent) return;
+  const root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
+  const apply = () => {
+    root.dataset.mode = mode.value;
+    root.dataset.accent = accent.value;
+    const on = mode.value === "light" || (mode.value === "system" && light.matches);
+    if (on) root.dataset.light = ""; else delete root.dataset.light;
+  };
+  mode.addEventListener("change", apply);
+  accent.addEventListener("change", apply);
+})();

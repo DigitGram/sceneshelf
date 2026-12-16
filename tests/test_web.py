@@ -665,6 +665,18 @@ def test_settings_keys_info_panel_and_client_fields(client):
 
 
 
+def test_the_chosen_colours_reach_every_page(client):
+    page = client.get("/").text
+    assert '<html lang="en" data-mode="system" data-accent="violet">' in page
+    r = client.post("/settings", data={"has_theme_mode": "1", "theme_mode": "light",
+                                               "has_theme_accent": "1", "theme_accent": "green"}, follow_redirects=True)
+    assert r.status_code == 200 and client.core.settings.theme_accent == "green"
+    assert '<html lang="en" data-mode="light" data-accent="green" data-light>' in client.get("/library").text
+    client.core.settings_store.save({"theme_mode": "neon", "theme_accent": "<x>"})  # never written into the page
+    assert '<html lang="en" data-mode="system" data-accent="violet">' in client.get("/").text
+    assert 'id="f-theme_accent"' in client.get("/settings/general").text
+
+
 def test_no_login_from_the_lan_only_for_clients_it_can_be_sure_of(client):
     client.core.settings_store.save({"auth_disabled_for_local": True})
     client.cookies.clear()

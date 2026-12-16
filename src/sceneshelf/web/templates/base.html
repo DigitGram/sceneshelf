@@ -1,13 +1,21 @@
 <!doctype html>
-<html lang="en">
+{% set theme_mode, theme_accent = appearance() %}
+<html lang="en" data-mode="{{ theme_mode }}" data-accent="{{ theme_accent }}"{% if theme_mode == 'light' %} data-light{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}SceneShelf{% endblock %} – SceneShelf</title>
   <link rel="stylesheet" href="{{ base }}/static/app.css?v={{ asset_key }}">
   <link rel="icon" href="{{ base }}/static/logo.svg" type="image/svg+xml">
-  {# Before the first paint, so "Show advanced" never flickers when a settings page opens. #}
-  <script>try { if (localStorage.getItem("sceneshelf.advanced") === "1") document.documentElement.dataset.adv = "1"; } catch {}</script>
+  {# Before the first paint, so neither the colours nor "Show advanced" flicker when a page opens. #}
+  <script>
+    (() => {
+      const root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
+      const follow = () => { if (root.dataset.mode === "system") light.matches ? root.dataset.light = "" : delete root.dataset.light; };
+      follow(); light.addEventListener("change", follow);
+      try { if (localStorage.getItem("sceneshelf.advanced") === "1") root.dataset.adv = "1"; } catch {}
+    })();
+  </script>
 </head>
 <body data-base="{{ base }}">
 {% from "_macros.html" import icon, chip %}
