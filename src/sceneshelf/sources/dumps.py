@@ -128,6 +128,7 @@ def mysql_uncompress(blob: bytes) -> bytes:
 class PreRow:
     id: int
     section: str
+    filed_as: str  # predataba.se's own section
     name: str
     group: str
     nuked: bool
@@ -144,12 +145,14 @@ def iter_predb(path: Path, sections: set[str], progress: ProgressFn | None = Non
     stream, total = open_dump(path)
     with stream:
         for m in iter_rows(stream, PREDB_ROW, progress, total, start, on_chunk):
-            section = music_section(unescape(m.group(2)) or "", unescape(m.group(3)) or "")
+            filed_as = unescape(m.group(2)) or ""
+            section = music_section(filed_as, unescape(m.group(3)) or "")
             if not _wanted(section, wanted):
                 continue
             yield PreRow(
                 id=int(m.group(1)),
                 section=section,
+                filed_as=filed_as,
                 name=unescape(m.group(3)) or "",
                 group=unescape(m.group(4)) or "",
                 nuked=float(m.group(5)) != 0,

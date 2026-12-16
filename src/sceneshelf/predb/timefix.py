@@ -10,6 +10,10 @@ The dump holds no pres from 11 January to 28 June 2014. Its times before that ga
 UTC: predb.net differs from them by exactly the German offset from mid-2013 on, the same
 error it shows against nZEDb after the gap, and matches them in 2012.
 
+The pres filed under "MP3/FLAC" (August 2015 to April 2021) are another 8 hours early. Of 290,000
+of them that nZEDb also saw, 95% come out within 45 minutes once these are added; NGP.re gave
+nZEDb's time to the second wherever it was asked about 2017 and later.
+
 ``fix`` turns such a time into real UTC. Near a change of period and in the few days the
 comparison could not settle, a time stays uncertain by a few hours.
 """
@@ -36,6 +40,7 @@ PERIODS: list[tuple[int, int, str | None]] = [
 ]
 FIRST, LAST = PERIODS[0][0], _ts("2023-12-14")  # the stretch a correction can touch
 EDGE = 36 * 3600  # a period's limits are known to the day only (the first one lies in the gap)
+COMBINED_LAG = 8 * 3600  # how early the times of the section "MP3/FLAC" are
 _ZONES = {name: ZoneInfo(name) for _, _, name in PERIODS if name}
 
 
@@ -53,8 +58,10 @@ def _wall(pretime: int) -> datetime | None:
     return datetime.fromtimestamp(pretime, timezone.utc).replace(tzinfo=_ZONES[period[2]])
 
 
-def fix(pretime: int | None) -> int | None:
-    """The real UTC time of a pre time as predataba.se stores it."""
+def fix(pretime: int | None, section: str = "") -> int | None:
+    """The real UTC time of a pre time as predataba.se stores it, for a pre it files under ``section``."""
+    if pretime and section.upper() == "MP3/FLAC":
+        pretime += COMBINED_LAG
     wall = _wall(pretime) if pretime else None
     return int(wall.timestamp()) if wall else pretime
 

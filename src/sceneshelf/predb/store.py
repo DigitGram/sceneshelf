@@ -418,7 +418,7 @@ class PreStore:
             # The list's own genre is a loose tag mix ("Tribalhouse/Electroacoustic"); the NFO genre wins anyway.
             genre = (genres.normalize(row.genre) if field_genres and row.genre and genres.is_plausible(row.genre)
                      else None)
-            batch.append((row.name, row.section, row.group, timefix.fix(row.pretime), row.size, row.files,
+            batch.append((row.name, row.section, row.group, timefix.fix(row.pretime, row.filed_as), row.size, row.files,
                           int(row.nuked), row.reason, genre, f"dump:{row.id}"))
             count += 1
             if len(batch) >= 20000:

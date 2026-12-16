@@ -72,7 +72,7 @@ class PreDatabase:
             name=item["rlsname"],
             section=music_section(item.get("section") or "", item["rlsname"]),
             group=item.get("grp") or "",
-            pretime=timefix.fix(int(item.get("ctime") or 0)),
+            pretime=timefix.fix(int(item.get("ctime") or 0), item.get("section") or ""),
             size=item.get("size"),
             files=item.get("files"),
             nuked=status != 0,

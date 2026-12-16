@@ -199,3 +199,17 @@ def test_impossible_pre_times_become_unknown(client):
     assert "Date unknown" in page and "1970" not in page
     add("Toob-How_to_Spell_Toob-2005-bmw", day("2005-03-01"), "ngp")  # a real time still fills it
     assert core.db.scalar("SELECT pretime FROM pre WHERE name LIKE 'Toob%'") == day("2005-03-01")
+
+
+def test_the_combined_section_is_eight_hours_early(client, tmp_path):
+    utc = lambda text: int(datetime.fromisoformat(text + "+00:00").timestamp())
+    stored = utc("2018-02-27T13:30:00")  # 22:30 in Germany, less 8 hours and the clock's drift
+    path = tmp_path / "p.sql"
+    path.write_bytes(b"INSERT INTO `predb` VALUES\n(1,'MP3/FLAC','A-B-WEB-2018-G','G',0,NULL,NULL,%d,1,1,NULL),"
+                     b"(2,'MP3','C-D-WEB-2018-G','G',0,NULL,NULL,%d,1,1,NULL);\n" % (stored, stored))
+    client.core.pre.import_predb_dump(path, {"MP3"})
+    times = {r["name"]: r["pretime"] for r in client.core.db.query("SELECT name, pretime FROM pre WHERE source='dump'")}
+    assert times["A-B-WEB-2018-G"] == utc("2018-02-27T20:30:00")
+    assert times["C-D-WEB-2018-G"] == utc("2018-02-27T12:30:00")
+    entry = PreDatabase._entry({"rlsname": "A-B-WEB-2018-G", "section": "MP3/FLAC", "id": 1, "hash": "x", "ctime": stored})
+    assert entry.pretime == times["A-B-WEB-2018-G"]
