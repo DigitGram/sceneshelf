@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-FROM docker.io/library/python:3.13-slim AS build
+FROM docker.io/library/python:3.14-slim AS build
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 RUN pip wheel --no-cache-dir --wheel-dir /wheels .
 
-FROM docker.io/library/python:3.13-slim
+FROM docker.io/library/python:3.14-slim
 LABEL org.opencontainers.image.title="SceneShelf" \
       org.opencontainers.image.description="Keep a music scene release library complete, verified and sorted" \
       org.opencontainers.image.source="https://github.com/DigitGram/sceneshelf" \

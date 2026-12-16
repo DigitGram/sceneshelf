@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"  # the Python of the image
+          python-version: "3.14"  # the Python of the image
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q tests/
 
