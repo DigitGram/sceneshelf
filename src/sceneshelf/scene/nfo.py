@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import html
 import re
 from dataclasses import dataclass
@@ -34,6 +35,27 @@ class GenreHit:
     line: int
 
 
+def _misread_letters() -> dict[str, str]:
+    """What the two UTF-8 bytes of À to ÿ look like when they were read as CP437 ("├ñ") or Windows-1252 ("Ã¤")."""
+    found = {}
+    for letter in map(chr, range(0xC0, 0x100)):
+        for encoding in ("cp437", "cp1252"):
+            with contextlib.suppress(UnicodeDecodeError):
+                found[letter.encode().decode(encoding)] = letter
+    return found
+
+
+_MISREAD = _misread_letters()
+_ONE_MISREAD = "|".join(map(re.escape, _MISREAD))
+_MISREAD_RE = re.compile(rf"(?<=[A-Za-z])(?:{_ONE_MISREAD})+|(?:{_ONE_MISREAD})+(?=[A-Za-z])")
+
+
+def _mend_letters(text: str) -> str:
+    """Give words their accented letters back: some groups put UTF-8 text into DOS art, and some copies were
+    converted twice. Only beside a plain letter, so art stays art."""
+    return _MISREAD_RE.sub(lambda m: "".join(_MISREAD[m[0][i:i + 2]] for i in range(0, len(m[0]), 2)), text)
+
+
 def decode(data: bytes) -> str:
     """Decode NFO bytes.
 
@@ -43,7 +65,7 @@ def decode(data: bytes) -> str:
     """
     data = data.replace(b"\x00", b"").rstrip(b"\x1a")
     try:
-        return data.decode("utf-8")
+        return _mend_letters(data.decode("utf-8"))
     except UnicodeDecodeError:
         pass
     # Decide per line: art lines are CP437, plain text lines are often Latin-1.
@@ -51,7 +73,7 @@ def decode(data: bytes) -> str:
     for line in data.split(b"\n"):
         dos = any(0xB0 <= byte <= 0xDF for byte in line) or not any(byte >= 0xC0 for byte in line)
         lines.append(line.decode("cp437" if dos else "cp1252", errors="replace"))
-    return "\n".join(lines)
+    return _mend_letters("\n".join(lines))
 
 
 def is_damaged(text: str) -> bool:

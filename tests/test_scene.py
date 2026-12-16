@@ -53,6 +53,16 @@ def test_nfo_decoding_keeps_spanish_letters():
     assert nfo.extract_genre_bytes(data).genre.startswith("Español")
 
 
+def test_misread_utf8_letters_are_mended_and_art_is_not():
+    art = " ▄▄██ ─░ ├▒ ├╢ ██▄▄ "
+    text = "Genre......: Spänningsromaner\r\nTitle: Sömnlös på ön"
+    for data in (art.encode("cp437") + b"\r\n" + text.encode(),  # UTF-8 text in DOS art
+                 (art + "\r\n" + text.encode().decode("cp437")).encode(),  # converted twice
+                 (art + "\r\n" + text.encode().decode("cp1252")).encode()):
+        assert nfo.decode(data) == art + "\r\n" + text
+        assert nfo.extract_genre_bytes(data).genre == "Spänningsromaner"
+
+
 @pytest.mark.parametrize("genre,pattern,mode,ok", [
     ("Raw Black Metal", "Black Metal", "contains", True),
     ("Black/Death Metal", "Black Metal", "contains", True),
