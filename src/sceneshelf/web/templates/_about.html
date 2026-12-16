@@ -1,0 +1,67 @@
+{# Settings > About: the version, what SceneShelf holds and where, and where to get help (like Seerr's). #}
+{% set repo = 'https://github.com/DigitGram/sceneshelf' %}
+{% macro folder(entry) -%}
+  <div class="about-folder"><code>{{ entry.path }}</code>
+  {%- if not entry.there %} <span class="chip error">not there</span>
+  {%- elif entry.total %} <span class="muted small">{{ entry.free|size }} free of {{ entry.total|size }}</span>
+    <span class="about-bar" role="img" aria-label="{{ ((1 - entry.free / entry.total) * 100)|round|int }}% used"><span style="width: {{ ((1 - entry.free / entry.total) * 100)|round|int }}%"></span></span>
+  {%- endif %}</div>
+{%- endmacro %}
+<div class="about">
+<section>
+  <h2>About SceneShelf</h2>
+  <dl class="about-rows">
+    <dt>Version</dt>
+    <dd><code>{{ version }}</code>
+      {%- if about.commit %} <a class="chip" href="{{ repo }}/commit/{{ about.commit }}" target="_blank" rel="noopener" data-tip="The commit this image was built from">{{ about.commit[:7] }}</a>{% endif %}
+      <span class="chip attention">Work in progress</span></dd>
+    <dt>Running since</dt>
+    <dd data-tip="{{ about.started|time('%Y-%m-%d %H:%M') }}">{{ about.started|ago }}</dd>
+    <dt>Releases in the library</dt>
+    <dd><a href="{{ base }}/library">{{ "{:,}".format(about.releases) }}</a></dd>
+    <dt>Waiting in the inbox</dt>
+    <dd><a href="{{ base }}/inbox">{{ "{:,}".format(about.inbox) }}</a></dd>
+    <dt>Open requests</dt>
+    <dd><a href="{{ base }}/requests">{{ "{:,}".format(about.requests) }}</a></dd>
+    <dt>Watch rules</dt>
+    <dd><a href="{{ base }}/missing">{{ "{:,}".format(about.rules) }}</a></dd>
+    <dt>Pres in the PreDB</dt>
+    <dd><a href="{{ base }}/predb">{{ "{:,}".format(about.pres) }}</a></dd>
+    <dt>Database</dt>
+    <dd>{{ about.database|size }}</dd>
+    <dt>SRR files</dt>
+    <dd>{{ "{:,}".format(about.srr_count) }}{% if about.srr_bytes %} <span class="muted small">{{ about.srr_bytes|size }}</span>{% endif %}</dd>
+    <dt>Time zone</dt>
+    <dd><code>{{ about.timezone }}</code></dd>
+    <dt>Python</dt>
+    <dd><code>{{ about.python }}</code> <span class="muted small">{{ about.system }}</span></dd>
+  </dl>
+</section>
+<section>
+  <h2>Folders</h2>
+  <dl class="about-rows">
+    <dt>Config</dt>
+    <dd>{{ folder(about.config) }}</dd>
+    <dt>Library</dt>
+    <dd>{% for entry in about.library %}{{ folder(entry) }}{% else %}<a href="{{ base }}/settings/library">Not set yet</a>{% endfor %}</dd>
+    <dt>Downloads (inbox)</dt>
+    <dd>{% for entry in about.inbox_paths %}{{ folder(entry) }}{% else %}<span class="muted">None</span>{% endfor %}</dd>
+  </dl>
+</section>
+<section>
+  <h2>Get help</h2>
+  <dl class="about-rows">
+    <dt>Documentation</dt>
+    <dd><a href="{{ repo }}#readme" target="_blank" rel="noopener">{{ repo }}</a></dd>
+    <dt>Questions and ideas</dt>
+    <dd><a href="{{ repo }}/discussions" target="_blank" rel="noopener">{{ repo }}/discussions</a></dd>
+    <dt>Report a bug</dt>
+    <dd><a href="{{ repo }}/issues/new/choose" target="_blank" rel="noopener">{{ repo }}/issues</a></dd>
+    <dt>Security problem</dt>
+    <dd><a href="{{ repo }}/security/advisories/new" target="_blank" rel="noopener">Report it privately</a></dd>
+    <dt>Support SceneShelf</dt>
+    <dd><a href="https://github.com/sponsors/DigitGram" target="_blank" rel="noopener">GitHub Sponsors</a>
+      or <a href="https://liberapay.com/DigitGram" target="_blank" rel="noopener">Liberapay</a></dd>
+  </dl>
+</section>
+</div>

@@ -215,6 +215,7 @@ SETTINGS_SECTIONS = [
     ("indexers", "Indexers", "Newznab indexers and the automatic search for missing releases."),
     ("backup", "Backup", "Back up and restore your settings, library state, rules and history."),
     ("general", "General", "Time zone, login, API key and autobrr."),
+    ("about", "About", "Version, what SceneShelf holds and where, and where to get help."),
 ]
 
 # What a stored secret is called in "Remove the stored …?".
@@ -1243,7 +1244,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                       secret=core.settings_store.public(), api_key=core.settings.api_key, secret_names=SECRET_NAMES, advanced=ADVANCED_SETTINGS,
                       indexer_categories=INDEXER_CATEGORIES,
                       backups=core.backups() if section == "backup" else [], backup_dir=core.env.db_backup_dir,
-                      predb_backups=core.predb_backups() if section == "backup" else [])
+                      predb_backups=core.predb_backups() if section == "backup" else [],
+                      about=core.about() if section == "about" else None)
 
     # -- backups ------------------------------------------------------------------------
     @app.post("/backups/create")

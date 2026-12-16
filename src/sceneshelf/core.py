@@ -6,7 +6,10 @@ import hashlib
 import io
 import json
 import logging
+import os
+import platform
 import re
+import shutil
 import threading
 from contextlib import contextmanager
 import time
@@ -77,6 +80,7 @@ class SceneShelf:
         self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
         self._cover_queue: list[tuple[str, str]] = []
+        self.started_at = time.time()
 
     # -- plumbing ----------------------------------------------------------------
     PAGE_WAIT = 10.0  # seconds a click on a page waits for a running sort or import
@@ -1910,6 +1914,39 @@ class SceneShelf:
             "repairs": len(self.repair_waiting()),
             "foreign": self.stats_foreign(),
             "library_ok": self.library_available(),
+        }
+
+    def about(self) -> dict:
+        """What Settings > About shows: the version, what SceneShelf holds and where it keeps it."""
+        q = self.db.scalar
+
+        def space(path: str | Path) -> dict:
+            entry = {"path": str(path), "there": Path(path).is_dir(), "free": None, "total": None}
+            if entry["there"]:
+                try:
+                    usage = shutil.disk_usage(path)
+                    entry["free"], entry["total"] = usage.free, usage.total
+                except OSError:
+                    pass
+            return entry
+
+        s, disk = self.settings, self.disk_use()
+        return {
+            "commit": os.environ.get("SCENESHELF_COMMIT", "").strip()[:40],
+            "started": self.started_at,
+            "python": platform.python_version(),
+            "system": f"{platform.system()} {platform.machine()}",
+            "releases": q("SELECT COUNT(*) FROM releases WHERE location='library'") or 0,
+            "inbox": q("SELECT COUNT(*) FROM releases WHERE location='inbox' AND status!='imported'") or 0,
+            "requests": len(reqs.open_requests(self.db)),
+            "rules": q("SELECT COUNT(*) FROM rules") or 0,
+            "pres": q("SELECT COUNT(*) FROM pre") or 0,
+            "database": disk["database"],
+            "srr_count": disk["srr_count"], "srr_bytes": disk["srr_bytes"],
+            "config": space(self.env.config_dir),
+            "library": [space(p) for p in s.library_paths],
+            "inbox_paths": [space(p) for p in s.inbox_paths],
+            "timezone": s.timezone,
         }
 
     def settings_dict(self) -> dict:

@@ -25,6 +25,9 @@ COPY --from=build /wheels /wheels
 RUN pip install --no-cache-dir /wheels/*.whl && rm -rf /wheels
 COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh && mkdir -p /config
+# The commit the image is built from, shown in Settings > About (set by the GitHub workflow).
+ARG SCENESHELF_COMMIT=""
+ENV SCENESHELF_COMMIT=$SCENESHELF_COMMIT
 VOLUME ["/config"]
 EXPOSE 7979
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \

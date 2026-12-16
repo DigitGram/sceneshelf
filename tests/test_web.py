@@ -977,3 +977,12 @@ def test_proxy_ranges_and_odd_autobrr_names(client):
     assert from_trusted_proxy("172.18.0.5", "172.18.0.0/16") and from_trusted_proxy("::ffff:10.0.0.1", "10.0.0.1")
     assert not from_trusted_proxy("192.168.1.20", "172.18.0.0/16, 10.0.0.1") and not from_trusted_proxy("x", "*")
     assert client.post("/api/v1/autobrr/check", json={"release": 123}).status_code == 400
+
+
+def test_the_about_page_shows_version_counts_and_folders(client, release, monkeypatch):
+    monkeypatch.setenv("SCENESHELF_COMMIT", "0123456789abcdef")
+    page = client.get("/settings/about").text
+    assert "About SceneShelf" in page and "0123456" in page and "Get help" in page
+    assert str(release.parent) in page and "free of" in page
+    assert 'href="/settings/about"' in client.get("/library").text  # the name and version at the bottom left
+    assert "data-adv-toggle" not in page  # nothing to hide on this page

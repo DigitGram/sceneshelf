@@ -480,6 +480,25 @@ code, .mono { font-size: 12.5px; }
 .userbox .who b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .userbox .who small { color: var(--muted); font-size: 11.5px; }
 .userbox form { margin: 0; }
+a.who { color: inherit; text-decoration: none; border-radius: 8px; }
+a.who:hover b { color: var(--accent-2); }
+
+/* Settings > About, laid out like Seerr's: label left, value right, a line between rows */
+.about { max-width: 980px; }
+.about section + section { margin-top: 34px; }
+.about h2 { font-size: 21px; margin: 0 0 6px; }
+.about-rows { display: grid; grid-template-columns: minmax(170px, 34%) 1fr; margin: 0; }
+.about-rows dt, .about-rows dd { padding: 13px 0; border-top: 1px solid var(--line); margin: 0; }
+.about-rows dt { color: var(--muted); font-weight: 600; }
+.about-rows dd { min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.about-rows dd:has(.about-folder) { display: grid; gap: 10px; }
+.about-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.about-bar { width: 120px; height: 6px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.about-bar span { display: block; height: 100%; background: var(--grad); }
+@media (max-width: 640px) {
+  .about-rows { grid-template-columns: 1fr; }
+  .about-rows dd { border-top: 0; padding-top: 0; }
+}
 
 /* top bar with the library search */
 main { padding: 0 32px 64px; }

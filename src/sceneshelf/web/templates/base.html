@@ -43,7 +43,7 @@
   </div>
   <div class="userbox">
     <span class="avatar" aria-hidden="true">{{ (username or 'S')[:1]|upper }}</span>
-    <span class="who"><b>{{ username or 'SceneShelf' }}</b><small>SceneShelf v{{ version }}</small></span>
+    <a class="who" href="{{ base }}/settings/about" data-tip="About SceneShelf"><b>{{ username or 'SceneShelf' }}</b><small>SceneShelf v{{ version }}</small></a>
     <form method="post" action="{{ base }}/logout"><button type="submit" class="icon-btn" data-tip="Log out" aria-label="Log out">{{ icon('logout') }}</button></form>
   </div>
 </aside>

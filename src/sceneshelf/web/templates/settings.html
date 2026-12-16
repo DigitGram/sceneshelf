@@ -71,9 +71,11 @@
 <div class="stabs-bar"><nav class="stabs" aria-label="Settings">
   {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
 </nav>
-  {% if current %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}
+  {% if current and section != 'about' %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}
 </div>
-{% if current %}
+{% if section == 'about' %}
+{% include "_about.html" %}
+{% elif current %}
 <button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} Save changes</button>
 {% for service in ['folders', 'srrdb', 'predatabase', 'ngp', 'torrent', 'usenet', 'indexers', 'slskd'] %}
 <form id="test-{{ service }}" method="post" action="{{ base }}/settings/test/{{ service }}"></form>
