@@ -1416,3 +1416,22 @@ def test_a_check_on_an_unmounted_library_keeps_every_release(tmp_path, release):
     assert not core.library_available()  # still known as unmounted, so nothing else acts on it
 
 
+def test_tracks_the_reference_lacks_stay_but_leftovers_go_to_the_trash(tmp_path, release, monkeypatch):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"library_paths": [str(release.parent)], "inbox_paths": [], "unknown_files": "backup"})
+
+    class NoSrrdb(FakeSrrdb):
+        def details(self, name):
+            return None  # srrdb does not know it: the release's own SFV is the reference
+    monkeypatch.setattr(core, "srrdb", lambda: NoSrrdb({}, []))
+    (release / "03-bonus-track-grp.mp3").write_bytes(b"ID3" + b"x" * 500)  # a track the SFV misses
+    (release / "Visit our site.url").write_bytes(b"[InternetShortcut]\n")
+    core.scan()
+    core.check_release(core.db.scalar("SELECT id FROM releases"))
+    assert (release / "03-bonus-track-grp.mp3").exists()
+    assert not (release / "Visit our site.url").exists()
+    assert any(p.name == "Visit our site.url" for p in (release.parent / ".sceneshelf-trash").rglob("*"))
+
+

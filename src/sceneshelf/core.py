@@ -295,6 +295,10 @@ class SceneShelf:
                 self.db.execute("UPDATE releases SET release_date=?, release_date_source=? WHERE id=?",
                                 (*found, release_id))
 
+    # Never moved as "not part of the release", whatever the reference says: music and video.
+    KEEP_UNKNOWN = scanner.AUDIO_EXTS | {".dff", ".aif", ".aiff", ".aifc", ".mpc", ".tta", ".mka", ".m4b", ".ac3",
+                                         ".dts", ".mp4", ".mkv", ".avi", ".vob", ".m2ts", ".iso", ".bin", ".img"}
+
     def check_release(self, release_id: int, apply_repairs: bool | None = None) -> CheckResult | None:
         row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
         if row is None:
@@ -344,6 +348,11 @@ class SceneShelf:
         if s.unknown_files == "backup" and not in_inbox:
             for finding in result.findings:
                 if finding.kind == "unknown_file":
+                    if Path(finding.filename).suffix.lower() in self.KEEP_UNKNOWN:
+                        # An SFV or file list that misses a track, or names it differently, must not
+                        # cost a track: audio stays where it is, whatever the reference says.
+                        finding.detail = "not in the reference; audio stays where it is, check it yourself"
+                        continue
                     try:
                         repair.move_aside(self.fs(), folder, finding.filename)
                         finding.detail = "moved to the trash folder"

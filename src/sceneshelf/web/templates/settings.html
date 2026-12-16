@@ -119,7 +119,7 @@
 <fieldset><legend>Checks</legend>
   {{ check('verify_audio', 'Verify audio by CRC', 'The first run reads every file once; results are cached.') }}
   {{ number('check_interval_hours', 'Check new releases every', 'Hours. 0 turns scheduled checks off.') }}
-  {{ select('unknown_files', 'Files that are not part of a release', [('report','Only report them'),('backup','Move them to the trash folder')], 'Leftovers such as <code>.url</code> files from a download.') }}
+  {{ select('unknown_files', 'Files that are not part of a release', [('report','Only report them'),('backup','Move them to the trash folder')], 'Leftovers such as <code>.url</code> files from a download. Audio files always stay.') }}
 </fieldset>
 <fieldset><legend>Repair</legend>
   {{ check('auto_repair', 'Repair automatically', 'Off: repairs wait for your OK. On: they run right after a check.') }}

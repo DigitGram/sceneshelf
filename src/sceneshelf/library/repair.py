@@ -28,8 +28,17 @@ def replace_file(db: Database, fs: SafeFS, folder: Path, relname: str, data: byt
 
 
 def move_aside(fs: SafeFS, folder: Path, relname: str) -> Path:
-    """Move a file that does not belong to the release into the trash folder."""
-    return fs.to_trash(folder / relname)
+    """Move a file that does not belong to the release into the trash folder.
+
+    The check compares names in lower case, so the name may differ from the file's in case.
+    """
+    path = folder
+    for part in Path(relname).parts:
+        exact = path / part
+        if not exact.exists():
+            exact = next((p for p in path.iterdir() if p.name.lower() == part.lower()), exact)
+        path = exact
+    return fs.to_trash(path)
 
 
 def restore_tags(db: Database, fs: SafeFS, folder: Path, relname: str, srs_data: bytes, batch: str) -> Path:
