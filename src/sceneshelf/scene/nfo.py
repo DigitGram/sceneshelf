@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass
 
@@ -19,7 +20,7 @@ FRAME = "".join(chr(c) for c in range(0x2190, 0x2200)) + "".join(chr(c) for c in
 SEPARATORS = set(" \t.:=-_~<>|[](){}*#+$%•'\"" + FRAME)
 NEXT_KEY = re.compile(
     r"\s(?:year|date|label|bitrate|rate|codec|format|size|source|tracks?|playtime|time|length|"
-    r"quality|encoder|ripper|street|grabber|url|cat(?:alog)?|store|country|language|mode|"
+    r"quality|encod(?:e|ed|er|ing)|ripp(?:ed|er)|street|grabber|url|cat(?:alog)?|store|country|language|mode|"
     r"release|retail|comment|notes?)\s*[.:=\-]{1,}",
     re.IGNORECASE,
 )
@@ -87,7 +88,17 @@ def _value_after(line: str, start: int) -> str:
     return value.strip()
 
 
+def _readable(text: str) -> str:
+    """Undo two things some NFO copies have: line breaks kept as the letters "\\n", and HTML entities."""
+    if text.count("\\n") > text.count("\n"):
+        text = re.sub(r"\\r\\n|\\n|\\r", "\n", text)
+    if re.search(r"&(?:amp|gt|lt|quot|nbsp|#\d{2,5});", text):
+        text = html.unescape(html.unescape(text))
+    return text
+
+
 def find_genres(text: str) -> list[GenreHit]:
+    text = _readable(text)
     hits: list[GenreHit] = []
     for number, line in enumerate(text.splitlines(), start=1):
         for match in KEY_RE.finditer(line):

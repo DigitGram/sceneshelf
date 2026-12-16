@@ -73,7 +73,15 @@ NOT_A_GENRE = {
     "", "-", "n/a", "na", "none", "unknown", "other", "various", "misc", "album", "ep", "single",
     "lp", "demo", "compilation", "live", "music", "mp3", "flac", "audio", "cd", "web", "vinyl",
     "id3", "unk", "?", "??", "genre", "style",
+    "gt", "lt", "amp", "quot", "nbsp",  # what is left of an HTML entity
 }
+# NFO art in CP437 read as Windows-1252 turns its blocks and frames into these letters and signs:
+# "Ú House", "Þþ Electronic", "Ÿrap". Before a space they are always art; glued to the genre only
+# the ones no genre starts with.
+_ART_1252 = bytes([*range(0xB0, 0xE0), 0x9F, 0xFE, 0xFF]).decode("cp1252")
+_ART_NEVER_A_START = "ÞþŸ×ÐðßØø" + bytes(range(0xB0, 0xC0)).decode("cp1252")
+# A line of Windows-1252 read as CP437 shows these signs instead of accented letters: "Inglθs-Electr≤nico".
+_CP437_SIGNS = set("αΓπΣστΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈∙√ⁿ²γθω")  # γθω: the same, once lower-cased
 
 
 def _title(word: str) -> str:
@@ -84,11 +92,34 @@ def _title(word: str) -> str:
     return "-".join(part[:1].upper() + part[1:] for part in word.split("-"))
 
 
+def _repair(raw: str) -> str:
+    """Undo what NFO copies do to a genre before it is read: escapes, entities, broken art, trailing junk."""
+    # Some NFO copies keep their line breaks as the two letters "\n": the genre ends there.
+    # A backslash before a small letter is a divider instead: "Trance\techno".
+    text = re.sub(r"\\(['\"])", r"\1", raw)  # "R\'n\'B"
+    text = re.split(r"\\(?:par\b|[nr](?![a-z]))", text)[0].replace("\\", "/")  # "\par": an NFO kept as RTF
+    # Entities, sometimes escaped twice ("&amp;gt;"), and their remnants: "&#9474; Hip-Hop", "160;rock", "Gt; Rap".
+    text = html.unescape(html.unescape(text))
+    entity = r"\s*&?\s*(?:#?\d{2,5}|amp|gt|lt|quot|apos|nbsp);"
+    text = re.sub(rf"^(?:{entity})+", "", text, flags=re.I)
+    text = re.sub(rf"(?:{entity})+\s*$", "", text, flags=re.I)
+    text = re.sub(rf"^\s*[{re.escape(''.join(sorted(_CP437_SIGNS)))}]+\s+", "", text)
+    if set(text) & _CP437_SIGNS:
+        try:
+            text = text.translate(str.maketrans("γθω", "ΓΘΩ")).encode("cp437").decode("cp1252")
+        except UnicodeError:
+            pass
+    art = re.escape(_ART_1252)
+    text = re.sub(rf"^\s*(?:[{art}]+[\s|\[\]{{}}]+)+", "", text)
+    text = re.sub(rf"^\s*[{re.escape(_ART_NEVER_A_START)}]+(?=[A-Za-z])", "", text)
+    text = re.sub(r"^[\s|\[\]{}]*(?:\w{1,2}\s*\.{3,}:?)?[\s|\[\]{}]*", "", text)  # "N......: Techno", "[Rock]"
+    # What follows a genre on the same line: "Trance ]|[ Encode:........ Team".
+    return re.split(r"\s*[\[\]{}]|\.{3,}|\s+(?:\S{1,4}\s+)?encode\b", text, flags=re.I)[0]
+
+
 def normalize(raw: str, aliases: dict[str, str] | None = None) -> str:
     """Clean an NFO genre into a canonical display form, e.g. ``"Black/Death Metal"``."""
-    # NFO art leaks in as entities or their remnants: "&#9474; Hip-Hop", "160;rock", "│ Rap".
-    text = html.unescape(raw)
-    text = re.sub(r"^(?:\s*&?\s*#?\d{2,5};)+", "", text)
+    text = _repair(raw)
     text = re.sub(r"^[^\w(]+|[^\w)!+]+$", "", text.strip())
     text = text.strip().strip(".:;,|*~=_-").strip()
     text = re.sub(r"\s*\((?:id3|id3v\d)[^)]*\)\s*", " ", text, flags=re.I)

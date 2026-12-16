@@ -203,3 +203,22 @@ def test_genre_entity_remnants_from_nfo_art():
     assert normalize("9516; & #9474; Rap") == "Rap"
     assert normalize("&#9474; Soul") == "Soul"
     assert normalize("R&B") == "R&B" and normalize("Drum & Bass") == "Drum & Bass"
+
+
+@pytest.mark.parametrize("stored,clean", [
+    ("House\\n", "House"), ("House\\n Label", "House"), ("Alternative\\n", "Alternative"),  # "\n" kept as letters
+    ("Gt; Rap", "Rap"), ("&amp;gt; Rap", "Rap"),  # entities, also escaped twice
+    ("Ú House", "House"), ("Þþ Electronic", "Electronic"), ("Ÿrap", "Rap"),  # CP437 art read as Windows-1252
+    ("Inglθs-Electr≤nico", "Inglés-Electrónico"), ("Électro", "Électro"),  # and the other way round
+    ("Trance ]|[ Encode:........................ Team Se", "Trance"), ("Black/Death Metal", "Black/Death Metal"),
+])
+def test_genres_from_broken_nfo_copies_come_out_clean(stored, clean):
+    assert genres.normalize(stored) == clean
+    assert genres.normalize(clean) == clean  # a second cleaning changes nothing
+
+
+def test_nfo_copies_with_escaped_line_breaks_and_entities():
+    assert nfo.extract_genre(r"Artist: X\r\n  Genre......: Alternative\r\n  Label......: Foo").genre == "Alternative"
+    assert nfo.extract_genre("  Genre : &amp;gt; Rap").genre == "Rap"
+    assert nfo.extract_genre("  Genre: Trance ]|[ Encode:........ Team").genre == "Trance"
+    assert not genres.is_plausible(genres.normalize("Amp;lt; & Gt"))  # nothing left of it
