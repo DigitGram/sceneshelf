@@ -1309,3 +1309,16 @@ def test_twins_from_before_are_merged_once(db):
     row = db.one("SELECT * FROM pre")
     assert (row["name"], row["size"], row["files"], row["genre"], row["ext_id"]) == (scene, 70, 9, "Pop", "1:ab")
     assert store.merge_twins(top) == (0, top)
+
+
+def test_a_scene_name_already_known_with_another_time_takes_in_its_bare_twin(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live)-WEB-2026-GRP", "Artist-Title_Live-WEB-2026-GRP"
+    row = lambda name, t, size=None: (name, "MP3", "GRP", t, size, None, 0, None, None, None)
+    store.upsert([row(scene, 1797000000 - 3600)], "dump", twins=False)  # a dump's time, an hour off
+    store.upsert([row(bare, 1797000000, size=80)], "ngp", "search", twins=False)
+    store.upsert([row(scene, 1797000001)], "predatabase")  # matches the bare one, whose new name exists
+    rows = db.query("SELECT name, size FROM pre")
+    assert [tuple(r) for r in rows] == [(scene, 80)]
+

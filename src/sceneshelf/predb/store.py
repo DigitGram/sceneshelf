@@ -151,11 +151,34 @@ class PreStore:
 
     def _rename(self, old: str, new: str, pre_id: int) -> None:
         conn = self.db.connect()
+        known = conn.execute("SELECT id FROM pre WHERE name=? AND id != ?", (new, pre_id)).fetchone()
+        if known:
+            # The scene's name is there already (from a dump, with its own time): one release, one pre.
+            self._absorb(pre_id, known[0])
+            return
         conn.execute("UPDATE pre SET name=? WHERE id=?", (new, pre_id))
+        self._move_wanted(old, new)
+
+    def _move_wanted(self, old: str, new: str) -> None:
+        conn = self.db.connect()
         if conn.execute("SELECT 1 FROM wanted WHERE name=?", (new,)).fetchone():
             conn.execute("DELETE FROM wanted WHERE name=?", (old,))
         else:
             conn.execute("UPDATE wanted SET name=? WHERE name=?", (new, old))
+
+    def _absorb(self, bare_id: int, keep_id: int) -> None:
+        """The pre without brackets gives what the other lacks (size, files, genre, nuke) and goes."""
+        conn = self.db.connect()
+        bare = conn.execute("SELECT * FROM pre WHERE id=?", (bare_id,)).fetchone()
+        keep = conn.execute("SELECT name FROM pre WHERE id=?", (keep_id,)).fetchone()
+        conn.execute(
+            "UPDATE pre SET size=COALESCE(size, ?), files=COALESCE(files, ?), nuked=MAX(nuked, ?), "
+            "reason=COALESCE(reason, ?), genre_source=CASE WHEN genre IS NULL THEN ? ELSE genre_source END, "
+            "genre=COALESCE(genre, ?) WHERE id=?",
+            (bare["size"], bare["files"], bare["nuked"], bare["reason"], bare["genre_source"], bare["genre"],
+             keep_id))
+        conn.execute("DELETE FROM pre WHERE id=?", (bare_id,))
+        self._move_wanted(bare["name"], keep[0])
 
     def merge_twins(self, since_id: int = 0) -> tuple[int, int]:
         """Merge pres that lost their brackets into the pre under the scene's own name.
@@ -174,17 +197,7 @@ class PreStore:
             twin = self._twin(bare["name"], bare["pretime"])
             if twin is None or not _BRACKETS.search(twin[1]):
                 continue
-            conn.execute(
-                "UPDATE pre SET size=COALESCE(size, ?), files=COALESCE(files, ?), nuked=MAX(nuked, ?), "
-                "reason=COALESCE(reason, ?), genre_source=CASE WHEN genre IS NULL THEN ? ELSE genre_source END, "
-                "genre=COALESCE(genre, ?) WHERE id=?",
-                (bare["size"], bare["files"], bare["nuked"], bare["reason"], bare["genre_source"], bare["genre"],
-                 twin[0]))
-            conn.execute("DELETE FROM pre WHERE id=?", (bare["id"],))
-            if conn.execute("SELECT 1 FROM wanted WHERE name=?", (twin[1],)).fetchone():
-                conn.execute("DELETE FROM wanted WHERE name=?", (bare["name"],))
-            else:
-                conn.execute("UPDATE wanted SET name=? WHERE name=?", (twin[1], bare["name"]))
+            self._absorb(bare["id"], twin[0])
             merged += 1
         return merged, top
 
