@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
-from ..scene.names import single_section
+from ..scene.names import music_section
 
 CHUNK = 8 * 1024 * 1024
 MAX_TAIL = 64 * 1024 * 1024
@@ -140,19 +140,16 @@ class PreRow:
 
 def iter_predb(path: Path, sections: set[str], progress: ProgressFn | None = None, start: int = 0,
                on_chunk: Callable[[int], None] | None = None) -> Iterator[PreRow]:
-    wanted = {s.upper().encode() for s in sections}
+    wanted = {s.upper() for s in sections}
     stream, total = open_dump(path)
     with stream:
         for m in iter_rows(stream, PREDB_ROW, progress, total, start, on_chunk):
-            # "MP3" also keeps sub-sections such as "MP3-WEB".
-            section = m.group(2).upper()
-            if b"/" in section:  # "MP3/FLAC": the name tells which
-                section = single_section(section.decode(), unescape(m.group(3)) or "").encode()
-            if section.split(b"-", 1)[0] not in wanted and section not in wanted:
+            section = music_section(unescape(m.group(2)) or "", unescape(m.group(3)) or "")
+            if not _wanted(section, wanted):
                 continue
             yield PreRow(
                 id=int(m.group(1)),
-                section=section.decode(),
+                section=section,
                 name=unescape(m.group(3)) or "",
                 group=unescape(m.group(4)) or "",
                 nuked=float(m.group(5)) != 0,
@@ -384,7 +381,7 @@ def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = 
         if columns is None:
             for m in iter_rows(stream, _DAY_LINE, progress, total, start, on_chunk):
                 cleaned = clean_name(unescape(m.group(2)) or "")
-                section = single_section(unescape(m.group(3)) or "", cleaned[0] if cleaned else "")
+                section = music_section(unescape(m.group(3)) or "", cleaned[0] if cleaned else "")
                 noon = _noon(m.group(1).decode())
                 # nZEDb's list cuts some names before the group ("...-CD-FLAC-1998"): no scene name.
                 if cleaned and noon and _wanted(section, wanted) and not _CUT.search(cleaned[0]):
@@ -394,7 +391,7 @@ def iter_old_pres(path: Path, sections: set[str], progress: ProgressFn | None = 
         for m in iter_rows(stream, row_re, progress, total, start, on_chunk):
             row = dict(zip(columns, (unescape(v) for v in m.groups())))
             cleaned = clean_name(_first(row, NAME_COLUMNS) or "")
-            section = single_section(_first(row, SECTION_COLUMNS) or "", cleaned[0] if cleaned else "")
+            section = music_section(_first(row, SECTION_COLUMNS) or "", cleaned[0] if cleaned else "")
             when = _time(_first(row, TIME_COLUMNS))
             if not cleaned or not when or not _wanted(section, wanted):
                 continue

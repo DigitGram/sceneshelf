@@ -588,8 +588,11 @@ class PreStore:
         self.upsert([(e.name, e.section, e.group, e.pretime, e.size, e.files, int(e.nuked), e.reason, genre,
                       e.ext_id) for e in entries], "predatabase", "search")
 
-    def sync_latest(self, client: PreDatabase, section: str, since: int, progress: Progress | None = None) -> int:
-        """New pres of a section since ``since``. Their genres come later, from the NFOs."""
+    def sync_latest(self, client: PreDatabase, section: str, since: int, progress: Progress | None = None,
+                    keep: set[str] | None = None) -> int:
+        """New pres of a section since ``since``. Their genres come later, from the NFOs.
+
+        ``keep``: only pres that turn out to belong to one of these sections (see music_section)."""
         batch: list[PreEntry] = []
         count = 0
 
@@ -598,6 +601,8 @@ class PreStore:
                 progress(0.0, _("%(section)s: page %(page)s", section=section, page=page + 1))
 
         for entry in client.latest(section, since, on_page=on_page):
+            if keep and entry.section not in keep:
+                continue
             batch.append(entry)
             if len(batch) >= 500:
                 self._store_entries(batch)

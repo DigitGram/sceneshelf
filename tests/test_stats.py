@@ -11,6 +11,7 @@ from sceneshelf.nfostore import NfoStore
 from sceneshelf.predb import stats
 from sceneshelf.predb.browse import Filters
 from sceneshelf.predb.store import PreStore
+from sceneshelf.sources.predatabase import PreDatabase
 
 from .conftest import NFO_TEXT
 from .test_web import client  # noqa: F401  (a fixture)
@@ -154,3 +155,20 @@ def test_sync_goes_on_where_an_imported_dump_ends(client, tmp_path):
     core.state_set("predatabase_latest.FLAC", now - 50 * 86400)
     mp3, flac = import_dump(now - 30 * 86400)
     assert 29 * 86400 < mp3 < 31 * 86400 and flac == 50 * 86400
+
+
+def test_sync_finds_music_filed_without_a_section(client, monkeypatch):
+    core = client.core
+    core.settings_store.save({"predb_sections": ["MP3", "FLAC"]})
+    filed = {"uncatagorized": ["A-B-WEBFLAC-2026-G", "Tool.v1.2-G"], "pre": ["C-D-WEB-2026-G"], "mp3": ["Odd.Name-G"]}
+
+    def search(self, filters, page_id=None):
+        section = filters[0].removeprefix("section:")
+        return [PreDatabase._entry({"rlsname": n, "section": section, "id": 1, "hash": n, "ctime": int(time.time())})
+                for n in filed.get(section, [])], None, 1
+    monkeypatch.setattr(PreDatabase, "search", search)
+    monkeypatch.setattr(core, "predatabase", lambda: PreDatabase("x"))
+    monkeypatch.setattr(core.pre, "enrich_from_nfos", lambda *a, **k: 0)
+    core.sync_predb(SimpleNamespace(progress=lambda *_: None, raise_if_cancelled=lambda: None))
+    assert {r["name"]: r["section"] for r in core.db.query("SELECT name, section FROM pre WHERE source='predatabase'")} == {
+        "A-B-WEBFLAC-2026-G": "FLAC", "C-D-WEB-2026-G": "MP3", "Odd.Name-G": "MP3"}

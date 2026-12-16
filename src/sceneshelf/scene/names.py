@@ -108,14 +108,26 @@ def is_music_name(name: str) -> bool:
 
 
 _FLAC_NAME = re.compile(r"-(?:WEB)?FLAC-", re.I)
+# "Artist-Title[-...]-2017-GROUP": 96% of the pres in the MP3 and FLAC sections end like this, and
+# next to nothing outside music does, apart from music videos and audiobooks.
+_MUSIC_NAME = re.compile(r"^[^/-]+-.+-(?:19|20)\d\d-\w+$")
+_NOT_MUSIC = re.compile(
+    r"audi?o?book|(?:^|[-_.(])(?:x26[45]|h\.?26[45]|xvid|divx|vp9|av1|hevc|mpeg2?|s?vcd|m?dvdr?|dvd(?:ivx|rip)|"
+    r"m?blu-?ray|bdrip|ddc|\d{3,4}[pi]|wmv|abooks?|ebook|hoerbuch|hoerspiel)(?=[-_.)]|$)", re.I)
+# Audiobooks and music videos are named like music, not always with a word that gives them away.
+_OTHER_SECTION = re.compile(r"BOOK|^MV|VIDEO")
 
 
-def single_section(section: str, name: str) -> str:
-    """The section in capitals; the release name settles a combined one.
+def music_section(section: str, name: str) -> str:
+    """The section in capitals; where it does not say MP3 or FLAC, a music name does.
 
-    predataba.se files most music pres of August 2017 to May 2019 under "MP3/FLAC".
+    predataba.se files most music pres of 2017 to 2019 under "MP3/FLAC", and over 140,000 under
+    "PRE", "MUSIC", "UNCATAGORIZED" or a wrong section such as "GAMES".
     """
     section = section.upper()
-    if set(section.split("/")) == {"MP3", "FLAC"}:
+    if section.split("-", 1)[0] in ("MP3", "FLAC"):
+        return section
+    if set(section.split("/")) == {"MP3", "FLAC"} or (
+            not _OTHER_SECTION.search(section) and _MUSIC_NAME.match(name) and not _NOT_MUSIC.search(name)):
         return "FLAC" if _FLAC_NAME.search(name) else "MP3"
     return section

@@ -1428,6 +1428,8 @@ class SceneShelf:
         return _("%(count)s releases imported", count=count)
 
     DUMP_GAP_DAYS = 90
+    # Where predataba.se puts music pres that came without a section (its spelling).
+    LOOSE_SECTIONS = ("UNCATAGORIZED", "NUKE", "PRE")
 
     def _sync_from_the_dumps_end(self, sections: set[str]) -> None:
         """Let the next predataba.se sync start where the dump ends: earlier syncs began later than that."""
@@ -1436,7 +1438,7 @@ class SceneShelf:
         if not newest:
             return
         start = max(newest, now - self.DUMP_GAP_DAYS * 86400)
-        for section in sections:
+        for section in (*sections, *self.LOOSE_SECTIONS):
             key = f"predatabase_latest.{section}"
             if start < int(self.state_get(key) or now):
                 self.state_set(key, start)
@@ -1772,10 +1774,12 @@ class SceneShelf:
         now = int(time.time())
         progress = lambda fraction, message: job.progress(fraction, message)
         added = 0
-        for section in s.predb_sections:
+        wanted = {x.upper() for x in s.predb_sections}
+        for section in (*s.predb_sections, *(x for x in self.LOOSE_SECTIONS if x not in wanted)):
             key = f"predatabase_latest.{section.upper()}"
             since = int(self.state_get(key) or now - 7 * 86400)
-            added += self.pre.sync_latest(client, section, since - 3600, progress)
+            keep = None if section.upper() in wanted else wanted
+            added += self.pre.sync_latest(client, section, since - 3600, progress, keep)
             self.state_set(key, now)
             job.raise_if_cancelled()
         for rule in self.rules():
