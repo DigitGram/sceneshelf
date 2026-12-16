@@ -211,6 +211,20 @@
 </dl>
 <div class="callout"><b>Retry in autobrr</b>For waiting, set the webhook's retry fields: status <code>425</code>, attempts <code>6</code>, delay <code>20</code> seconds. Six tries with 20 seconds between them wait up to 100 seconds. More attempts wait longer.</div>
 <div class="callout"><b>Address</b>The URL uses the address you opened SceneShelf with. If autobrr runs in Docker next to it, the container name may be the right host, such as <code>http://sceneshelf:7979</code>.</div>
+{%- elif key == 'predb_live' -%}
+<p class="lead">Your PreDB stays about a minute behind the scene, without an IRC pre channel.</p>
+<ul class="ticks">
+  <li>Every minute SceneShelf asks NGP.re and predataba.se for the pres since the last round.</li>
+  <li>With a predataba.se key it also reads the NFOs of fresh pres, so a genre is usually known a few minutes after the pre. An NFO that is not out yet is asked for again after 2, 5 and 15 minutes.</li>
+  <li>After a break, such as a router restart, the next round fetches what was missed. No gap stays.</li>
+  <li>It runs quietly in the background and does not fill the task list.</li>
+</ul>
+<h4>What it costs</h4>
+<ul class="dots">
+  <li>NGP.re: about 1,440 requests a day, well below its 10,000. Only the newest pres are read, never the whole database.</li>
+  <li>predataba.se: one request a minute per section, and up to 20 NFOs. It sets no rate limit.</li>
+</ul>
+<div class="callout"><b>Without a predataba.se key</b>Genres come from NGP.re where it lists one, and otherwise from m2v.ru in the full sync.</div>
 {%- elif key == 'slskd_api_key' -%}
 <p class="lead">Soulseek through <a href="https://github.com/slskd/slskd" target="_blank" rel="noopener">slskd</a>.</p>
 <ul class="ticks">

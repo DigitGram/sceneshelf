@@ -1585,16 +1585,30 @@ class SceneShelf:
             newest = self.db.scalar("SELECT MAX(pretime) FROM pre WHERE source NOT IN ('nfodbru', 'm2v') "
                                     "AND pretime <= ?", (now,))
             since = max((newest or 0) - 86400, now - self.NGP_FIRST_DAYS * 86400)
+        before = self.pre.count()
+        added = self._follow_ngp(since, job)
+        self.state_set("ngp.last_sync", now)
+        new = self.pre.count() - before
+        message = f"NGP.re: {added:,} pres read, {new:,} of them new"
+        if new:
+            self.event("info", "predb", message)
+        return message
+
+    def _follow_ngp(self, since: int, job: Job | None = None) -> int:
+        """Read NGP.re's pres from ``since`` on into the PreDB. Returns how many were read."""
+        s = self.settings
         client = self.ngp()
         sections = {x.upper() for x in s.predb_sections}
         added = 0
+        now = int(time.time())
         newest_seen = since
-        before = self.pre.count()
         for query in ngp_mod.queries(s.predb_sections):
             batch = []
-            for entry in client.latest(query, since, lambda page, q=query: job.progress(
-                    0.0, f"NGP.re {q.split(',')[0]}: page {page + 1}")):
-                job.raise_if_cancelled()
+            on_page = (lambda page, q=query: job.progress(0.0, f"NGP.re {q.split(',')[0]}: page {page + 1}")) \
+                if job else None
+            for entry in client.latest(query, since, on_page):
+                if job:
+                    job.raise_if_cancelled()
                 batch.append(entry)
                 newest_seen = max(newest_seen, entry.pretime)
                 if len(batch) >= 500:
@@ -1603,13 +1617,103 @@ class SceneShelf:
                     batch.clear()
             with self.db.tx():
                 added += self.pre.add_ngp(batch, sections)
-        self.state_set("ngp.synced_to", min(newest_seen, now))
-        self.state_set("ngp.last_sync", now)
+        self.state_set("ngp.synced_to", max(int(self.state_get("ngp.synced_to") or 0), min(newest_seen, now)))
+        return added
+
+    # -- live: the newest pres every minute ------------------------------------------------
+    LIVE_OVERLAP = 600  # seconds read again each round: lists sometimes add a pre a little late
+    LIVE_NFOS = 20  # NFOs read per round, newest pres first
+    # A fresh pre's NFO often comes a little after the pre: first asked a minute after it, then again
+    # after these waits, then once an hour. From six hours on the full sync takes over, with its
+    # further NFO sources.
+    LIVE_NFO_WAITS = (120, 300, 900)
+    LIVE_NFO_HOURS = 6  # older pres are left to the full sync
+
+    def live_predb(self) -> int:
+        """One round of live updates: the newest pres from NGP.re and predataba.se.
+
+        Runs every minute outside the job list. It only reads what is new since the last round,
+        so after a break (router restart, SceneShelf stopped) the next round catches up on its own.
+        A source waits for the next round while its full sync or a bulk import runs, and until its
+        first full sync has set where to start. Returns the number of new pres.
+        """
+        s = self.settings
+        running = set(self.jobs.running())
+        if running & BULK_KINDS:
+            return 0
+        before = self.pre.count()
+        if s.ngp_key and "ngp-sync" not in running and (synced := self.state_get("ngp.synced_to")):
+            self._live_round("ngp", lambda: self._follow_ngp(int(synced) - self.LIVE_OVERLAP))
+        if s.predatabase_key and "predb-sync" not in running:
+            client = self.predatabase()
+            for section in s.predb_sections:
+                key = f"predatabase_latest.{section.upper()}"
+                if since := self.state_get(key):
+                    now = int(time.time())
+                    if self._live_round("predatabase", lambda: self.pre.sync_latest(
+                            client, section, int(since) - self.LIVE_OVERLAP)):
+                        self.state_set(key, now)
+            self._live_round("predatabase", lambda: self._live_genres(client))
         new = self.pre.count() - before
-        message = f"NGP.re: {added:,} pres read, {new:,} of them new"
+        self.state_set("live.at", int(time.time()))
         if new:
-            self.event("info", "predb", message)
-        return message
+            self.state_set("live.new_today", self._live_today(new))
+        return new
+
+    def _live_genres(self, client) -> int:
+        """Genres of fresh pres from their predataba.se NFOs, a few per round. Returns how many were found."""
+        now = int(time.time())
+        waits = getattr(self, "_nfo_waits", {})  # name -> (attempts so far, not before)
+        self._nfo_waits = waits = {n: w for n, w in waits.items() if w[1] > now - 3600}  # forget old ones
+        rows = self.pre.fresh_without_genre(self.settings.predb_sections, now - self.LIVE_NFO_HOURS * 3600,
+                                            now - 60, self.LIVE_NFOS * 5)
+        found = asked = 0
+        for row in rows:
+            attempts, not_before = waits.get(row["name"], (0, 0))
+            if attempts > len(self.LIVE_NFO_WAITS) or now < not_before:
+                continue
+            if asked >= self.LIVE_NFOS:
+                break
+            asked += 1
+            text = client.nfo(row["ext_id"])
+            hit = nfo_mod.extract_genre(text) if text else None
+            if hit:
+                if self.pre.set_genre(row["name"], hit.genre, "nfo"):
+                    found += 1
+                self.db.execute("UPDATE pre SET nfo_tried=1 WHERE name=?", (row["name"],))
+                waits.pop(row["name"], None)
+            else:
+                wait = self.LIVE_NFO_WAITS[attempts] if attempts < len(self.LIVE_NFO_WAITS) else 0
+                waits[row["name"]] = (attempts + 1, now + wait)
+        if found:
+            self.state_set("live.genres_today", self._live_today(found, "live.genres_today"))
+        return found
+
+    def _live_round(self, source: str, read) -> bool:
+        """Run one source's live read. A failure is noted once per outage, and its end as well."""
+        name = {"ngp": "NGP.re", "predatabase": "predataba.se"}[source]
+        failing = self.state_get(f"live.failing.{source}")
+        try:
+            read()
+        except Exception as exc:
+            if not failing:
+                self.event("warn", "predb", f"Live updates from {name} fail: {exc}. "
+                                            "SceneShelf keeps trying and catches up once it answers again.")
+                self.state_set(f"live.failing.{source}", int(time.time()))
+            return False
+        if failing:
+            self.event("info", "predb", f"Live updates from {name} work again; the gap is filled.")
+            self.state_set(f"live.failing.{source}", 0)
+        return True
+
+    def live_new_today(self, key: str = "live.new_today") -> int:
+        counts = self.state_get(key) or {}
+        return counts.get("n", 0) if counts.get("day") == datetime.now(timezone.utc).date().isoformat() else 0
+
+    def _live_today(self, new: int, key: str = "live.new_today") -> dict:
+        today = datetime.now(timezone.utc).date().isoformat()
+        counts = self.state_get(key) or {}
+        return {"day": today, "n": (counts.get("n", 0) if counts.get("day") == today else 0) + new}
 
     def sync_m2v(self, job: Job) -> str:
         """Follow m2v.ru's day lists from where the PreDB ends up to today.

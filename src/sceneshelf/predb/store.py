@@ -627,6 +627,17 @@ class PreStore:
                 progress(index / max(1, len(rows)), f"reading NFO genres ({index}/{len(rows)})")
         return found
 
+    def fresh_without_genre(self, sections: list[str], oldest: int, newest: int, limit: int) -> list:
+        """Recent pres with a predataba.se id whose NFO genre is not read yet, newest first."""
+        clauses = " OR ".join("section=? OR section LIKE ?" for _ in sections) or "1"
+        params: list = []
+        for section in sections:
+            params += [section.upper(), section.upper() + "-%"]
+        return self.db.query(
+            "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id GLOB '[0-9]*:*' "
+            f"AND (genre_source IS NULL OR genre_source='search') AND pretime BETWEEN ? AND ? AND ({clauses}) "
+            "ORDER BY pretime DESC LIMIT ?", (oldest, newest, *params, limit))
+
     # -- reads -----------------------------------------------------------------
     def get(self, name: str) -> PreInfo | None:
         row = self.db.one("SELECT name, pretime, source, genre FROM pre WHERE name=?", (name,))

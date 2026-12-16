@@ -107,6 +107,7 @@ class Settings:
     predatabase_key: str = ""
     ngp_key: str = ""  # NGP.re: new pres with exact times, free with an account
     predb_sync_hours: int = 6
+    predb_live: bool = True  # the newest pres from NGP.re and predataba.se every minute
     genre_from_pre_field: bool = False  # the pre list's own genre tags; NFO genres are always preferred
     nfodbru_enabled: bool = True  # genres from nfodb.ru while there is no predataba.se key
     m2v_enabled: bool = True  # new pres, missing pres and NFO genres from m2v.ru's day lists

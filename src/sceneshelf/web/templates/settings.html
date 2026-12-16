@@ -159,9 +159,10 @@
   {{ check('genre_from_pre_field', 'Also use the pre list\'s genre tags', 'For releases without an NFO. NFO genres always win.') }}
 </fieldset>
 <fieldset><legend>Sync</legend>
+  {{ check('predb_live', 'Live updates', 'Every minute the newest pres from NGP.re and predataba.se, and the genres of fresh pres.') }}
   {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], 'Asked from left to right. Drag to reorder, click to switch off.') }}
   {{ choose('predb_sections', 'Sections to keep', ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], 'Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.', 'add section') }}
-  {{ number('predb_sync_hours', 'Sync every', 'Hours, for predataba.se, NGP.re and m2v.ru.') }}
+  {{ number('predb_sync_hours', 'Full sync every', 'Hours. Genres, your watch rules\' past and m2v.ru.') }}
   {{ number('predb_nfo_per_run', 'NFOs to read per sync', 'Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.') }}
 </fieldset>
 

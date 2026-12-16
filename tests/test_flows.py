@@ -1311,6 +1311,45 @@ def test_twins_from_before_are_merged_once(db):
     assert store.merge_twins(top) == (0, top)
 
 
+def test_live_updates_read_only_what_is_new_and_catch_up_after_a_break(tmp_path, monkeypatch):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"ngp_key": "test", "predatabase_key": "test", "predb_sections": ["MP3"]})
+    now = int(time.time())
+    fake = FakeNgp([ngp_item(1, "Old-Album-WEB-2026-GRP", now - 7200)])
+    monkeypatch.setattr(core, "ngp", lambda: fake)
+    asked = []
+    monkeypatch.setattr(core.pre, "sync_latest", lambda client, section, since, progress=None: asked.append(since) or 0)
+    assert core.live_predb() == 0 and fake.sinces == [] and asked == []  # no full run yet: nothing to follow from
+    core.state_set("ngp.synced_to", now - 7200)
+    core.state_set("predatabase_latest.MP3", now - 60)
+    fake.entries.append(ngp_item(2, "Fresh-Album-WEB-2026-GRP", now - 30))
+    assert core.live_predb() == 2  # the fresh pre, and the older one inside the overlap the PreDB lacked
+    assert fake.sinces == [now - 7200 - core.LIVE_OVERLAP] and asked == [now - 60 - core.LIVE_OVERLAP]
+    assert core.state_get("ngp.synced_to") == now - 30 and core.live_new_today() == 2
+    assert core.live_predb() == 0  # read again, nothing new
+
+    # NGP.re cannot be reached: noted once, and the next working round starts where the last one ended.
+    def down(section, since, on_page=None):
+        raise ConnectionError("network is unreachable")
+    monkeypatch.setattr(fake, "latest", down)
+    core.live_predb()
+    core.live_predb()
+    warnings = core.db.query("SELECT message FROM events WHERE message LIKE 'Live updates from NGP.re fail%'")
+    assert len(warnings) == 1
+    monkeypatch.setattr(fake, "latest", FakeNgp.latest.__get__(fake))
+    fake.entries.append(ngp_item(3, "Missed-During-Break-WEB-2026-GRP", now - 10))
+    assert core.live_predb() == 1
+    assert fake.sinces[-1] == now - 30 - core.LIVE_OVERLAP
+    assert core.db.one("SELECT 1 FROM events WHERE message LIKE 'Live updates from NGP.re work again%'")
+
+    # A full sync or a bulk import running: the round waits.
+    monkeypatch.setattr(core.jobs, "running", lambda: ["predb-import"])
+    calls = len(fake.sinces)
+    assert core.live_predb() == 0 and len(fake.sinces) == calls
+
+
 def test_a_scene_name_already_known_with_another_time_takes_in_its_bare_twin(db):
     from sceneshelf.predb.store import PreStore
     store = PreStore(db)
@@ -1322,3 +1361,35 @@ def test_a_scene_name_already_known_with_another_time_takes_in_its_bare_twin(db)
     rows = db.query("SELECT name, size FROM pre")
     assert [tuple(r) for r in rows] == [(scene, 80)]
 
+
+def test_live_rounds_read_the_genres_of_fresh_pres(tmp_path, monkeypatch):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"predatabase_key": "test", "predb_sections": ["MP3"]})
+    now = int(time.time())
+    row = lambda name, t, ext: (name, "MP3", "GRP", t, None, None, 0, None, None, ext)
+    core.pre.upsert([row("Fresh-Album-WEB-2026-GRP", now - 300, "11:aa"), row("Late-Nfo-WEB-2026-GRP", now - 200, "12:bb"),
+                     row("Just-Pred-WEB-2026-GRP", now - 10, "13:cc"), row("Old-Album-WEB-2026-GRP", now - 8 * 3600, "14:dd")],
+                    "predatabase")
+    nfos = {"11:aa": "Genre ....: Black Metal\n"}
+    asked = []
+
+    class Client:
+        has_key = True
+        def nfo(self, ext_id):
+            asked.append(ext_id)
+            return nfos.get(ext_id)
+    monkeypatch.setattr(core, "predatabase", lambda: Client())
+    monkeypatch.setattr(core.pre, "sync_latest", lambda *a, **k: 0)
+    core.live_predb()
+    assert sorted(asked) == ["11:aa", "12:bb"]  # not the pre of ten seconds ago, not the one of eight hours
+    assert core.pre.get("Fresh-Album-WEB-2026-GRP").genre == "Black Metal"
+    asked.clear()
+    core.live_predb()
+    assert asked == []  # the missing NFO is asked for again in two minutes, not every round
+    nfos["12:bb"] = "Genre ....: Pop\n"
+    core._nfo_waits["Late-Nfo-WEB-2026-GRP"] = (1, 0)  # two minutes later
+    core.live_predb()
+    assert asked == ["12:bb"] and core.pre.get("Late-Nfo-WEB-2026-GRP").genre == "Pop"
+    assert core.live_new_today("live.genres_today") == 2

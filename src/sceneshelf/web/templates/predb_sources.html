@@ -54,9 +54,10 @@
 <div class="card">
   <h2>NGP.re</h2>
   {% if settings.ngp_key %}
-  <p class="small muted">Every {{ settings.predb_sync_hours }} hours SceneShelf reads the pres NGP.re got since the last run, with their exact time, size, file count and often a genre. A first run reaches back 30 days at most: NGP.re asks not to read its whole database, so older years come from a dump or m2v.ru.</p>
+  <p class="small muted">SceneShelf reads the pres NGP.re got since the last time, with their exact time, size, file count and often a genre: {{ 'every minute (live updates)' if settings.predb_live else 'every ' ~ settings.predb_sync_hours ~ ' hours' }}. A first run reaches back 30 days at most: NGP.re asks not to read its whole database, so older years come from a dump or m2v.ru.</p>
   <dl class="kv small">
-    <dt>Followed up to</dt><dd>{% if ngp_synced %}{{ ngp_synced|time('%Y-%m-%d %H:%M') }}{% else %}not yet{% endif %}{% if ngp_last %} <span class="muted">(last run {{ ngp_last|ago }})</span>{% endif %}</dd>
+    <dt>Followed up to</dt><dd>{% if ngp_synced %}{{ ngp_synced|time('%Y-%m-%d %H:%M') }}{% else %}not yet{% endif %}{% if ngp_last %} <span class="muted">(last full run {{ ngp_last|ago }})</span>{% endif %}</dd>
+    {% if settings.predb_live %}<dt>Live updates</dt><dd>{% if live_at %}last round {{ live_at|ago }}{% if live_today %}, {{ "{:,}".format(live_today) }} new pres today{% endif %}{% if live_genres %}, {{ "{:,}".format(live_genres) }} genres from NFOs{% endif %}{% else %}start after the first full run{% endif %}</dd>{% endif %}
   </dl>
   <div class="row" style="margin-top:10px">
     <form class="inline" method="post" action="{{ base }}/actions/ngp-sync"><button class="btn">{{ icon('refresh') }} Follow NGP.re now</button></form>

@@ -29,6 +29,7 @@ class Scheduler:
     def start(self) -> None:
         threading.Thread(target=self._timer_loop, name="sceneshelf-timer", daemon=True).start()
         threading.Thread(target=self._watch_loop, name="sceneshelf-watch", daemon=True).start()
+        threading.Thread(target=self._live_loop, name="sceneshelf-live", daemon=True).start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -50,6 +51,18 @@ class Scheduler:
                 self.tick()
             except Exception:
                 log.exception("scheduler tick failed")
+            self._stop.wait(60)
+
+    def _live_loop(self) -> None:
+        """Every minute the newest pres, in a thread of its own so a slow answer delays nothing else."""
+        self._stop.wait(30)
+        while not self._stop.is_set():
+            s = self.app.settings
+            if s.predb_live and (s.ngp_key or s.predatabase_key):
+                try:
+                    self.app.live_predb()
+                except Exception:
+                    log.exception("live PreDB round failed")
             self._stop.wait(60)
 
     def tick(self) -> None:
