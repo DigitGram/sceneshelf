@@ -320,7 +320,8 @@ class SafeFS:
                 raise SafetyError(f"replace: {target} is not a plain file")
             if target.stat().st_size > MAX_REPLACE_BYTES:
                 raise SafetyError(f"replace: {target} is too large for a repair")
-            stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+            # Two releases with the same folder name, repaired in the same second, get their own backups.
+            stamp = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{uuid.uuid4().hex[:6]}"
             backup = backup_dir / folder.name / stamp / relname
             backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(target, backup)
