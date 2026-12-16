@@ -7,6 +7,7 @@
 {% endblock %}
 {% block content %}
 {% include "_page_tabs.html" %}
+<div class="note info">{{ icon('info') }}<span>A watch rule describes what you collect, for example all Black Metal in MP3 since 2020. SceneShelf compares it with the PreDB, shows how complete your collection is and puts what you lack on the wanted list. If you like, it also fetches those releases from Usenet.</span></div>
 <div class="grid two" style="margin-bottom:14px">
   {% for report in reports %}
   {% set pct = (report.coverage * 100)|round(1) %}
