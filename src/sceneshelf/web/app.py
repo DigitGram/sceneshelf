@@ -83,6 +83,29 @@ def _host_port(value: str, default: int | None) -> tuple[str | None, int | None]
     return parts.hostname, port or default
 
 
+class SecureCookie:
+    """The login cookie gets the Secure flag when the page was opened over HTTPS (also behind a
+    trusted proxy that says so), so it never travels over plain HTTP afterwards. Plain HTTP on the
+    LAN keeps working."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("scheme") != "https":
+            return await self.app(scope, receive, send)
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                headers = [(name, value + b"; secure" if name.lower() == b"set-cookie"
+                            and value.startswith(b"sceneshelf=") and b"secure" not in value.lower() else value)
+                           for name, value in message.get("headers", [])]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, secured)
+
+
 class BodyLimit:
     """Refuse a request body above its route's limit while it arrives (413).
 
@@ -336,6 +359,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="sceneshelf", same_site="lax",
                        max_age=30 * 86400)
+    app.add_middleware(SecureCookie)
     slack = 64 * 1024  # the form around the file
     app.add_middleware(BodyLimit, limits={"/predb/upload": 1024 ** 3 + slack, "/backups/upload": backups.MAX_UPLOAD + slack,
                                           "/predb-backups/upload": 16 * 1024 ** 3 + slack})
