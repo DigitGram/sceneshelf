@@ -23,6 +23,8 @@ import zipfile
 from pathlib import Path
 from typing import IO, Callable
 
+from . import i18n
+from .i18n import _
 from . import APP_NAME, __version__
 from .db import Database
 
@@ -47,7 +49,8 @@ def read_member(zf: zipfile.ZipFile, name: str, limit: int | None = None) -> byt
     """A file from a backup ZIP, refused when it would unpack to more than ``limit`` bytes."""
     size = zf.getinfo(name).file_size
     if size > (limit or UNPACKED_MAX.get(name, PART_MAX)):
-        raise BackupError(f"{name} in this backup would unpack to {size / 1e9:.1f} GB; that is no SceneShelf backup")
+        raise BackupError(_("%(name)s in this backup would unpack to %(size)s GB; that is no SceneShelf backup",
+                            name=name, size=i18n.decimal(size / 1e9, 1)))
     return zf.read(name)  # zipfile stops at the stated size, so the check holds
 
 
@@ -97,9 +100,9 @@ def manifest(data: bytes) -> dict:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             info = json.loads(read_member(zf, MANIFEST))
     except (zipfile.BadZipFile, KeyError, ValueError) as exc:
-        raise BackupError("this is not a SceneShelf backup") from exc
+        raise BackupError(_("this is not a SceneShelf backup")) from exc
     if not isinstance(info, dict) or info.get("app") != APP_NAME or not isinstance(info.get("schema"), int):
-        raise BackupError("this is not a SceneShelf backup")
+        raise BackupError(_("this is not a SceneShelf backup"))
     return info
 
 
@@ -107,20 +110,21 @@ def open_backup(data: bytes, current_schema: int) -> tuple[dict, sqlite3.Connect
     """Check a backup and open its database in memory; nothing is written anywhere."""
     info = manifest(data)
     if info["schema"] > current_schema:
-        raise BackupError(f"this backup comes from a newer SceneShelf ({info.get('version')}); update first")
+        raise BackupError(_("this backup comes from a newer SceneShelf (%(version)s); update first",
+                            version=info.get('version')))
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         try:
             payload = read_member(zf, DB_NAME)
         except KeyError as exc:
-            raise BackupError("the backup has no database in it") from exc
+            raise BackupError(_("the backup has no database in it")) from exc
     conn = sqlite3.connect(":memory:")
     try:
         conn.deserialize(payload)
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise BackupError("the database in the backup is damaged")
+            raise BackupError(_("the database in the backup is damaged"))
     except sqlite3.DatabaseError as exc:
         conn.close()
-        raise BackupError(f"the database in the backup cannot be read: {exc}") from exc
+        raise BackupError(_("the database in the backup cannot be read: %(exc)s", exc=exc)) from exc
     return info, conn
 
 
@@ -207,7 +211,8 @@ def write_predb(db_path: Path, handle: IO[bytes], progress: Progress | None = No
                     counts[table] += len(rows)
                     done += len(rows)
                     if progress:
-                        progress(done / everything, f"{done:,} of {everything:,} rows written")
+                        progress(done / everything, _("%(done)s of %(total)s rows written",
+                                                      done=done, total=everything))
             info = {"app": APP_NAME, "kind": "predb", "version": __version__, "schema": schema,
                     "created": int(time.time()), "tables": counts, "columns": columns, "state": state}
             zf.writestr(MANIFEST, json.dumps(info, indent=1))
@@ -221,9 +226,9 @@ def predb_manifest(zf: zipfile.ZipFile) -> dict:
     try:
         info = json.loads(read_member(zf, MANIFEST))
     except (KeyError, ValueError) as exc:
-        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+        raise BackupError(_("this is not a SceneShelf PreDB backup")) from exc
     if not isinstance(info, dict) or info.get("app") != APP_NAME or info.get("kind") != "predb":
-        raise BackupError("this is not a SceneShelf PreDB backup")
+        raise BackupError(_("this is not a SceneShelf PreDB backup"))
     return info
 
 
@@ -233,7 +238,7 @@ def read_predb_manifest(path: Path) -> dict:
         with zipfile.ZipFile(path) as zf:
             return predb_manifest(zf)
     except (OSError, zipfile.BadZipFile) as exc:
-        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+        raise BackupError(_("this is not a SceneShelf PreDB backup")) from exc
 
 
 # A pre from the backup that the PreDB lacks is added; a known one only gets what it lacks:
@@ -258,11 +263,12 @@ def merge_predb(db: Database, path: Path, current_schema: int, progress: Progres
     try:
         zf = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as exc:
-        raise BackupError("this is not a SceneShelf PreDB backup") from exc
+        raise BackupError(_("this is not a SceneShelf PreDB backup")) from exc
     with zf:
         info = predb_manifest(zf)
         if info.get("schema", 0) > current_schema:
-            raise BackupError(f"this backup comes from a newer SceneShelf ({info.get('version')}); update first")
+            raise BackupError(_("this backup comes from a newer SceneShelf (%(version)s); update first",
+                                version=info.get('version')))
         everything = max(1, sum(info.get("tables", {}).values()))
         conn = db.connect()
         gained: dict[str, int] = {}
@@ -294,7 +300,8 @@ def merge_predb(db: Database, path: Path, current_schema: int, progress: Progres
                             for row in rows])
                 done += len(rows)
                 if progress:
-                    progress(done / everything, f"{done:,} of {everything:,} rows read")
+                    progress(done / everything, _("%(done)s of %(total)s rows read",
+                                                  done=done, total=everything))
         # Cursors only where this install has none: a newer cursor here must not be set back.
         with db.tx() as tx:
             tx.executemany("INSERT OR IGNORE INTO settings(key, value) VALUES(?,?)",

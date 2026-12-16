@@ -52,33 +52,33 @@
 {%- elif name == 'eye' %}<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
 {%- endif %}</svg>
 {%- endmacro %}
-{% macro chip(value, cls=None) -%}<span class="chip {{ cls or value }}">{{ value|replace('_', ' ') }}</span>{%- endmacro %}
+{% macro chip(value, cls=None) -%}<span class="chip {{ cls or value }}">{{ value|replace('_', ' ')|t }}</span>{%- endmacro %}
 
 {# Nuke state of a pre row (nuked, reason, lifted): nuked, deleted, or nuked once and lifted since. #}
 {% macro nuke_chip(r, long=False) -%}
-{%- if r.nuked and r.reason == 'deleted' %}<span class="chip nk-del" data-tip="The pre was deleted (delpre)">{{ icon('trash') }}deleted</span>
-{%- elif r.nuked %}<span class="chip nk-nuke" {% if r.reason %}data-tip="Nuked: {{ r.reason }}"{% endif %}>{{ icon('nuke') }}nuked{% if long and r.reason %}: {{ r.reason|truncate(40) }}{% endif %}</span>
-{%- elif r.lifted is defined and r.lifted is not none %}<span class="chip nk-un" data-tip="Nuked once, unnuked since{% if r.lifted %}: {{ r.lifted }}{% endif %}">{{ icon('unnuke') }}unnuked</span>
+{%- if r.nuked and r.reason == 'deleted' %}<span class="chip nk-del" data-tip="{{ _("The pre was deleted (delpre)") }}">{{ icon('trash') }}{{ _("deleted") }}</span>
+{%- elif r.nuked %}<span class="chip nk-nuke" {% if r.reason %}data-tip="{{ _("Nuked: %(reason)s", reason=r.reason) }}"{% endif %}>{{ icon('nuke') }}{{ _("nuked") }}{% if long and r.reason %}: {{ r.reason|truncate(40) }}{% endif %}</span>
+{%- elif r.lifted is defined and r.lifted is not none %}<span class="chip nk-un" data-tip="{{ _("Nuked once, unnuked since") }}{% if r.lifted %}: {{ r.lifted }}{% endif %}">{{ icon('unnuke') }}{{ _("unnuked") }}</span>
 {%- endif %}
 {%- endmacro %}
 
 {# PROPER, DIRFIX and the like from the release name. #}
 {% macro tag_chips(name) -%}
-{%- for label, cls, ic, tip in name|scene_tags %}<span class="chip {{ cls }}" data-tip="{{ tip }}">{{ icon(ic) }}{{ label }}</span>{% endfor %}
+{%- for label, cls, ic, tip in name|scene_tags %}<span class="chip {{ cls }}" data-tip="{{ tip|t }}">{{ icon(ic) }}{{ label }}</span>{% endfor %}
 {%- endmacro %}
 
 {# Status of a release as a coloured pill; the check's own words are the tooltip. #}
 {% macro status_pill(status, detail='') -%}
-{%- set label = {'ok': 'OK', 'repaired': 'Repaired', 'attention': 'Needs attention', 'unverified': 'Partly verified', 'new': 'Not checked yet', 'error': 'Check failed', 'imported': 'Imported'}.get(status, status) -%}
+{%- set label = {'ok': _('OK'), 'repaired': _('Repaired'), 'attention': _('Needs attention'), 'unverified': _('Partly verified'), 'new': _('Not checked yet'), 'error': _('Check failed'), 'imported': _('Imported')}.get(status, status) -%}
 <span class="pill-status {{ status }}" {% if detail %}data-tip="{{ detail }}"{% endif %}>{% if status in ('ok', 'repaired') %}{{ icon('check') }}{% elif status in ('attention', 'error') %}{{ icon('alert') }}{% else %}{{ icon('info') }}{% endif %}{{ label }}</span>
 {%- endmacro %}
 
 {# a text field for one or several genres, with a button that opens the genre dialog #}
 {% macro genre_field(value, placeholder, of='', submit=False, required=False) -%}
-<span class="genre-field"><input type="text" name="genre" value="{{ value }}" placeholder="{{ placeholder }}" autocomplete="off" aria-label="Genre" {{ 'required' if required }}><button type="button" class="btn" data-genre-pick="{{ of }}" {{ 'data-submit' if submit }} data-tip="Choose from a list" aria-label="Choose genres from a list">{{ icon('list') }}</button></span>
+<span class="genre-field"><input type="text" name="genre" value="{{ value }}" placeholder="{{ placeholder }}" autocomplete="off" aria-label="{{ _("Genre") }}" {{ 'required' if required }}><button type="button" class="btn" data-genre-pick="{{ of }}" {{ 'data-submit' if submit }} data-tip="{{ _("Choose from a list") }}" aria-label="{{ _("Choose genres from a list") }}">{{ icon('list') }}</button></span>
 {%- endmacro %}
 
 {# the genres of a watch rule; a long list is cut short #}
 {% macro genre_chips(genres) -%}
-{% for g in genres[:6] %}<span class="chip genre">{{ g }}</span>{% endfor %}{% if genres|length > 6 %}<span class="chip" data-tip="{{ genres[6:]|join(', ') }}">+{{ genres|length - 6 }} more</span>{% endif %}
+{% for g in genres[:6] %}<span class="chip genre">{{ g }}</span>{% endfor %}{% if genres|length > 6 %}<span class="chip" data-tip="{{ genres[6:]|join(', ') }}">{{ _("+%(n)s more", n=genres|length - 6) }}</span>{% endif %}
 {%- endmacro %}

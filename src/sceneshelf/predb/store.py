@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
+from ..i18n import _
 from ..db import Database
 from ..scene import genres, nfo
 from . import timefix
@@ -75,9 +76,10 @@ def uncertain_reason(source: str | None, pretime: int | None) -> str | None:
     if not uncertain_hours(source, pretime):
         return None
     if timefix.unsure(pretime):
-        return "The sources disagree by a few hours on the pre times of these days, and none can be checked."
-    name = {"predbnet": "predb.net", "ngp": "NGP.re", "olddump": "an older dump"}.get(source or "", source)
-    return f"From {name}, whose times of these years can be off by a few hours. predataba.se replaces it."
+        return _("The sources disagree by a few hours on the pre times of these days, and none can be checked.")
+    name = {"predbnet": "predb.net", "ngp": "NGP.re", "olddump": _("an older dump")}.get(source or "", source)
+    return _("From %(name)s, whose times of these years can be off by a few hours. predataba.se replaces "
+             "it.", name=name)
 
 
 def api_ext_id(ext_id: str | None) -> str | None:
@@ -331,7 +333,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(done / total, f"{read:,} music pres read, {added:,} of them new")
+                progress(done / total, _("%(read)s music pres read, %(added)s of them new", read=read, added=added))
 
         for pre in dumps.iter_old_pres(path, sections, on_progress, start, on_chunk):
             read += 1
@@ -360,7 +362,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(done / total, "Comparing the list's days with the PreDB")
+                progress(done / total, _("Comparing the list's days with the PreDB"))
 
         for pre in dumps.iter_old_pres(path, sections, on_progress):
             counts = listed.setdefault(pre.pretime // 86400, [0, 0, 0])
@@ -399,7 +401,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(done / total, f"{count:,} music releases imported")
+                progress(done / total, _("%(count)s music releases imported", count=count))
 
         # One transaction per batch: progress stays visible, and a stopped import keeps what it has.
         for row in dumps.iter_predb(path, sections, on_progress, start, on_chunk):
@@ -433,7 +435,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(done / total, f"{found:,} genres read from NFOs")
+                progress(done / total, _("%(found)s genres read from NFOs", found=found))
 
         def flush() -> None:
             with self.db.tx() as conn:
@@ -479,7 +481,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(done / total, f"{count:,} files of music releases read")
+                progress(done / total, _("%(count)s files of music releases read", count=count))
 
         for predb_id, name, size in dumps.iter_files(path, ids, on_progress, start, on_chunk):
             batch.append((predb_id, name, size))
@@ -521,7 +523,7 @@ class PreStore:
 
         def on_progress(done: int, total: int) -> None:
             if progress and total:
-                progress(0.9 * done / total, f"{count:,} nukes of music releases read")
+                progress(0.9 * done / total, _("%(count)s nukes of music releases read", count=count))
 
         for row in dumps.iter_nukes(path, ids, on_progress):
             batch.append((row.id, row.predb_id, row.status, row.reason, row.network, row.ctime))
@@ -531,7 +533,7 @@ class PreStore:
         if batch:
             flush()
         if progress:
-            progress(0.95, "setting the nuke state of every pre from its history")
+            progress(0.95, _("setting the nuke state of every pre from its history"))
         return count, self.apply_nuke_state()
 
     def apply_nuke_state(self) -> int:
@@ -582,7 +584,7 @@ class PreStore:
 
         def on_page(page: int, found: int) -> None:
             if progress:
-                progress(0.0, f"{section}: page {page + 1}")
+                progress(0.0, _("%(section)s: page %(page)s", section=section, page=page + 1))
 
         for entry in client.latest(section, since, on_page=on_page):
             batch.append(entry)
@@ -608,7 +610,8 @@ class PreStore:
             nonlocal total
             total = total or found
             if progress:
-                progress(min(1.0, page * 25 / max(1, total)), f"{genre}: page {page + 1}")
+                progress(min(1.0, page * 25 / max(1, total)), _("%(genre)s: page %(page)s",
+                                                                genre=genre, page=page + 1))
 
         for entry in client.by_genre(genre, sections, since, on_page=on_page):
             batch.append(entry)
@@ -646,7 +649,8 @@ class PreStore:
                 found += 1
             self.db.execute("UPDATE pre SET nfo_tried=1 WHERE name=?", (row["name"],))
             if progress and index % 25 == 0:
-                progress(index / max(1, len(rows)), f"reading NFO genres ({index}/{len(rows)})")
+                progress(index / max(1, len(rows)), _("reading NFO genres (%(index)s/%(rows)s)",
+                                                      index=index, rows=len(rows)))
         return found
 
     def fresh_without_genre(self, sections: list[str], oldest: int, newest: int, limit: int) -> list:

@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "_logo.html" import logo %}
-{% block title %}Welcome{% endblock %}
+{% block title %}{% trans %}Welcome{% endtrans %}{% endblock %}
 {% block body %}
 <div class="auth">
   <form class="card" method="post" action="{{ base }}/setup">
-    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>first start</small></div></div>
-    <p class="small muted" style="margin-top:0">Create the account that protects this SceneShelf. You can change the password later in the settings.</p>
+    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>{% trans %}first start{% endtrans %}</small></div></div>
+    <p class="small muted" style="margin-top:0">{% trans %}Create the account that protects this SceneShelf. You can change the password later in the settings.{% endtrans %}</p>
     {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
-    <label class="field"><span>Username</span><input type="text" name="username" autocomplete="username" required autofocus></label>
-    <label class="field"><span>Password</span><input type="password" name="password" autocomplete="new-password" minlength="8" required><small>At least 8 characters.</small></label>
-    <button class="btn primary" style="width:100%;justify-content:center">Create account</button>
+    <label class="field"><span>{% trans %}Username{% endtrans %}</span><input type="text" name="username" autocomplete="username" required autofocus></label>
+    <label class="field"><span>{% trans %}Password{% endtrans %}</span><input type="password" name="password" autocomplete="new-password" minlength="8" required><small>{% trans %}At least 8 characters.{% endtrans %}</small></label>
+    <button class="btn primary" style="width:100%;justify-content:center">{% trans %}Create account{% endtrans %}</button>
   </form>
 </div>
 {% endblock %}

@@ -5,26 +5,26 @@
 {% block sub %}<span class="mono">{{ name }}</span>{% endblock %}
 {% block content %}
 <div class="card table-wrap">
-  <h2>Best matching folders <span class="hint">scored by artist, title, group and track count</span></h2>
+  <h2>{% trans %}Best matching folders{% endtrans %} <span class="hint">{% trans %}scored by artist, title, group and track count{% endtrans %}</span></h2>
   {% if candidates %}
   <table class="data">
-    <thead><tr><th>User</th><th>Folder</th><th>Format</th><th class="right">Files</th><th class="right">Size</th><th class="right">Score</th><th></th></tr></thead>
+    <thead><tr><th>{% trans %}User{% endtrans %}</th><th>{% trans %}Folder{% endtrans %}</th><th>{% trans %}Format{% endtrans %}</th><th class="right">{% trans %}Files{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th class="right">{% trans %}Score{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for c in candidates %}
     <tr>
-      <td class="nowrap">{{ c.username }}{% if c.free_slot %} <span class="chip ok">free slot</span>{% endif %}</td>
+      <td class="nowrap">{{ c.username }}{% if c.free_slot %} <span class="chip ok">{% trans %}free slot{% endtrans %}</span>{% endif %}</td>
       <td class="name">{{ c.folder|wrap }}</td>
-      <td class="nowrap">{% for f in c.formats %}<span class="chip {{ '' if f in ('MP3', 'FLAC') else 'attention' }}" {% if f not in ('MP3', 'FLAC') %}data-tip="Not MP3 or FLAC: SceneShelf never downloads such a folder on its own"{% endif %}>{{ f }}</span> {% endfor %}</td>
+      <td class="nowrap">{% for f in c.formats %}<span class="chip {{ '' if f in ('MP3', 'FLAC') else 'attention' }}" {% if f not in ('MP3', 'FLAC') %}data-tip="{{ _("Not MP3 or FLAC: SceneShelf never downloads such a folder on its own") }}"{% endif %}>{{ f }}</span> {% endfor %}</td>
       <td class="right">{{ c.files|length }}</td>
       <td class="right nowrap">{{ c.size|size }}</td>
       <td class="right">{{ '%.1f'|format(c.score) }}</td>
-      <td><form method="post" action="{{ base }}/soulseek/download"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="btn small primary">{{ icon('download') }} Download</button></form></td>
+      <td><form method="post" action="{{ base }}/soulseek/download"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="btn small primary">{{ icon('download') }} {% trans %}Download{% endtrans %}</button></form></td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% if req %}<p class="small muted">The folder you choose goes to <code>P2P/{{ req.artist }}/</code> in your library once slskd has it{% if req.keep_scene and req.source == 'both' %}, and to the trash folder when the scene release arrives{% endif %}.</p>{% endif %}
-  <p class="small muted">Soulseek folders are not always scene releases: look at the folder before you download it. SceneShelf does not treat them as verified.</p>
-  {% else %}<p class="empty">No results.</p>{% endif %}
+  {% if req %}<p class="small muted">{% trans artist=req.artist %}The folder you choose goes to <code>P2P/{{ artist }}/</code> in your library once slskd has it.{% endtrans %}{% if req.keep_scene and req.source == 'both' %} {% trans %}It moves to the trash folder when the scene release arrives.{% endtrans %}{% endif %}</p>{% endif %}
+  <p class="small muted">{% trans %}Soulseek folders are not always scene releases: look at the folder before you download it. SceneShelf does not treat them as verified.{% endtrans %}</p>
+  {% else %}<p class="empty">{% trans %}No results.{% endtrans %}</p>{% endif %}
 </div>
 {% endblock %}

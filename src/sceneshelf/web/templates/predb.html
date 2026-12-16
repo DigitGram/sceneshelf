@@ -2,9 +2,9 @@
 {% from "_macros.html" import genre_field, icon, nuke_chip, tag_chips %}
 {% block title %}PreDB{% endblock %}
 {% block heading %}PreDB{% endblock %}
-{% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
+{% block sub %}{% trans pre=stats.pre|num, pre_genre=stats.pre_genre|num %}{{ pre }} music releases, {{ pre_genre }} with a genre{% endtrans %}{% endblock %}
 {% block actions %}
-<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }} {% if not settings.predatabase_key %}data-tip="Needs a predataba.se API key"{% endif %}>{{ icon('refresh') }} Sync now</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }} {% if not settings.predatabase_key %}data-tip="{{ _("Needs a predataba.se API key") }}"{% endif %}>{{ icon('refresh') }} {% trans %}Sync now{% endtrans %}</button></form>
 {% endblock %}
 {% block content %}
 {% include "_page_tabs.html" %}
@@ -13,39 +13,40 @@
 <form method="get" class="card filters" action="{{ base }}/predb">
   <div class="filter-main">
     <label class="search-box">{{ icon('search') }}
-      <input type="search" name="q" value="{{ f.q }}" placeholder="Artist, title, group … e.g. mgla excuse" autofocus></label>
-    <button class="btn primary">Search</button>
-    {% if f.active %}<a class="btn" href="{{ base }}/predb">Clear</a>{% endif %}
+      <input type="search" name="q" value="{{ f.q }}" placeholder="{{ _("Artist, title, group … e.g. mgla excuse") }}" autofocus></label>
+    <button class="btn primary">{% trans %}Search{% endtrans %}</button>
+    {% if f.active %}<a class="btn" href="{{ base }}/predb">{% trans %}Clear{% endtrans %}</a>{% endif %}
   </div>
   <div class="filter-grid">
-    <div class="genre"><span>Genre</span>{{ genre_field(f.genre, 'any, or several: House, Black Metal', submit=True) }}</div>
-    <label><span>Genre known</span><select name="no_genre">
-      <option value="">all</option><option value="1" {{ 'selected' if f.no_genre }}>only unknown</option></select></label>
-    <label><span>Section</span><select name="section"><option value="">all</option>
-      {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{{ sec }}{{ ' and subsections' if '-' not in sec }}</option>{% endfor %}</select></label>
-    <label><span>Group</span><input type="text" name="group" value="{{ f.group }}" placeholder="any"></label>
-    <label data-tip="A whole month in one click, instead of From and To"><span>Month</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
-    <div class="range"><span>From – to</span><div class="range-inputs">
-      <input type="date" name="from" aria-label="From" value="{{ '' if month else f.date_from }}"><span class="dash" aria-hidden="true">–</span>
-      <input type="date" name="to" aria-label="To" value="{{ '' if month else f.date_to }}"></div></div>
-    <label><span>Nukes</span><select name="nuked">
-      <option value="">all</option><option value="no" {{ 'selected' if f.nuked == 'no' }}>hide nuked</option><option value="yes" {{ 'selected' if f.nuked == 'yes' }}>only nuked</option></select></label>
-    <label><span>In your library</span><select name="have">
-      <option value="">all</option><option value="no" {{ 'selected' if f.have == 'no' }}>missing</option><option value="yes" {{ 'selected' if f.have == 'yes' }}>owned</option></select></label>
+    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{{ genre_field(f.genre, _('any, or several: House, Black Metal'), submit=True) }}</div>
+    <label><span>{% trans %}Genre known{% endtrans %}</span><select name="no_genre">
+      <option value="">{% trans %}all{% endtrans %}</option><option value="1" {{ 'selected' if f.no_genre }}>{% trans %}only unknown{% endtrans %}</option></select></label>
+    <label><span>{% trans %}Section{% endtrans %}</span><select name="section"><option value="">{% trans %}all{% endtrans %}</option>
+      {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{% if '-' in sec %}{{ sec }}{% else %}{% trans %}{{ sec }} and subsections{% endtrans %}{% endif %}</option>{% endfor %}</select></label>
+    <label><span>{% trans %}Group{% endtrans %}</span><input type="text" name="group" value="{{ f.group }}" placeholder="{{ _("any") }}"></label>
+    <label data-tip="{{ _("A whole month in one click, instead of From and To") }}"><span>{% trans %}Month{% endtrans %}</span><input type="month" name="month" value="{{ month }}" onchange="this.form.from.value='';this.form.to.value='';this.form.submit()"></label>
+    <div class="range"><span>{% trans %}From – to{% endtrans %}</span><div class="range-inputs">
+      <input type="date" name="from" aria-label="{{ _("From") }}" value="{{ '' if month else f.date_from }}"><span class="dash" aria-hidden="true">–</span>
+      <input type="date" name="to" aria-label="{{ _("To") }}" value="{{ '' if month else f.date_to }}"></div></div>
+    <label><span>{% trans %}Nukes{% endtrans %}</span><select name="nuked">
+      <option value="">{% trans %}all{% endtrans %}</option><option value="no" {{ 'selected' if f.nuked == 'no' }}>{% trans %}hide nuked{% endtrans %}</option><option value="yes" {{ 'selected' if f.nuked == 'yes' }}>{% trans %}only nuked{% endtrans %}</option></select></label>
+    <label><span>{% trans %}In your library{% endtrans %}</span><select name="have">
+      <option value="">{% trans %}all{% endtrans %}</option><option value="no" {{ 'selected' if f.have == 'no' }}>{% trans %}missing{% endtrans %}</option><option value="yes" {{ 'selected' if f.have == 'yes' }}>{% trans %}owned{% endtrans %}</option></select></label>
   </div>
   {% if facets.popular %}
-  <div class="genre-chips"><span class="chips-label">Popular</span>
+  <div class="genre-chips"><span class="chips-label">{% trans %}Popular{% endtrans %}</span>
     {% for g in facets.popular %}<a class="chip genre {{ 'on' if f.genre|lower == g|lower }}" href="?genre={{ g|urlquote }}">{{ g }}</a>{% endfor %}
   </div>
   {% endif %}
 </form>
 
 {% if unknown %}
-<div class="note info">{{ icon('info') }}<span>{{ "{:,}".format(unknown) }} release{{ 's' if unknown != 1 }} that match{{ 'es' if unknown == 1 }} the other filters {{ 'has' if unknown == 1 else 'have' }} no genre yet, so the genre filter cannot find {{ 'it' if unknown == 1 else 'them' }}. <a href="?{% for k, v in params.items() if k != 'genre' %}{{ k }}={{ v|urlquote }}&amp;{% endfor %}no_genre=1">Show {{ 'it' if unknown == 1 else 'them' }}</a>. Genres come from the NFOs; comparing these days with m2v.ru (PreDB → Sources) can fill many of them in.</span></div>
+<div class="note info">{{ icon('info') }}<span>{% trans count=unknown, n=unknown|num %}{{ n }} release that matches the other filters has no genre yet, so the genre filter cannot find it.{% pluralize count %}{{ n }} releases that match the other filters have no genre yet, so the genre filter cannot find them.{% endtrans %}
+  <a href="?{% for k, v in params.items() if k != 'genre' %}{{ k }}={{ v|urlquote }}&amp;{% endfor %}no_genre=1">{% trans %}Show them{% endtrans %}</a>. {% trans %}Genres come from the NFOs; comparing these days with m2v.ru (PreDB → Sources) can fill many of them in.{% endtrans %}</span></div>
 {% endif %}
 
 {% if not index_ready %}
-<div class="note info">{{ icon('info') }}<span>The search index is still being built in the background. Name searches work, but slowly, until it is ready.</span></div>
+<div class="note info">{{ icon('info') }}<span>{% trans %}The search index is still being built in the background. Name searches work, but slowly, until it is ready.{% endtrans %}</span></div>
 {% endif %}
 
 {% if days %}
@@ -56,13 +57,13 @@
     <tbody>
     {% for r in day.rows %}
     <tr class="{{ 'nuked' if r.nuked }} {{ 'owned' if r.owned_id }}">
-      <td class="clock">{% if r.source == 'nfodbru' %}<span class="approx" data-tip="From nfodb.ru: the day the NFO was listed, not the exact pre time. Some of its names differ from the scene name.">day</span>{% elif r.source == 'daylist' %}<span class="approx" data-tip="From an older day list: the day of the pre, not its time.">day</span>{% elif r.source == 'm2v' %}<span class="approx" data-tip="From m2v.ru: the day of the pre, not its time. m2v.ru's days do not end at midnight UTC, so the day can be off by one.">day</span>{% elif uncertain_reason(r.source, r.pretime) %}<span class="approx" data-tip="{{ uncertain_reason(r.source, r.pretime) }}">{{ r.clock }}</span>{% else %}{{ r.clock }}{% endif %}</td>
+      <td class="clock">{% if r.source == 'nfodbru' %}<span class="approx" data-tip="{{ _("From nfodb.ru: the day the NFO was listed, not the exact pre time. Some of its names differ from the scene name.") }}">{% trans %}day{% endtrans %}</span>{% elif r.source == 'daylist' %}<span class="approx" data-tip="{{ _("From an older day list: the day of the pre, not its time.") }}">{% trans %}day{% endtrans %}</span>{% elif r.source == 'm2v' %}<span class="approx" data-tip="{{ _("From m2v.ru: the day of the pre, not its time. m2v.ru's days do not end at midnight UTC, so the day can be off by one.") }}">{% trans %}day{% endtrans %}</span>{% elif uncertain_reason(r.source, r.pretime) %}<span class="approx" data-tip="{{ uncertain_reason(r.source, r.pretime) }}">{{ r.clock }}</span>{% else %}{{ r.clock }}{% endif %}</td>
       <td class="sec"><a class="chip sec" href="?section={{ r.section|urlquote }}">{{ r.section or '–' }}</a></td>
       <td class="name"><button type="button" class="link nfo-open" data-nfo="{{ base }}/predb/nfo/{{ r.id }}">{{ r.name|wrap }}</button>
         {{ tag_chips(r.name) }}{{ nuke_chip(r, long=True) }}</td>
       <td class="genre">{% if r.genre %}<a class="chip genre" href="?genre={{ r.genre|urlquote }}">{{ r.genre }}</a>{% endif %}</td>
-      <td class="meta">{% if r.size %}{{ r.size }} MB{% endif %}{% if r.size and r.files %}, {% endif %}{% if r.files %}{{ r.files }} files{% endif %}</td>
-      <td class="state">{% if r.owned_id %}<a class="have" href="{{ base }}/release/{{ r.owned_id }}" data-tip="In your library" aria-label="In your library">{{ icon('check') }}</a>{% endif %}</td>
+      <td class="meta">{% if r.size %}{{ r.size|num }} MB{% endif %}{% if r.size and r.files %}, {% endif %}{% if r.files %}{% trans n=r.files %}{{ n }} file{% pluralize %}{{ n }} files{% endtrans %}{% endif %}</td>
+      <td class="state">{% if r.owned_id %}<a class="have" href="{{ base }}/release/{{ r.owned_id }}" data-tip="{{ _("In your library") }}" aria-label="{{ _("In your library") }}">{{ icon('check') }}</a>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
@@ -70,12 +71,12 @@
   {% endfor %}
 </div>
 <div class="row pager">
-  {% if page > 1 %}<a class="btn" href="?{{ params|urlencode }}&page={{ page - 1 }}">← Newer</a>{% endif %}
-  <span class="spacer"></span><span class="muted small">Page {{ page }}</span><span class="spacer"></span>
-  {% if has_more %}<a class="btn" href="?{{ params|urlencode }}&page={{ page + 1 }}">Older →</a>{% endif %}
+  {% if page > 1 %}<a class="btn" href="?{{ params|urlencode }}&page={{ page - 1 }}">{% trans %}← Newer{% endtrans %}</a>{% endif %}
+  <span class="spacer"></span><span class="muted small">{% trans %}Page {{ page }}{% endtrans %}</span><span class="spacer"></span>
+  {% if has_more %}<a class="btn" href="?{{ params|urlencode }}&page={{ page + 1 }}">{% trans %}Older →{% endtrans %}</a>{% endif %}
 </div>
 {% else %}
-<div class="card"><p class="empty">{% if f.active %}Nothing matches these filters.{% elif not stats.pre %}The PreDB is empty. Import a dump or add a source under <a href="{{ base }}/predb/sources">Sources & import</a>.{% else %}Nothing here yet.{% endif %}</p></div>
+<div class="card"><p class="empty">{% if f.active %}{% trans %}Nothing matches these filters.{% endtrans %}{% elif not stats.pre %}{% trans %}The PreDB is empty. Import a dump or add a source under <a href="{{ base }}/predb/sources">Sources &amp; import</a>.{% endtrans %}{% else %}{% trans %}Nothing here yet.{% endtrans %}{% endif %}</p></div>
 {% endif %}
 
 {% endblock %}

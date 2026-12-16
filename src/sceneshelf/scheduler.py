@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import _
 from .core import SceneShelf
 
 log = logging.getLogger(__name__)
@@ -69,38 +70,38 @@ class Scheduler:
         app, s = self.app, self.app.settings
         if self._due("check", s.check_interval_hours):
             self._mark("check")
-            app.jobs.submit("check", "Scheduled health check",
+            app.jobs.submit("check", _("Scheduled health check"),
                             lambda job: app.check_all(job, older_than_hours=s.check_interval_hours * 7))
         if s.srrdb_recheck and self._due("srrdb-recheck", 24):
             self._mark("srrdb-recheck")
-            app.jobs.submit("srrdb-recheck", "Compare with srrdb", app.srrdb_recheck)
+            app.jobs.submit("srrdb-recheck", _("Compare with srrdb"), app.srrdb_recheck)
         if s.predatabase_key and self._due("predb", s.predb_sync_hours):
             self._mark("predb")
-            app.jobs.submit("predb-sync", "Sync predataba.se", app.sync_predb)
+            app.jobs.submit("predb-sync", _("Sync predataba.se"), app.sync_predb)
         if s.ngp_key and self._due("ngp", s.predb_sync_hours):
             self._mark("ngp")
-            app.jobs.submit("ngp-sync", "Follow NGP.re", app.sync_ngp)
+            app.jobs.submit("ngp-sync", _("Follow NGP.re"), app.sync_ngp)
         if s.m2v_enabled and self._due("m2v", s.predb_sync_hours):
             self._mark("m2v")
-            app.jobs.submit("m2v-sync", "Follow m2v.ru", app.sync_m2v)
+            app.jobs.submit("m2v-sync", _("Follow m2v.ru"), app.sync_m2v)
         if self._due("missing", s.missing_interval_hours):
             self._mark("missing")
-            app.jobs.submit("missing", "Refresh wanted list", app.refresh_missing)
+            app.jobs.submit("missing", _("Refresh wanted list"), app.refresh_missing)
         if self._due("requests", 1) and app.db.scalar("SELECT 1 FROM requests WHERE state != 'done' LIMIT 1"):
             self._mark("requests")
-            app.jobs.submit("requests", "Look after requests", app.check_requests)
+            app.jobs.submit("requests", _("Look after requests"), app.check_requests)
         if s.discover and self._due("discover", 24):
             self._mark("discover")
-            app.jobs.submit("discover", "Look up upcoming releases", app.refresh_discover)
+            app.jobs.submit("discover", _("Look up upcoming releases"), app.refresh_discover)
         if s.backup_daily and self._due("backup", 24):
             self._mark("backup")
-            app.jobs.submit("backup", "Back up SceneShelf's data", lambda job: app.create_backup("daily", job))
+            app.jobs.submit("backup", _("Back up SceneShelf's data"), lambda job: app.create_backup("daily", job))
         if s.backup_predb_weekly and self._due("predb-backup", 7 * 24):
             self._mark("predb-backup")
-            app.jobs.submit("predb-backup", "Back up the PreDB", app.create_predb_backup)
+            app.jobs.submit("predb-backup", _("Back up the PreDB"), app.create_predb_backup)
         if self._due("housekeeping", 24):
             self._mark("housekeeping")
-            app.jobs.submit("housekeeping", "Tidy up SceneShelf's own data", app.housekeeping)
+            app.jobs.submit("housekeeping", _("Tidy up SceneShelf's own data"), app.housekeeping)
         self._flush_inbox()
 
     # -- inbox -------------------------------------------------------------------
@@ -117,7 +118,7 @@ class Scheduler:
                 del self._pending[folder]
         for folder in ready:
             if folder.is_dir():
-                self.app.jobs.submit("import", f"Import {folder.name}",
+                self.app.jobs.submit("import", _("Import %(name)s", name=folder.name),
                                      lambda job, f=folder: self.app.import_folder(f, job), key=str(folder),
                                      args={"folder": str(folder)})
 

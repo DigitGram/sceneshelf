@@ -25,6 +25,7 @@ from typing import Iterator
 
 import httpx
 
+from ..i18n import _
 from ..scene import nfo as nfo_text
 from ..predb import timefix
 from . import http
@@ -86,11 +87,11 @@ class PreDatabase:
             params["page_id"] = page_id
         response = self._http.get(f"{BASE}/search", params=params)
         if response.status_code in (401, 403):
-            raise PreDatabaseError("predataba.se rejected the API key")
+            raise PreDatabaseError(_("predataba.se rejected the API key"))
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
-            raise PreDatabaseError(f"unexpected answer: {str(data)[:120]}")
+            raise PreDatabaseError(_("unexpected answer: %(data)s", data=str(data)[:120]))
         entries = [self._entry(i) for i in data.get("results") or []]
         return entries, data.get("next_page_id") or None, int(data.get("found") or 0)
 
@@ -123,7 +124,7 @@ class PreDatabase:
         """The pre of a release name. Other pre lists sometimes drop the brackets of a scene name
         (NGP.re lists ``Artist-Title_Live`` for ``Artist-Title_(Live)``), so a single match that
         differs only in brackets counts as well."""
-        entries, _, _ = self.search([name])
+        entries, _a, _b = self.search([name])
         low = name.lower()
         exact = next((e for e in entries if e.name.lower() == low), None)
         if exact:
@@ -138,7 +139,7 @@ class PreDatabase:
 
     def nfo_bytes(self, ext_id: str) -> bytes | None:
         """The NFO file as it was released (exact bytes, so its CRC can be checked)."""
-        rel_id, _, rel_hash = ext_id.partition(":")
+        rel_id, _unused, rel_hash = ext_id.partition(":")
         try:
             response = self._http.get(f"{BASE}/nfo/{rel_id}/{rel_hash}")
         except httpx.HTTPError:
@@ -150,11 +151,11 @@ class PreDatabase:
     def validate_key(self) -> tuple[bool, str]:
         """predataba.se answers filters only for a valid key, so test with one."""
         if not self.has_key:
-            return False, "no API key set"
+            return False, _("no API key set")
         try:
-            entries, _, found = self.search(["section:flac"])
+            entries, _unused, found = self.search(["section:flac"])
         except (httpx.HTTPError, PreDatabaseError) as exc:
             return False, str(exc)
         if entries and all(e.section.startswith("FLAC") for e in entries):
-            return True, f"key works ({found:,} FLAC releases)"
-        return False, "predataba.se ignored the filter; the key is not accepted"
+            return True, _("key works (%(found)s FLAC releases)", found=found)
+        return False, _("predataba.se ignored the filter; the key is not accepted")

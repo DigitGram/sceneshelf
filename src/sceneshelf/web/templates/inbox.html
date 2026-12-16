@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon %}
-{% block title %}Inbox – Library{% endblock %}
-{% block heading %}Library{% endblock %}
+{% block title %}{% trans %}Inbox – Library{% endtrans %}{% endblock %}
+{% block heading %}{% trans %}Library{% endtrans %}{% endblock %}
 {% block sub %}{{ settings.inbox_paths|join(', ') }}{% endblock %}
 {% block actions %}
-<form class="inline" method="post" action="{{ base }}/actions/inbox"><button class="btn primary">{{ icon('inbox') }} Import now</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/inbox"><button class="btn primary">{{ icon('inbox') }} {% trans %}Import now{% endtrans %}</button></form>
 {% endblock %}
 {% block content %}
 {% include "_page_tabs.html" %}
 <div class="card" style="margin-bottom:14px">
   <p class="small" style="margin:0">
-    {% if settings.inbox_watch %}<span class="chip ok">watching</span> New folders are imported once they have been quiet for {{ settings.inbox_settle_seconds }} s{% if settings.inbox_require_complete %} and their audio files check out{% endif %}.
-    {% else %}<span class="chip">not watching</span> Turn on watching in the settings, or import by hand.{% endif %}
-    Transfer mode: <b>{{ settings.transfer_mode }}</b>{% if settings.transfer_mode == 'auto' %} (a hardlink when inbox and library are on the same volume; if not, the torrent client moves the torrent, or SceneShelf copies the folder){% endif %}.
+    {% if settings.inbox_watch %}<span class="chip ok">{% trans %}watching{% endtrans %}</span> {% if settings.inbox_require_complete %}{% trans seconds=settings.inbox_settle_seconds %}New folders are imported once they have been quiet for {{ seconds }} s and their audio files check out.{% endtrans %}{% else %}{% trans seconds=settings.inbox_settle_seconds %}New folders are imported once they have been quiet for {{ seconds }} s.{% endtrans %}{% endif %}
+    {% else %}<span class="chip">{% trans %}not watching{% endtrans %}</span> {% trans %}Turn on watching in the settings, or import by hand.{% endtrans %}{% endif %}
+    {% trans mode=settings.transfer_mode|t %}Transfer mode: <b>{{ mode }}</b>{% endtrans %}{% if settings.transfer_mode == 'auto' %} {% trans %}(a hardlink when inbox and library are on the same volume; if not, the torrent client moves the torrent, or SceneShelf copies the folder){% endtrans %}{% endif %}.
   </p>
 </div>
 <div class="card table-wrap" style="padding:4px 8px">
   <table class="data">
-    <thead><tr><th>Folder</th><th>Genre</th><th>Pre</th><th>Status</th><th>Seen</th></tr></thead>
+    <thead><tr><th>{% trans %}Folder{% endtrans %}</th><th>{% trans %}Genre{% endtrans %}</th><th>{% trans %}Pre{% endtrans %}</th><th>{% trans %}Status{% endtrans %}</th><th>{% trans %}Seen{% endtrans %}</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr>
@@ -28,7 +28,7 @@
       <td class="nowrap small muted">{{ r.seen_at|ago }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="5" class="empty">The inbox is empty.</td></tr>
+    <tr><td colspan="5" class="empty">{% trans %}The inbox is empty.{% endtrans %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

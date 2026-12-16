@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Discover{% endblock %}
-{% block heading %}Discover{% endblock %}
-{% block sub %}what comes out soon and what the scene just released{% endblock %}
-{% block actions %}{% if not off %}<form class="inline" method="post" action="{{ base }}/actions/discover"><button class="btn" data-tip="{% if age is not none %}Last looked up {{ (age // 3600) ~ ' hours' if age >= 3600 else 'less than an hour' }} ago. {% endif %}SceneShelf looks again once a day by itself.">{{ icon('refresh') }} Look up again</button></form>{% endif %}{% endblock %}
+{% block title %}{% trans %}Discover{% endtrans %}{% endblock %}
+{% block heading %}{% trans %}Discover{% endtrans %}{% endblock %}
+{% block sub %}{% trans %}what comes out soon and what the scene just released{% endtrans %}{% endblock %}
+{% block actions %}{% if not off %}<form class="inline" method="post" action="{{ base }}/actions/discover"><button class="btn" data-tip="{% if age is not none %}{% if age < 3600 %}{% trans %}Last looked up less than an hour ago.{% endtrans %}{% else %}{% trans n=age // 3600 %}Last looked up {{ n }} hour ago.{% pluralize %}Last looked up {{ n }} hours ago.{% endtrans %}{% endif %} {% endif %}{% trans %}SceneShelf looks again once a day by itself.{% endtrans %}">{{ icon('refresh') }} {% trans %}Look up again{% endtrans %}</button></form>{% endif %}{% endblock %}
 {% block content %}
 {% if off %}
-<div class="card"><p class="empty">The Discover page is turned off. Turn it on under <a href="{{ base }}/settings/general">Settings → General</a>.</p></div>
+<div class="card"><p class="empty">{% trans %}The Discover page is turned off. Turn it on under <a href="{{ base }}/settings/general">Settings → General</a>.{% endtrans %}</p></div>
 {% else %}
-<nav class="genre-pills" aria-label="Genre">
-  <a href="{{ base }}/discover" class="{{ 'on' if not genre }}">{{ icon('heart') }} Your genres</a>
+<nav class="genre-pills" aria-label="{{ _("Genre") }}">
+  <a href="{{ base }}/discover" class="{{ 'on' if not genre }}">{{ icon('heart') }} {% trans %}Your genres{% endtrans %}</a>
   {% for g in top %}<a href="{{ base }}/discover?genre={{ g|urlquote }}" class="{{ 'on' if genre == g }}">{{ g }}</a>{% endfor %}
   {% if genre and genre not in top %}<a class="on" href="{{ base }}/discover?genre={{ genre|urlquote }}">{{ genre }}</a>{% endif %}
 </nav>
-{% if waiting %}<div class="flash ok">{{ icon('clock') }} SceneShelf is looking up upcoming releases at MusicBrainz{% if found %}: {{ "{:,}".format(found) }} so far{% endif %}. This takes a minute, or longer when MusicBrainz is busy; the lists fill up as it goes.</div>{% endif %}
+{% if waiting %}<div class="flash ok">{{ icon('clock') }} {% if found %}{% trans found=found|num %}SceneShelf is looking up upcoming releases at MusicBrainz: {{ found }} so far.{% endtrans %}{% else %}{% trans %}SceneShelf is looking up upcoming releases at MusicBrainz.{% endtrans %}{% endif %} {% trans %}This takes a minute, or longer when MusicBrainz is busy; the lists fill up as it goes.{% endtrans %}</div>{% endif %}
 {% for shelf in shelves %}
   {% include "_shelf.html" %}
   {% if loop.first and chart %}<div data-load="{{ base }}/discover/chart/{{ chart[0] }}?label={{ chart[1]|urlquote }}"></div>{% endif %}
 {% endfor %}
-<p class="small muted">Upcoming releases come from MusicBrainz, charts and covers from Deezer, the Cover Art Archive and Apple's iTunes search. SceneShelf fetches them itself, so your browser never contacts these sites.</p>
+<p class="small muted">{% trans %}Upcoming releases come from MusicBrainz, charts and covers from Deezer, the Cover Art Archive and Apple's iTunes search. SceneShelf fetches them itself, so your browser never contacts these sites.{% endtrans %}</p>
 {% endif %}
 {% endblock %}

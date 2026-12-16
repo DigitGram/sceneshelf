@@ -4,8 +4,8 @@
     <h2>{{ shelf.title }}{% if shelf.items %} <span class="n">{{ shelf.items|length }}</span>{% endif %}</h2>
     <span class="hint">{{ shelf.hint }}</span>
     {% if shelf.items|length > 5 %}<span class="shelf-nav">
-      <button type="button" class="icon-btn" data-scroll="-1" aria-label="Scroll back">&#8249;</button>
-      <button type="button" class="icon-btn" data-scroll="1" aria-label="Scroll on">&#8250;</button></span>{% endif %}
+      <button type="button" class="icon-btn" data-scroll="-1" aria-label="{{ _("Scroll back") }}">&#8249;</button>
+      <button type="button" class="icon-btn" data-scroll="1" aria-label="{{ _("Scroll on") }}">&#8250;</button></span>{% endif %}
   </div>
   {% if shelf.items %}
   <div class="shelf-row">
@@ -19,10 +19,10 @@
         {% if shelf.key == 'chart' %}<span class="cc-src rank">#{{ loop.index }}</span>
         {% elif i.name %}{% if i.kind %}<span class="cc-src src-{{ i.kind|lower }}">{{ i.kind }}</span>{% endif %}
         {% elif i.date %}<span class="cc-src date">{{ i.date|short_date }}</span>{% endif %}
-        {% if i.yours and shelf.key != 'yours' %}<span class="cc-dot yours" data-tip="An artist in your library">{{ icon('heart') }}</span>{% endif %}
+        {% if i.yours and shelf.key != 'yours' %}<span class="cc-dot yours" data-tip="{{ _("An artist in your library") }}">{{ icon('heart') }}</span>{% endif %}
       </a>
-      {% if i.name %}<form method="post" action="{{ base }}/wanted/add" class="cc-want"><input type="hidden" name="name" value="{{ i.name }}"><button class="btn small" data-tip="Add {{ i.name }} to the wanted list">{{ icon('plus') }} Want</button></form>
-      {% elif i.artist and i.title %}<form method="post" action="{{ base }}/requests" class="cc-want"><input type="hidden" name="artist" value="{{ i.artist }}"><input type="hidden" name="title" value="{{ i.title }}"><input type="hidden" name="source" value="both"><input type="hidden" name="format" value="MP3"><input type="hidden" name="keep_scene" value="1"><button class="btn small" data-tip="Request it: SceneShelf fetches it as soon as it is out, from the scene or Soulseek">{{ icon('requests') }} Request</button></form>{% endif %}
+      {% if i.name %}<form method="post" action="{{ base }}/wanted/add" class="cc-want"><input type="hidden" name="name" value="{{ i.name }}"><button class="btn small" data-tip="{{ _("Add %(name)s to the wanted list", name=i.name) }}">{{ icon('plus') }} {% trans %}Want{% endtrans %}</button></form>
+      {% elif i.artist and i.title %}<form method="post" action="{{ base }}/requests" class="cc-want"><input type="hidden" name="artist" value="{{ i.artist }}"><input type="hidden" name="title" value="{{ i.title }}"><input type="hidden" name="source" value="both"><input type="hidden" name="format" value="MP3"><input type="hidden" name="keep_scene" value="1"><button class="btn small" data-tip="{{ _("Request it: SceneShelf fetches it as soon as it is out, from the scene or Soulseek") }}">{{ icon('requests') }} {% trans %}Request{% endtrans %}</button></form>{% endif %}
       <div class="cc-text">
         <b title="{{ i.title }}">{{ i.title }}</b>
         <span>{{ i.artist }}</span>

@@ -27,6 +27,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import BinaryIO
 
+from ..i18n import _
+
 SIG_SIZE = 256
 APP_NAME = "SceneShelf ReSample"
 _U16 = struct.Struct("<H")
@@ -103,7 +105,7 @@ def layout(stream: BinaryIO) -> list[Block]:
             chunk = stream.read(end - max(0, end - 5100))
             index = chunk.find(b"LYRICSBEGIN")
             if index == -1:
-                raise SrsError("Lyrics3 tag without its start")
+                raise SrsError(_("Lyrics3 tag without its start"))
             start = end - len(chunk) + index
             blocks.append(Block("LYRICS", start, end - start))
             end = start
@@ -115,7 +117,7 @@ def layout(stream: BinaryIO) -> list[Block]:
             blocks.append(Block(f"APE{version}", start, end - start))
             end = start
     if end < begin:
-        raise SrsError("tags overlap; not a usable MP3")
+        raise SrsError(_("tags overlap; not a usable MP3"))
     stream.seek(begin)
     marker = stream.read(4)
     if marker[:3] == b"SRS":
@@ -124,16 +126,16 @@ def layout(stream: BinaryIO) -> list[Block]:
             stream.seek(pos)
             raw = stream.read(8)
             if len(raw) < 8:
-                raise SrsError("truncated SRS block")
+                raise SrsError(_("truncated SRS block"))
             size = _U32.unpack(raw[4:])[0]
             if size < 8 or pos + size > end:
-                raise SrsError("broken SRS block")
+                raise SrsError(_("broken SRS block"))
             blocks.append(Block(raw[:4].decode("ascii", "replace"), pos, size))
             pos += size
     else:
         if len(marker) < 2 or (_U16.unpack(marker[1::-1])[0] & 0xFFE0) != 0xFFE0:
             # pyReScene finds a later ID3v2 tag here; SceneShelf leaves such files alone.
-            raise SrsError("audio does not start with an MP3 frame")
+            raise SrsError(_("audio does not start with an MP3 frame"))
         blocks.append(Block("MP3", begin, end - begin))
     blocks.sort(key=lambda b: b.start)
     return blocks
@@ -216,7 +218,7 @@ def create_mp3(path: str | os.PathLike, with_fingerprint: bool = True) -> bytes:
         blocks = layout(stream)
         audio = next((b for b in blocks if b.kind == "MP3"), None)
         if audio is None:
-            raise SrsError("no audio data")
+            raise SrsError(_("no audio data"))
         crc = 0
         stream.seek(0)
         while chunk := stream.read(1 << 20):
@@ -255,7 +257,7 @@ def read(data: bytes) -> Srs:
             parts.append(None)
         elif block.kind == "SRST":
             if info is None:
-                raise SrsError("track block before the file block")
+                raise SrsError(_("track block before the file block"))
             body = raw[8:]
             flags = _U16.unpack_from(body, 0)[0]
             pos = 4 + (2 if flags & _BIG_TRACK_NUMBER else 0)
@@ -274,11 +276,11 @@ def read(data: bytes) -> Srs:
                 fp_len = _U32.unpack_from(raw, 12)[0]
                 info.fingerprint = raw[16:16 + fp_len]
         elif block.kind.startswith("SRS"):
-            raise SrsError(f"unknown SRS block {block.kind}")
+            raise SrsError(_("unknown SRS block %(kind)s", kind=block.kind))
         else:
             parts.append(raw)
     if info is None or not info.data_length:
-        raise SrsError("not an MP3 SRS")
+        raise SrsError(_("not an MP3 SRS"))
     info.parts = parts
     return info
 
@@ -305,7 +307,7 @@ def rebuild(info: Srs, path: str | os.PathLike) -> Iterator[bytes]:
     with open(path, "rb") as stream:
         audio = next(b for b in layout(stream) if b.kind == "MP3")
         if audio.size != info.data_length:
-            raise SrsError("audio length differs from the SRS")
+            raise SrsError(_("audio length differs from the SRS"))
         for part in info.parts:
             if part is not None:
                 yield part
@@ -315,7 +317,7 @@ def rebuild(info: Srs, path: str | os.PathLike) -> Iterator[bytes]:
             while left:
                 chunk = stream.read(min(1 << 20, left))
                 if not chunk:
-                    raise SrsError("audio ended early")
+                    raise SrsError(_("audio ended early"))
                 left -= len(chunk)
                 yield chunk
 

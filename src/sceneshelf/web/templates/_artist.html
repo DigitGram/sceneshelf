@@ -1,6 +1,6 @@
 {% from "_macros.html" import icon %}
 <div class="card band">
-  <h2>{{ icon('users') }} The band</h2>
+  <h2>{{ icon('users') }} {% trans %}The band{% endtrans %}</h2>
   {% if info %}
   <div class="band-body">
     {% if info.picture %}<img class="band-photo" src="{{ base }}/artist-picture/{{ info.picture }}" alt="" loading="lazy">{% endif %}
@@ -9,15 +9,15 @@
       <ul class="facts">
         {% set place = [info.origin, info.area]|select|unique|list %}
         {% if place %}<li>{{ icon('pin') }}{{ place|join(', ') }}</li>{% endif %}
-        {% if info.formed %}<li>{{ icon('calendar') }}{% if info.ended %}{{ info.formed }} to {{ info.ended }}{% else %}since {{ info.formed }}{% endif %}</li>{% endif %}
-        {% if info.fans %}<li data-tip="Fans on Deezer">{{ icon('heart') }}{{ "{:,}".format(info.fans) }} fans</li>{% endif %}
+        {% if info.formed %}<li>{{ icon('calendar') }}{% if info.ended %}{% trans formed=info.formed, ended=info.ended %}{{ formed }} to {{ ended }}{% endtrans %}{% else %}{% trans formed=info.formed %}since {{ formed }}{% endtrans %}{% endif %}</li>{% endif %}
+        {% if info.fans %}<li data-tip="{{ _("Fans on Deezer") }}">{{ icon('heart') }}{% trans fans=info.fans|num %}{{ fans }} fans{% endtrans %}</li>{% endif %}
       </ul>
       {% if info.genres %}<div class="chips">{% for g in info.genres %}<span class="chip genre">{{ g }}</span>{% endfor %}</div>{% endif %}
       {% if info.summary %}<p class="band-summary">{{ info.summary }}</p>{% endif %}
     </div>
   </div>
   {% else %}
-  <p class="small muted">MusicBrainz does not know {{ artist }} yet, or several bands share the name and none fits the genre. These searches may help:</p>
+  <p class="small muted">{% trans %}MusicBrainz does not know {{ artist }} yet, or several bands share the name and none fits the genre. These searches may help:{% endtrans %}</p>
   {% endif %}
   {% if links %}
   <div class="band-links">
@@ -26,5 +26,5 @@
   </div>
   {% endif %}
   {% if info %}{% set used = ['MusicBrainz'] + (['Wikipedia'] if info.summary else []) + (['Deezer'] if info.fans else []) %}{% endif %}
-  <p class="source small muted">{% if info %}From {{ used[:-1]|join(', ') ~ ' and ' ~ used[-1] if used|length > 1 else used[0] }}. {% endif %}You can turn this card off under Settings → General.</p>
+  <p class="source small muted">{% if info %}{% if used|length > 1 %}{% trans first=used[:-1]|join(', '), last=used[-1] %}From {{ first }} and {{ last }}.{% endtrans %}{% else %}{% trans source=used[0] %}From {{ source }}.{% endtrans %}{% endif %} {% endif %}{% trans %}You can turn this card off under Settings → General.{% endtrans %}</p>
 </div>

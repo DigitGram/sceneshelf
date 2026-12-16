@@ -1,30 +1,30 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Sorting – Library{% endblock %}
-{% block heading %}Library{% endblock %}
-{% block sub %}into {{ settings.library_paths[0] if settings.library_paths else '–' }}{% endblock %}
+{% block title %}{% trans %}Sorting – Library{% endtrans %}{% endblock %}
+{% block heading %}{% trans %}Library{% endtrans %}{% endblock %}
+{% block sub %}{% trans library_paths=settings.library_paths[0] if settings.library_paths else '–' %}into {{ library_paths }}{% endtrans %}{% endblock %}
 {% block content %}
 {% include "_page_tabs.html" %}
-{% set token_help = {'release': 'The release name, e.g. Artist-Album-WEB-2016-GRP', 'artist': 'Artist from the release name', 'title': 'Album title from the release name', 'group': 'Release group', 'source': 'Source, e.g. WEB or CD', 'initial': 'First letter of the artist', 'genre': 'Main genre, one of the 192 ID3 genres', 'genre_full': 'The genre exactly as the NFO states it', 'family': 'Broad family such as Metal or Electronic', 'year': 'Year', 'month': 'Month', 'day': 'Day', 'date': 'YYYY-MM-DD', 'rel_year': 'Year', 'rel_month': 'Month', 'rel_day': 'Day', 'rel_date': 'YYYY-MM-DD'} %}
-{% set token_groups = [('Release name', ['release', 'artist', 'title', 'group', 'source', 'initial']), ('Genre', ['genre', 'genre_full', 'family']), ('Pre date', ['year', 'month', 'day', 'date']), ('Official release date (NFO or tags)', ['rel_year', 'rel_month', 'rel_day', 'rel_date'])] %}
+{% set token_help = {'release': _('The release name, e.g. Artist-Album-WEB-2016-GRP'), 'artist': _('Artist from the release name'), 'title': _('Album title from the release name'), 'group': _('Release group'), 'source': _('Source, e.g. WEB or CD'), 'initial': _('First letter of the artist'), 'genre': _('Main genre, one of the 192 ID3 genres'), 'genre_full': _('The genre exactly as the NFO states it'), 'family': _('Broad family such as Metal or Electronic'), 'year': _('Year'), 'month': _('Month'), 'day': _('Day'), 'date': _('YYYY-MM-DD'), 'rel_year': _('Year'), 'rel_month': _('Month'), 'rel_day': _('Day'), 'rel_date': _('YYYY-MM-DD')} %}
+{% set token_groups = [(_('Release name'), ['release', 'artist', 'title', 'group', 'source', 'initial']), (_('Genre'), ['genre', 'genre_full', 'family']), (_('Pre date'), ['year', 'month', 'day', 'date']), (_('Official release date (NFO or tags)'), ['rel_year', 'rel_month', 'rel_day', 'rel_date'])] %}
 {% set grouped = token_groups|map(attribute=1)|sum(start=[]) %}
 <div class="card sort-card" style="margin-bottom:14px">
-  <form method="post" action="{{ base }}/sorting/apply" data-confirm="Move {{ plan_count }} releases?" data-confirm-text="They move inside the library exactly as the preview shows. You can undo the whole run below." data-confirm-ok="Move releases">
-    <label class="field"><span>Folder template</span>
+  <form method="post" action="{{ base }}/sorting/apply" data-confirm="{% trans count=plan_count, n=plan_count|num %}Move {{ n }} release?{% pluralize count %}Move {{ n }} releases?{% endtrans %}" data-confirm-text="{{ _("They move inside the library exactly as the preview shows. You can undo the whole run below.") }}" data-confirm-ok="{{ _("Move releases") }}">
+    <label class="field"><span>{% trans %}Folder template{% endtrans %}</span>
       <input type="text" name="template" value="{{ template }}" data-live-template autocomplete="off" spellcheck="false" class="mono big">
     </label>
-    {% if plans %}<p class="example">{{ icon('folder') }}<span>For example <code>{{ plans[0].dst|string|replace(settings.library_paths[0] ~ '/', '') }}</code></span></p>{% endif %}
+    {% if plans %}<p class="example">{{ icon('folder') }}<span>{% trans dst=plans[0].dst|string|replace(settings.library_paths[0] ~ '/', '') %}For example <code>{{ dst }}</code>{% endtrans %}</span></p>{% endif %}
     {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
     <div class="presets">
-      <span class="small muted">Presets</span>
-      <a class="chip" href="?template={{ '{genre}/{year}/{month}/{release}'|urlquote }}">Genre / year / month</a>
-      <a class="chip" href="?template={{ '{genre}/{rel_year}/{rel_month}/{release}'|urlquote }}">Genre / release year / month</a>
-      <a class="chip" href="?template={{ '{year}/{month}/{day}/{genre}/{release}'|urlquote }}">Year / month / day / genre</a>
-      <a class="chip" href="?template={{ '{family}/{genre}/{initial}/{release}'|urlquote }}">Family / genre / letter</a>
+      <span class="small muted">{% trans %}Presets{% endtrans %}</span>
+      <a class="chip" href="?template={{ '{genre}/{year}/{month}/{release}'|urlquote }}">{% trans %}Genre / year / month{% endtrans %}</a>
+      <a class="chip" href="?template={{ '{genre}/{rel_year}/{rel_month}/{release}'|urlquote }}">{% trans %}Genre / release year / month{% endtrans %}</a>
+      <a class="chip" href="?template={{ '{year}/{month}/{day}/{genre}/{release}'|urlquote }}">{% trans %}Year / month / day / genre{% endtrans %}</a>
+      <a class="chip" href="?template={{ '{family}/{genre}/{initial}/{release}'|urlquote }}">{% trans %}Family / genre / letter{% endtrans %}</a>
     </div>
     <details class="more" data-remember="sort-tokens">
-      <summary>{{ icon('plus') }} Placeholders</summary>
-      <p class="small muted">Click one to insert it at the cursor.</p>
+      <summary>{{ icon('plus') }} {% trans %}Placeholders{% endtrans %}</summary>
+      <p class="small muted">{% trans %}Click one to insert it at the cursor.{% endtrans %}</p>
       <div class="token-groups">
         {% for gtitle, names in token_groups %}
         <div><b>{{ gtitle }}</b>
@@ -32,46 +32,46 @@
         </div>
         {% endfor %}
         {% set rest = tokens|reject('in', grouped)|list %}
-        {% if rest %}<div><b>Other</b>{% for t in rest %}<button type="button" class="token" data-token="{{ t }}"><code>{{ '{' ~ t ~ '}' }}</code></button>{% endfor %}</div>{% endif %}
+        {% if rest %}<div><b>{% trans %}Other{% endtrans %}</b>{% for t in rest %}<button type="button" class="token" data-token="{{ t }}"><code>{{ '{' ~ t ~ '}' }}</code></button>{% endfor %}</div>{% endif %}
       </div>
-      <p class="small muted">Releases without the date the template needs go to <code>{{ settings.sort_unknown_date }}</code>; a missing genre becomes <code>{{ settings.sort_unknown_genre }}</code>. Dates use the time zone {{ settings.timezone }}.</p>
+      <p class="small muted">{% trans sort_unknown_date=settings.sort_unknown_date, sort_unknown_genre=settings.sort_unknown_genre, timezone=settings.timezone %}Releases without the date the template needs go to <code>{{ sort_unknown_date }}</code>; a missing genre becomes <code>{{ sort_unknown_genre }}</code>. Dates use the time zone {{ timezone }}.{% endtrans %}</p>
     </details>
     <div class="row sort-actions">
-      <label class="check" style="margin:0"><input type="checkbox" name="save" value="1" checked> Save as default template (also used for new downloads)</label>
+      <label class="check" style="margin:0"><input type="checkbox" name="save" value="1" checked> {% trans %}Save as default template (also used for new downloads){% endtrans %}</label>
       <span class="spacer"></span>
-      <button class="btn primary" {{ 'disabled' if error or not plan_count }}>{{ icon('folder') }} Move {{ plan_count }} release{{ 's' if plan_count != 1 }}</button>
+      <button class="btn primary" {{ 'disabled' if error or not plan_count }}>{{ icon('folder') }} {% trans count=plan_count, n=plan_count|num %}Move {{ n }} release{% pluralize count %}Move {{ n }} releases{% endtrans %}</button>
     </div>
   </form>
 </div>
 
 <div class="card table-wrap preview-card" style="margin-bottom:14px">
-  <h2>Preview <span class="hint">{{ plan_count }} release{{ 's' if plan_count != 1 }} would move{% if plan_count > plans|length %}, showing the first {{ plans|length }}{% endif %}</span></h2>
+  <h2>{% trans %}Preview{% endtrans %} <span class="hint">{% trans count=plan_count, n=plan_count|num %}{{ n }} release would move{% pluralize count %}{{ n }} releases would move{% endtrans %}{% if plan_count > plans|length %}, {% trans n=plans|length %}showing the first {{ n }}{% endtrans %}{% endif %}</span></h2>
   {% if plans %}
   <table class="data">
-    <thead><tr><th>Release</th><th>New location (inside the library)</th></tr></thead>
+    <thead><tr><th>{% trans %}Release{% endtrans %}</th><th>{% trans %}New location (inside the library){% endtrans %}</th></tr></thead>
     <tbody>
     {% for p in plans %}
     <tr><td class="name">{{ p.name|wrap }}</td>
-      <td class="path">{{ p.dst|string|replace(settings.library_paths[0] ~ '/', '') }}{% if p.reason %} <span class="chip attention">{{ p.reason }}</span>{% endif %}</td></tr>
+      <td class="path">{{ p.dst|string|replace(settings.library_paths[0] ~ '/', '') }}{% if p.reason %} <span class="chip attention">{{ p.reason|t }}</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="empty">Everything is already sorted by this template.</p>{% endif %}
+  {% else %}<p class="empty">{% trans %}Everything is already sorted by this template.{% endtrans %}</p>{% endif %}
 </div>
 
 <details class="card table-wrap history" data-remember="sort-history">
-  <summary><h2>History <span class="hint">{{ batches|length }} run{{ 's' if batches|length != 1 }}, every run can be undone</span></h2></summary>
+  <summary><h2>{% trans %}History{% endtrans %} <span class="hint">{% trans n=batches|length %}{{ n }} run, every run can be undone{% pluralize %}{{ n }} runs, every run can be undone{% endtrans %}</span></h2></summary>
   {% if batches %}
   <table class="data">
-    <thead><tr><th>Run</th><th>When</th><th>Operations</th><th>Entries</th><th></th></tr></thead>
+    <thead><tr><th>{% trans %}Run{% endtrans %}</th><th>{% trans %}When{% endtrans %}</th><th>{% trans %}Operations{% endtrans %}</th><th>{% trans %}Entries{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for b in batches %}
-    <tr><td class="mono">{{ b.batch }}</td><td class="small">{{ b.created|time }}</td><td class="small">{{ b.ops }}</td>
-      <td>{{ b.n }}{% if b.undone %} <span class="chip">{{ b.undone }} undone</span>{% endif %}</td>
-      <td>{% if b.undone < b.n %}<form class="inline" method="post" action="{{ base }}/sorting/undo/{{ b.batch }}" data-confirm="Undo this run?" data-confirm-text="Every release of this run goes back to where it was before." data-confirm-ok="Undo run"><button class="btn small">{{ icon('undo') }} Undo</button></form>{% endif %}</td></tr>
+    <tr><td class="mono">{{ b.batch }}</td><td class="small">{{ b.created|time }}</td><td class="small">{{ (b.ops or '').split(',')|map('t')|join(', ') }}</td>
+      <td>{{ b.n }}{% if b.undone %} <span class="chip">{% trans undone=b.undone %}{{ undone }} undone{% endtrans %}</span>{% endif %}</td>
+      <td>{% if b.undone < b.n %}<form class="inline" method="post" action="{{ base }}/sorting/undo/{{ b.batch }}" data-confirm="{{ _("Undo this run?") }}" data-confirm-text="{{ _("Every release of this run goes back to where it was before.") }}" data-confirm-ok="{{ _("Undo run") }}"><button class="btn small">{{ icon('undo') }} {% trans %}Undo{% endtrans %}</button></form>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="empty">Nothing moved yet.</p>{% endif %}
+  {% else %}<p class="empty">{% trans %}Nothing moved yet.{% endtrans %}</p>{% endif %}
 </details>
 {% endblock %}

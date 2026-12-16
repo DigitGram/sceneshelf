@@ -1,52 +1,52 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon %}
-{% block title %}Sources & import – PreDB{% endblock %}
+{% block title %}{% trans %}Sources &amp; import – PreDB{% endtrans %}{% endblock %}
 {% block heading %}PreDB{% endblock %}
-{% block sub %}{{ "{:,}".format(stats.pre) }} music releases, {{ "{:,}".format(stats.pre_genre) }} with a genre{% endblock %}
+{% block sub %}{% trans pre=stats.pre|num, pre_genre=stats.pre_genre|num %}{{ pre }} music releases, {{ pre_genre }} with a genre{% endtrans %}{% endblock %}
 {% block actions %}
-<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }}>{{ icon('refresh') }} Sync predataba.se now</button></form>
+<form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }}>{{ icon('refresh') }} {% trans %}Sync predataba.se now{% endtrans %}</button></form>
 {% endblock %}
 {% block content %}
 {% include "_page_tabs.html" %}
 {% include "_donate.html" %}
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">
-    <h2>Import dumps</h2>
-    <p class="small muted">Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Older pre lists from other databases (MySQL dumps, or CSV day lists with <code>date;name;section</code> per line) only add the pres yours lacks. Only the sections {{ settings.predb_sections|join(', ') }} are kept.</p>
-    <form class="dump-upload" method="post" action="{{ base }}/predb/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 1024 ** 3 }}" data-upload-too-large="is larger than 1 GB. Put it into the dumps folder instead.">
-      <label class="btn primary">{{ icon('upload') }} Upload a dump <input type="file" name="file" accept=".sql,.csv,.gz" required></label>
-      <span class="small muted upload-state">Up to 1 GB, plain or <code>.gz</code>. SceneShelf recognises what it is and starts the import.</span>
+    <h2>{% trans %}Import dumps{% endtrans %}</h2>
+    <p class="small muted">{% trans predb_sections=settings.predb_sections|join(', ') %}Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Older pre lists from other databases (MySQL dumps, or CSV day lists with <code>date;name;section</code> per line) only add the pres yours lacks. Only the sections {{ predb_sections }} are kept.{% endtrans %}</p>
+    <form class="dump-upload" method="post" action="{{ base }}/predb/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 1024 ** 3 }}" data-upload-too-large="{{ _("is larger than 1 GB. Put it into the dumps folder instead.") }}">
+      <label class="btn primary">{{ icon('upload') }} {% trans %}Upload a dump{% endtrans %} <input type="file" name="file" accept=".sql,.csv,.gz" required></label>
+      <span class="small muted upload-state">{% trans %}Up to 1 GB, plain or <code>.gz</code>. SceneShelf recognises what it is and starts the import.{% endtrans %}</span>
       <progress max="100" value="0" hidden></progress>
     </form>
     {% for d in dumps if d.kind %}
     <form method="post" action="{{ base }}/predb/import" class="row" style="margin-bottom:8px">
       <input type="hidden" name="kind" value="{{ d.kind }}"><input type="hidden" name="path" value="{{ d.path }}">
       <span class="mono" style="flex:1">{{ d.name }} <span class="muted">({{ d.size|size }})</span></span>
-      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': '1. Import pre list', 'nfo': '2. Read genres from NFOs', 'files': '3. Read file lists', 'nukes': '4. Read nuke history', 'oldpre': 'Add missing pres'}[d.kind] }}</button>
+      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': _('1. Import pre list'), 'nfo': _('2. Read genres from NFOs'), 'files': _('3. Read file lists'), 'nukes': _('4. Read nuke history'), 'oldpre': _('Add missing pres')}[d.kind] }}</button>
     </form>
-    {% else %}<p class="small">No dumps found in <code>{{ dump_dir }}</code> yet.</p>{% endfor %}
+    {% else %}<p class="small">{% trans %}No dumps found in <code>{{ dump_dir }}</code> yet.{% endtrans %}</p>{% endfor %}
     {% set unused = dumps|rejectattr('kind')|map(attribute='name')|list %}
-    {% if unused %}<p class="small muted">Not used by SceneShelf: {{ unused|join(', ') }}.</p>{% endif %}
-    <details class="small"><summary>Other location</summary>
+    {% if unused %}<p class="small muted">{% trans unused=unused|join(', ') %}Not used by SceneShelf: {{ unused }}.{% endtrans %}</p>{% endif %}
+    <details class="small"><summary>{% trans %}Other location{% endtrans %}</summary>
       <form method="post" action="{{ base }}/predb/import" class="row" style="margin-top:8px">
-        <select name="kind"><option value="predb">Pre list</option><option value="nfo">NFO pack</option><option value="files">File lists</option><option value="nukes">Nuke history</option><option value="oldpre">Older pre list</option></select>
+        <select name="kind"><option value="predb">{% trans %}Pre list{% endtrans %}</option><option value="nfo">{% trans %}NFO pack{% endtrans %}</option><option value="files">{% trans %}File lists{% endtrans %}</option><option value="nukes">{% trans %}Nuke history{% endtrans %}</option><option value="oldpre">{% trans %}Older pre list{% endtrans %}</option></select>
         <input type="text" name="path" placeholder="/data/dumps/predb.sql" style="flex:1" required>
-        <button class="btn">{{ icon('download') }} Import</button>
+        <button class="btn">{{ icon('download') }} {% trans %}Import{% endtrans %}</button>
       </form>
     </details>
-    <p class="small muted">The NFO packs are large (nfosdb about 15 GB packed, nfodb about 3 GB) and are read once, in the background. nfodb holds the newer NFOs, so read both. <code>files.sql</code> lists every file of a release with its exact size: with it, SceneShelf checks releases completely without asking srrdb. Subgenres stay exact: “Atmospheric Black Metal” is not squashed into “Metal”.</p>
+    <p class="small muted">{% trans %}The NFO packs are large (nfosdb about 15 GB packed, nfodb about 3 GB) and are read once, in the background. nfodb holds the newer NFOs, so read both. <code>files.sql</code> lists every file of a release with its exact size: with it, SceneShelf checks releases completely without asking srrdb. Subgenres stay exact: “Atmospheric Black Metal” is not squashed into “Metal”.{% endtrans %}</p>
   </div>
   <div class="card">
-    <h2>What is in it</h2>
+    <h2>{% trans %}What is in it{% endtrans %}</h2>
     <dl class="kv small">
-      {% for s in by_source %}<dt>{{ s.source }}</dt><dd>{{ "{:,}".format(s.n) }}</dd>{% endfor %}
+      {% for s in by_source %}<dt>{{ s.source }}</dt><dd>{{ s.n|num }}</dd>{% endfor %}
     </dl>
     <hr>
-    <dl class="kv small"><dt>Releases with a file list</dt><dd>{{ "{:,}".format(stats.file_lists) }}</dd></dl>
+    <dl class="kv small"><dt>{% trans %}Releases with a file list{% endtrans %}</dt><dd>{{ stats.file_lists|num }}</dd></dl>
     <hr>
-    <div class="small muted" style="margin-bottom:6px">Genre known from</div>
+    <div class="small muted" style="margin-bottom:6px">{% trans %}Genre known from{% endtrans %}</div>
     <dl class="kv small">
-      {% for g in by_genre_source %}<dt>{{ {'nfo': 'NFO', 'nfodbru': 'nfodb.ru', 'predb': 'the pre list\'s genre tag', 'id3': 'ID3 tag', 'none': 'unknown'}.get(g.g, g.g) }}</dt><dd>{{ "{:,}".format(g.n) }}</dd>{% endfor %}
+      {% for g in by_genre_source %}<dt>{{ {'nfo': 'NFO', 'nfodbru': 'nfodb.ru', 'predb': _("the pre list's genre tag"), 'id3': _('ID3 tag'), 'search': _('a genre search'), 'none': _('unknown')}.get(g.g, g.g) }}</dt><dd>{{ g.n|num }}</dd>{% endfor %}
     </dl>
   </div>
 </div>
@@ -54,41 +54,41 @@
 <div class="card">
   <h2>NGP.re</h2>
   {% if settings.ngp_key %}
-  <p class="small muted">SceneShelf reads the pres NGP.re got since the last time, with their exact time, size, file count and often a genre: {{ 'every minute (live updates)' if settings.predb_live else 'every ' ~ settings.predb_sync_hours ~ ' hours' }}. A first run reaches back 30 days at most: NGP.re asks not to read its whole database, so older years come from a dump or m2v.ru.</p>
+  <p class="small muted">{% if settings.predb_live %}{% trans %}Every minute (live updates), SceneShelf reads the pres NGP.re got since the last time, with their exact time, size, file count and often a genre.{% endtrans %}{% else %}{% trans hours=settings.predb_sync_hours %}Every {{ hours }} hours, SceneShelf reads the pres NGP.re got since the last time, with their exact time, size, file count and often a genre.{% endtrans %}{% endif %} {% trans %}A first run reaches back 30 days at most: NGP.re asks not to read its whole database, so older years come from a dump or m2v.ru.{% endtrans %}</p>
   <dl class="kv small">
-    <dt>Followed up to</dt><dd>{% if ngp_synced %}{{ ngp_synced|time('%Y-%m-%d %H:%M') }}{% else %}not yet{% endif %}{% if ngp_last %} <span class="muted">(last full run {{ ngp_last|ago }})</span>{% endif %}</dd>
-    {% if settings.predb_live %}<dt>Live updates</dt><dd>{% if live_at %}last round {{ live_at|ago }}{% if live_today %}, {{ "{:,}".format(live_today) }} new pres today{% endif %}{% if live_genres %}, {{ "{:,}".format(live_genres) }} genres from NFOs{% endif %}{% else %}start after the first full run{% endif %}</dd>{% endif %}
+    <dt>{% trans %}Followed up to{% endtrans %}</dt><dd>{% if ngp_synced %}{{ ngp_synced|time('%Y-%m-%d %H:%M') }}{% else %}{% trans %}not yet{% endtrans %}{% endif %}{% if ngp_last %} <span class="muted">{% trans ngp_last=ngp_last|ago %}(last full run {{ ngp_last }}){% endtrans %}</span>{% endif %}</dd>
+    {% if settings.predb_live %}<dt>{% trans %}Live updates{% endtrans %}</dt><dd>{% if live_at %}{% trans live_at=live_at|ago %}last round {{ live_at }}{% endtrans %}{% if live_today %}, {% trans n=live_today|num %}{{ n }} new pres today{% endtrans %}{% endif %}{% if live_genres %}, {% trans n=live_genres|num %}{{ n }} genres from NFOs{% endtrans %}{% endif %}{% else %}{% trans %}start after the first full run{% endtrans %}{% endif %}</dd>{% endif %}
   </dl>
   <div class="row" style="margin-top:10px">
-    <form class="inline" method="post" action="{{ base }}/actions/ngp-sync"><button class="btn">{{ icon('refresh') }} Follow NGP.re now</button></form>
+    <form class="inline" method="post" action="{{ base }}/actions/ngp-sync"><button class="btn">{{ icon('refresh') }} {% trans %}Follow NGP.re now{% endtrans %}</button></form>
   </div>
-  <p class="small muted" style="margin-top:10px">Pre data from <a href="https://ngp.re" target="_blank" rel="noopener">NGP.re</a>.</p>
+  <p class="small muted" style="margin-top:10px">{% trans %}Pre data from <a href="https://ngp.re" target="_blank" rel="noopener">NGP.re</a>.{% endtrans %}</p>
   {% else %}
-  <p class="small muted">Free with an NGP.re account: add your key in <a href="{{ base }}/settings/predb">Settings → Pre Data</a> to follow new pres with their exact time.</p>
+  <p class="small muted">{% trans %}Free with an NGP.re account: add your key in <a href="{{ base }}/settings/predb">Settings → Pre Data</a> to follow new pres with their exact time.{% endtrans %}</p>
   {% endif %}
 </div>
 
 <div class="card">
   <h2>m2v.ru</h2>
   {% if settings.m2v_enabled %}
-  <p class="small muted">A free pre list. Every {{ settings.predb_sync_hours }} hours SceneShelf reads its day lists from where your PreDB ends, adds the pres it lacks and reads the genre from their NFOs, at most {{ settings.m2v_nfos_per_run }} per run. m2v.ru shows the day of a pre, not the time, and its days can be off by one, so these pres are listed by day and never decide a folder; for a release in your library the exact time is looked up at predataba.se, NGP.re or predb.net.</p>
+  <p class="small muted">{% trans predb_sync_hours=settings.predb_sync_hours, m2v_nfos_per_run=settings.m2v_nfos_per_run %}A free pre list. Every {{ predb_sync_hours }} hours SceneShelf reads its day lists from where your PreDB ends, adds the pres it lacks and reads the genre from their NFOs, at most {{ m2v_nfos_per_run }} per run. m2v.ru shows the day of a pre, not the time, and its days can be off by one, so these pres are listed by day and never decide a folder; for a release in your library the exact time is looked up at predataba.se, NGP.re or predb.net.{% endtrans %}</p>
   <dl class="kv small">
-    <dt>Followed up to</dt><dd>{{ m2v_synced or 'not yet' }}{% if m2v_last %} <span class="muted">(last run {{ m2v_last|ago }})</span>{% endif %}</dd>
-    {% if m2v_check %}<dt>Last comparison</dt><dd>{{ m2v_check['from'] }} to {{ m2v_check['to'] }}: {{ "{:,}".format(m2v_check.get('added', 0)) }} pres added, {{ "{:,}".format(m2v_check.get('genres', 0)) }} genres{% if m2v_check['next'] <= m2v_check['to'] %} <span class="muted">(stopped before {{ m2v_check['next'] }})</span>{% endif %}</dd>{% endif %}
+    <dt>{% trans %}Followed up to{% endtrans %}</dt><dd>{{ m2v_synced or _('not yet') }}{% if m2v_last %} <span class="muted">{% trans m2v_last=m2v_last|ago %}(last run {{ m2v_last }}){% endtrans %}</span>{% endif %}</dd>
+    {% if m2v_check %}<dt>{% trans %}Last comparison{% endtrans %}</dt><dd>{% trans first=m2v_check['from'], last=m2v_check['to'], added=(m2v_check.get('added', 0))|num, genres=(m2v_check.get('genres', 0))|num %}{{ first }} to {{ last }}: {{ added }} pres added, {{ genres }} genres{% endtrans %}{% if m2v_check['next'] <= m2v_check['to'] %} <span class="muted">{% trans day=m2v_check['next'] %}(stopped before {{ day }}){% endtrans %}</span>{% endif %}</dd>{% endif %}
   </dl>
   <div class="row" style="margin-top:10px">
-    <form class="inline" method="post" action="{{ base }}/actions/m2v-sync"><button class="btn">{{ icon('refresh') }} Follow m2v.ru now</button></form>
+    <form class="inline" method="post" action="{{ base }}/actions/m2v-sync"><button class="btn">{{ icon('refresh') }} {% trans %}Follow m2v.ru now{% endtrans %}</button></form>
   </div>
-  <h3 style="margin-top:16px">Look for gaps</h3>
-  <p class="small muted">Compares a stretch of days with m2v.ru, adds the pres your PreDB lacks and reads the genres it is missing. A dump has few gaps (a day in 2015 lacked 6 of 206 pres, one in 2024 lacked 1 of 645), so pick the years you care about: m2v.ru is read slowly, about half a minute per day plus three seconds per NFO. For days up to July 2022{% if settings.nfodbru_enabled %}, nfodb.ru reads the NFOs of MP3 releases at the same time{% else %}, switching nfodb.ru on in Settings → Pre Data reads the NFOs of MP3 releases from there at the same time{% endif %}.</p>
+  <h3 style="margin-top:16px">{% trans %}Look for gaps{% endtrans %}</h3>
+  <p class="small muted">{% trans %}Compares a stretch of days with m2v.ru, adds the pres your PreDB lacks and reads the genres it is missing. A dump has few gaps (a day in 2015 lacked 6 of 206 pres, one in 2024 lacked 1 of 645), so pick the years you care about: m2v.ru is read slowly, about half a minute per day plus three seconds per NFO. {% endtrans %} {% if settings.nfodbru_enabled %}{% trans %}For days up to July 2022, SceneShelf reads the NFOs of MP3 releases from nfodb.ru at the same time.{% endtrans %}{% else %}{% trans %}For days up to July 2022, SceneShelf can read the NFOs of MP3 releases from nfodb.ru at the same time: switch nfodb.ru on in Settings → Pre Data.{% endtrans %}{% endif %}</p>
   <form method="post" action="{{ base }}/predb/m2v-check" class="row">
-    <span class="range-inputs small">From <input type="date" name="date_from" aria-label="From" required value="{{ m2v_check['from'] if m2v_check else '' }}">
-      to <input type="date" name="date_to" aria-label="To" required value="{{ m2v_check['to'] if m2v_check else '' }}"></span>
-    <button class="btn" {{ 'disabled' if m2v_busy }}>{{ icon('search') }} Compare</button>
-    {% if m2v_busy %}<span class="small muted">A comparison is running.</span>{% endif %}
+    <span class="range-inputs small">{% trans %}From{% endtrans %} <input type="date" name="date_from" aria-label="{{ _("From") }}" required value="{{ m2v_check['from'] if m2v_check else '' }}">
+      {% trans %}to{% endtrans %} <input type="date" name="date_to" aria-label="{{ _("To") }}" required value="{{ m2v_check['to'] if m2v_check else '' }}"></span>
+    <button class="btn" {{ 'disabled' if m2v_busy }}>{{ icon('search') }} {% trans %}Compare{% endtrans %}</button>
+    {% if m2v_busy %}<span class="small muted">{% trans %}A comparison is running.{% endtrans %}</span>{% endif %}
   </form>
   {% else %}
-  <p class="small muted">Switched off in Settings → Pre Data.</p>
+  <p class="small muted">{% trans %}Switched off in Settings → Pre Data.{% endtrans %}</p>
   {% endif %}
 </div>
 

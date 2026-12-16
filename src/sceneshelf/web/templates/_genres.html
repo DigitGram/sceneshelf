@@ -2,16 +2,16 @@
 {% for family, found in families.items() %}
 {% set rest = family == 'Other' %}
 <details class="genre-family">
-  <summary>{% if not rest %}<input type="checkbox" class="family-box" aria-label="All of {{ family }}" data-tip="{{ family }} with all its subgenres">{% endif %}
-    <b>{{ 'More genres' if rest else family }}</b><span class="family-state small"></span>
-    <small>{{ found|length }} {{ 'genre' if found|length == 1 else 'genres' }}</small>{{ icon('chevron') }}</summary>
+  <summary>{% if not rest %}<input type="checkbox" class="family-box" aria-label="{{ _("All of %(family)s", family=family) }}" data-tip="{{ _("%(family)s with all its subgenres", family=family) }}">{% endif %}
+    <b>{{ _('More genres') if rest else family }}</b><span class="family-state small"></span>
+    <small>{% trans n=found|length %}{{ n }} genre{% pluralize %}{{ n }} genres{% endtrans %}</small>{{ icon('chevron') }}</summary>
   <div class="genre-grid">
   {% for genre, key, count in found %}
     <label class="genre-option" data-key="{{ key }}"><input type="checkbox" value="{{ genre }}"><span>{{ genre }}</span>
-      {% if count %}<small title="{{ "{:,}".format(count) }} {{ 'releases in your library' if own else 'pres' }}">{{ "{:,}".format(count) }}</small>{% endif %}</label>
+      {% if count %}<small title="{% if own %}{% trans count=count, n=count|num %}{{ n }} release in your library{% pluralize count %}{{ n }} releases in your library{% endtrans %}{% else %}{% trans count=count, n=count|num %}{{ n }} pre{% pluralize count %}{{ n }} pres{% endtrans %}{% endif %}">{{ count|num }}</small>{% endif %}</label>
   {% endfor %}
   </div>
 </details>
 {% else %}
-<p class="empty">{{ 'No release in your library has a genre yet.' if own else 'Your PreDB has no genres yet.' }} You can still type one above.</p>
+<p class="empty">{% if own %}{% trans %}No release in your library has a genre yet. You can still type one above.{% endtrans %}{% else %}{% trans %}Your PreDB has no genres yet. You can still type one above.{% endtrans %}{% endif %}</p>
 {% endfor %}

@@ -17,6 +17,8 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..i18n import _
+
 SRR_HEADER = 0x69
 SRR_STORED_FILE = 0x6A
 SRR_OSO_HASH = 0x6B
@@ -66,16 +68,16 @@ def read(data: bytes) -> Srr:
         if not head:
             break
         if len(head) < 7:
-            raise SrrError("truncated block header")
+            raise SrrError(_("truncated block header"))
         _crc, kind, flags, size = struct.unpack("<HBHH", head)
         if first and kind != SRR_HEADER:
-            raise SrrError("not an SRR file")
+            raise SrrError(_("not an SRR file"))
         first = False
         if size < 7:
-            raise SrrError("invalid block size")
+            raise SrrError(_("invalid block size"))
         rest = stream.read(size - 7)
         if len(rest) < size - 7:
-            raise SrrError("truncated block")
+            raise SrrError(_("truncated block"))
         if kind == SRR_HEADER:
             if flags & APP_NAME_PRESENT and len(rest) >= 2:
                 (length,) = struct.unpack_from("<H", rest)
@@ -85,7 +87,7 @@ def read(data: bytes) -> Srr:
             name = rest[6 : 6 + length].decode("utf-8", errors="replace")
             payload = stream.read(add_size)
             if len(payload) < add_size:
-                raise SrrError(f"truncated stored file {name}")
+                raise SrrError(_("truncated stored file %(name)s", name=name))
             stored.append(StoredFile(name.replace("\\", "/"), payload))
         # OSO hashes, padding, RAR volume markers and RAR headers carry no data
         # we need. RAR file headers keep ADD_SIZE but the packed data is

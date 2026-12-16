@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon, nuke_chip, status_pill, tag_chips %}
 {% block title %}{{ r.name }}{% endblock %}
-{% set source_text = {'nfo': 'from the NFO', 'tag': 'from the tags', 'name': 'year from the name', 'id3': 'from the tags'} %}
+{% set source_text = {'nfo': _('from the NFO'), 'tag': _('from the tags'), 'name': _('year from the name'), 'id3': _('from the tags')} %}
+{% set genre_from = source_text.get(r.genre_source) or _('from %(source)s', source=r.genre_source or _('unknown')) %}
 {% set exact = r.genre_exact if r.genre_exact and r.genre_exact|lower != (r.genre or '')|lower else '' %}
 {% set redownload = findings|selectattr('action', 'equalto', 'redownload')|rejectattr('resolved')|list %}
 {% set repairable = findings|selectattr('action', 'in', ['replace', 'retag'])|rejectattr('resolved')|list %}
@@ -11,33 +12,33 @@
   {% if has_cover %}<div class="hero-bg" style="background-image:url('{{ base }}/release/{{ r.id }}/cover')"></div>{% endif %}
   <div class="hero-inner">
     <div class="cover">
-      {% if has_cover %}<img src="{{ base }}/release/{{ r.id }}/cover" alt="Cover of {{ r.title or r.name }}">
-      {% else %}<div class="cover-empty">{{ icon('music') }}<span>No cover</span></div>{% endif %}
+      {% if has_cover %}<img src="{{ base }}/release/{{ r.id }}/cover" alt="{{ _("Cover of %(name)s", name=r.title or r.name) }}">
+      {% else %}<div class="cover-empty">{{ icon('music') }}<span>{% trans %}No cover{% endtrans %}</span></div>{% endif %}
     </div>
     <div class="hero-text">
       <div class="pills">
         {{ status_pill(r.status, r.status_detail) }}
-        {% if r.genre %}<a class="chip genre" href="{{ base }}/library?genre={{ r.genre|urlquote }}" data-tip="{% if exact %}Main genre for “{{ exact }}” {{ source_text.get(r.genre_source, 'from ' ~ (r.genre_source or 'unknown')) }}{% else %}Genre {{ source_text.get(r.genre_source, 'from ' ~ (r.genre_source or 'unknown')) }}{% endif %}. Click for every release of this genre.">{{ r.genre }}</a>{% endif %}
-        {% if pre and pre.section %}<span class="chip" data-tip="Scene section at pre time">{{ pre.section }}</span>{% endif %}
+        {% if r.genre %}<a class="chip genre" href="{{ base }}/library?genre={{ r.genre|urlquote }}" data-tip="{% if exact %}{% trans source=genre_from %}Main genre for “{{ exact }}” ({{ source }}).{% endtrans %}{% else %}{% trans source=genre_from %}Genre {{ source }}.{% endtrans %}{% endif %} {% trans %}Click for every release of this genre.{% endtrans %}">{{ r.genre }}</a>{% endif %}
+        {% if pre and pre.section %}<span class="chip" data-tip="{{ _("Scene section at pre time") }}">{{ pre.section }}</span>{% endif %}
         {% if pre %}{{ nuke_chip(nuke_state) }}{% endif %}
         {{ tag_chips(r.name) }}
-        {% if copies %}<span class="chip attention" data-tip="This release is in your library {{ copies|length + 1 }} times">Duplicate</span>{% endif %}
+        {% if copies %}<span class="chip attention" data-tip="{{ _("This release is in your library %(n)s times.", n=copies|length + 1) }}">{% trans %}Duplicate{% endtrans %}</span>{% endif %}
       </div>
       <h1 class="hero-title">{{ r.title.replace('_', ' ') if r.title else r.name }}</h1>
-      {% if r.artist %}<p class="hero-artist">by <a href="{{ base }}/library?q={{ r.artist|urlquote }}" data-tip="Every release of this artist in your library">{{ r.artist.replace('_', ' ') }}</a></p>{% endif %}
+      {% if r.artist %}<p class="hero-artist">{% trans query=r.artist|urlquote, tip=_("Every release of this artist in your library"), artist=r.artist.replace('_', ' ') %}by <a href="{{ base }}/library?q={{ query }}" data-tip="{{ tip }}">{{ artist }}</a>{% endtrans %}</p>{% endif %}
       <ul class="hero-meta">
-        {% if r.release_date %}<li data-tip="Release date, {{ source_text.get(r.release_date_source, r.release_date_source or '') }}">{{ icon('calendar') }}{{ r.release_date }}</li>{% endif %}
-        {% if r.pretime %}<li data-tip="Pre time{% if r.pretime_source %}, from {{ r.pretime_source }}{% endif %}">{{ icon('clock') }}{{ r.pretime|time('%Y-%m-%d %H:%M') }}</li>{% endif %}
-        {% if present %}<li>{{ icon('music') }}{{ present|length }} tracks{% if length %}, {{ length|duration }}{% endif %}</li>{% endif %}
+        {% if r.release_date %}<li data-tip="{{ _("Release date, %(source)s", source=source_text.get(r.release_date_source, r.release_date_source or '')) }}">{{ icon('calendar') }}{{ r.release_date }}</li>{% endif %}
+        {% if r.pretime %}<li data-tip="{% if r.pretime_source %}{{ _("Pre time, from %(source)s", source=r.pretime_source) }}{% else %}{{ _("Pre time") }}{% endif %}">{{ icon('clock') }}{{ r.pretime|time('%Y-%m-%d %H:%M') }}</li>{% endif %}
+        {% if present %}<li>{{ icon('music') }}{% trans n=present|length %}{{ n }} track{% pluralize %}{{ n }} tracks{% endtrans %}{% if length %}, {{ length|duration }}{% endif %}</li>{% endif %}
         <li>{{ icon('hdd') }}{{ r.size|size }}</li>
-        {% if r.grp %}<li data-tip="Release group">{{ icon('users') }}{{ r.grp }}</li>{% endif %}
+        {% if r.grp %}<li data-tip="{{ _("Release group") }}">{{ icon('users') }}{{ r.grp }}</li>{% endif %}
       </ul>
       <p class="hero-name mono">{{ r.name|wrap }}</p>
       <div class="hero-actions">
-        <button type="button" class="btn nfo-open" data-nfo="{{ base }}/release/{{ r.id }}/nfo" data-title="{{ r.name }}" data-tip="Show the release's info file">{{ icon('nfo') }} NFO</button>
-        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/check"><button class="btn" data-tip="Compare every file with srrdb (or the PreDB file list) again">{{ icon('shield') }} Check now</button></form>
+        <button type="button" class="btn nfo-open" data-nfo="{{ base }}/release/{{ r.id }}/nfo" data-title="{{ r.name }}" data-tip="{{ _("Show the release's info file") }}">{{ icon('nfo') }} NFO</button>
+        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/check"><button class="btn" data-tip="{{ _("Compare every file with srrdb (or the PreDB file list) again") }}">{{ icon('shield') }} {% trans %}Check now{% endtrans %}</button></form>
         {% if repairable %}
-        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/repair" data-confirm="Repair this release?" data-confirm-text="Damaged small files are replaced. Changed MP3 tags are restored from the SRS. Every result is checked against the SRR first. Your current files are kept in the backup or trash folder." data-confirm-ok="Repair" data-confirm-kind="warn"><button class="btn primary">{{ icon('repair') }} Repair {{ repairable|length }} file{{ 's' if repairable|length != 1 }}</button></form>
+        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/repair" data-confirm="{{ _("Repair this release?") }}" data-confirm-text="{{ _("Damaged small files are replaced. Changed MP3 tags are restored from the SRS. Every result is checked against the SRR first. Your current files are kept in the backup or trash folder.") }}" data-confirm-ok="{{ _("Repair") }}" data-confirm-kind="warn"><button class="btn primary">{{ icon('repair') }} {% trans n=repairable|length %}Repair {{ n }} file{% pluralize %}Repair {{ n }} files{% endtrans %}</button></form>
         {% endif %}
       </div>
     </div>
@@ -50,23 +51,23 @@
 <div class="note duplicate">
   {{ icon('alert') }}
   <div>
-    <b>This release is in your library {{ copies|length + 1 }} times.</b>
+    <b>{% trans n=copies|length + 1 %}This release is in your library {{ n }} times.{% endtrans %}</b>
     <ul class="copies">
       {% for c in [r] + copies %}
       <li>{{ status_pill(c.status, c.status_detail) }}
-        {% if c.id == r.id %}<span class="path">{{ c.path }}</span> <span class="small muted">(this one)</span>{% else %}<a class="path" href="{{ base }}/release/{{ c.id }}">{{ c.path }}</a>{% endif %}
-        <span class="small muted">({{ c.files }} files, {{ c.size|size }})</span>
-        {% if c.id == keep.id %}<span class="chip ok">keep</span>{% endif %}</li>
+        {% if c.id == r.id %}<span class="path">{{ c.path }}</span> <span class="small muted">{% trans %}(this one){% endtrans %}</span>{% else %}<a class="path" href="{{ base }}/release/{{ c.id }}">{{ c.path }}</a>{% endif %}
+        <span class="small muted">({% trans n=c.files, size=c.size|size %}{{ n }} file, {{ size }}{% pluralize %}{{ n }} files, {{ size }}{% endtrans %})</span>
+        {% if c.id == keep.id %}<span class="chip ok">{% trans %}keep{% endtrans %}</span>{% endif %}</li>
       {% endfor %}
     </ul>
     {% if keep.id != r.id %}
-    <p class="small">The other copy is in better shape. This one can go to the trash folder; nothing is deleted, and <i>Sorting → History</i> can put it back.</p>
+    <p class="small">{% trans %}The other copy is in better shape. This one can go to the trash folder; nothing is deleted, and <i>Sorting → History</i> can put it back.{% endtrans %}</p>
     {% else %}
-    <p class="small">This copy is the one to keep. Open the other one to move it to the trash folder.</p>
+    <p class="small">{% trans %}This copy is the one to keep. Open the other one to move it to the trash folder.{% endtrans %}</p>
     {% endif %}
   </div>
   {% if keep.id != r.id %}
-  <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/trash" data-confirm="Move this copy to the trash folder?" data-confirm-text="{{ r.path }} goes to the trash folder of its library. The copy at {{ keep.path }} stays. Nothing is deleted. Sorting → History can put it back." data-confirm-ok="Move to trash" data-confirm-kind="danger"><button class="btn">{{ icon('trash') }} Move this copy to the trash</button></form>
+  <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/trash" data-confirm="{{ _("Move this copy to the trash folder?") }}" data-confirm-text="{{ _("%(path)s goes to the trash folder of its library. The copy at %(other)s stays. Nothing is deleted. Sorting → History can put it back.", path=r.path, other=keep.path) }}" data-confirm-ok="{{ _("Move to trash") }}" data-confirm-kind="danger"><button class="btn">{{ icon('trash') }} {% trans %}Move this copy to the trash{% endtrans %}</button></form>
   {% endif %}
 </div>
 {% endif %}
@@ -74,23 +75,23 @@
 <div class="release-grid">
   <div class="release-main">
     <div class="card table-wrap">
-      <h2>{{ icon('music') }} Tracks <span class="hint">{% if present %}{{ present|length }} tracks{% if length %}, {{ length|duration }}{% endif %}{% endif %}{% if present|length < tracks|length %}, {{ tracks|length - present|length }} missing{% endif %}</span></h2>
+      <h2>{{ icon('music') }} {% trans %}Tracks{% endtrans %} <span class="hint">{% if present %}{% trans n=present|length %}{{ n }} track{% pluralize %}{{ n }} tracks{% endtrans %}{% if length %}, {{ length|duration }}{% endif %}{% endif %}{% if present|length < tracks|length %}{{ ', ' if present }}{% trans n=tracks|length - present|length %}{{ n }} missing{% endtrans %}{% endif %}</span></h2>
       {% if tracks %}
       <table class="data tracks">
-        <thead><tr><th class="right">#</th><th>Title</th><th class="right">Length</th><th class="right">Bitrate</th><th class="right">Size</th></tr></thead>
+        <thead><tr><th class="right">#</th><th>{% trans %}Title{% endtrans %}</th><th class="right">{% trans %}Length{% endtrans %}</th><th class="right">{% trans %}Bitrate{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th></tr></thead>
         <tbody>
         {% for t in tracks %}{% set problem = problems.get(t.file.lower()) %}
         {% if t.missing %}
         <tr class="missing-track">
           <td class="right muted">{{ t.number }}</td>
-          <td><span class="muted">{{ t.title }}</span> <span class="track-problem" data-tip="{{ problem.detail if problem else 'This track is not in the folder' }}">{{ icon('alert') }}missing</span></td>
+          <td><span class="muted">{{ t.title }}</span> <span class="track-problem" data-tip="{{ problem.detail if problem else _('This track is not in the folder') }}">{{ icon('alert') }}{% trans %}missing{% endtrans %}</span></td>
           <td></td><td></td><td></td>
         </tr>
         {% else %}
         <tr class="{{ 'bad' if problem }}">
           <td class="right muted">{{ t.number }}</td>
           <td>{{ t.title }}{% if t.artist and r.artist and t.artist.lower() != r.artist.replace('_', ' ').lower() %} <span class="muted small">{{ t.artist }}</span>{% endif %}
-            {% if problem %}<span class="track-problem" data-tip="{{ problem.detail }}">{{ icon('alert') }}{{ problem.kind|replace('_', ' ') }}</span>{% endif %}</td>
+            {% if problem %}<span class="track-problem" data-tip="{{ problem.detail }}">{{ icon('alert') }}{{ problem.kind|replace('_', ' ')|t }}</span>{% endif %}</td>
           <td class="right num">{{ t.length|duration }}</td>
           <td class="right muted">{% if t.bitrate %}{{ t.bitrate }} kbps{% endif %}</td>
           <td class="right muted">{{ t.size|size }}</td>
@@ -99,149 +100,149 @@
         {% endfor %}
         </tbody>
       </table>
-      {% else %}<p class="empty">No audio files found in the folder.</p>{% endif %}
+      {% else %}<p class="empty">{% trans %}No audio files found in the folder.{% endtrans %}</p>{% endif %}
     </div>
 
     <div class="card table-wrap">
-      <h2>{{ icon('folder') }} Files <span class="hint">{{ files|rejectattr('missing')|list|length }} files, {{ r.size|size }}</span></h2>
+      <h2>{{ icon('folder') }} {% trans %}Files{% endtrans %} <span class="hint">{% trans n=files|rejectattr('missing')|list|length, size=r.size|size %}{{ n }} file, {{ size }}{% pluralize %}{{ n }} files, {{ size }}{% endtrans %}</span></h2>
       {% if files %}
       <table class="data files">
-        <thead><tr><th>File</th><th>Type</th><th class="right">Size</th><th>State</th></tr></thead>
+        <thead><tr><th>{% trans %}File{% endtrans %}</th><th>{% trans %}Type{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th>{% trans %}State{% endtrans %}</th></tr></thead>
         <tbody>
         {% for f in files %}{% set note = file_notes.get(f.name.lower()) %}
         <tr class="{{ 'missing-track' if f.missing }}">
           <td class="name mono">{{ f.name|wrap }}</td>
-          <td class="small muted nowrap">{{ f.kind }}</td>
+          <td class="small muted nowrap">{{ f.kind|t }}</td>
           <td class="right small muted nowrap">{{ f.size|size if not f.missing else '' }}</td>
           <td class="nowrap">
-            {%- if f.missing %}<span class="chip error" {% if note %}data-tip="{{ note.detail }}"{% endif %}>missing</span>
-            {%- elif note and note.action in ('replace', 'retag', 'review', 'redownload') %}<span class="chip attention" data-tip="{{ note.detail }}">{{ note.kind|replace('_', ' ') }}</span>
-            {%- elif note and note.kind == 'unknown_file' %}<span class="chip" data-tip="{{ note.detail }}">not part of the release</span>
-            {%- elif note and note.upload_candidate %}<span class="chip grabbed" data-tip="{{ note.detail }}">not on srrdb yet</span>
-            {%- elif note and note.action == 'keep' %}<span class="chip ok" data-tip="{{ note.detail }}">OK, differs cosmetically</span>
-            {%- elif r.checked_at and r.status in ('ok', 'repaired', 'attention') %}<span class="chip ok">OK</span>
+            {%- if f.missing %}<span class="chip error" {% if note %}data-tip="{{ note.detail }}"{% endif %}>{% trans %}missing{% endtrans %}</span>
+            {%- elif note and note.action in ('replace', 'retag', 'review', 'redownload') %}<span class="chip attention" data-tip="{{ note.detail }}">{{ note.kind|replace('_', ' ')|t }}</span>
+            {%- elif note and note.kind == 'unknown_file' %}<span class="chip" data-tip="{{ note.detail }}">{% trans %}not part of the release{% endtrans %}</span>
+            {%- elif note and note.upload_candidate %}<span class="chip grabbed" data-tip="{{ note.detail }}">{% trans %}not on srrdb yet{% endtrans %}</span>
+            {%- elif note and note.action == 'keep' %}<span class="chip ok" data-tip="{{ note.detail }}">{% trans %}OK, differs cosmetically{% endtrans %}</span>
+            {%- elif r.checked_at and r.status in ('ok', 'repaired', 'attention') %}<span class="chip ok">{% trans %}OK{% endtrans %}</span>
             {%- else %}<span class="muted small">–</span>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
       </table>
-      {% else %}<p class="empty">The folder is empty or not reachable.</p>{% endif %}
+      {% else %}<p class="empty">{% trans %}The folder is empty or not reachable.{% endtrans %}</p>{% endif %}
     </div>
 
     <div class="card table-wrap">
-      <h2>{{ icon('shield') }} Health check <span class="hint">{% if r.checked_at %}checked {{ r.checked_at|ago }}{% else %}not checked yet{% endif %}</span></h2>
-      <p class="check-line">{{ status_pill(r.status) }} <span>{{ r.status_detail or ('Not checked yet.' if not r.checked_at else '') }}</span></p>
+      <h2>{{ icon('shield') }} {% trans %}Health check{% endtrans %} <span class="hint">{% if r.checked_at %}{% trans checked_at=r.checked_at|ago %}checked {{ checked_at }}{% endtrans %}{% else %}{% trans %}not checked yet{% endtrans %}{% endif %}</span></h2>
+      <p class="check-line">{{ status_pill(r.status) }} <span>{{ r.status_detail or (_('Not checked yet.') if not r.checked_at else '') }}</span></p>
       {% if findings %}
       <table class="data">
-        <thead><tr><th>File</th><th>What</th><th>Action</th><th>Details</th><th></th></tr></thead>
+        <thead><tr><th>{% trans %}File{% endtrans %}</th><th>{% trans %}What{% endtrans %}</th><th>{% trans %}Action{% endtrans %}</th><th>{% trans %}Details{% endtrans %}</th><th></th></tr></thead>
         <tbody>
         {% for f in findings %}
         <tr {% if f.resolved %}class="resolved"{% endif %}>
           <td class="name">{{ f.filename|wrap }}</td>
           <td class="nowrap">{{ chip(f.kind, 'info') }}</td>
-          <td class="nowrap">{{ chip(f.action) }}{% if f.upload_candidate %} <span class="chip grabbed" data-tip="srrdb does not have this file yet">for srrdb</span>{% endif %}</td>
+          <td class="nowrap">{{ chip(f.action) }}{% if f.upload_candidate %} <span class="chip grabbed" data-tip="{{ _("srrdb does not have this file yet") }}">{% trans %}for srrdb{% endtrans %}</span>{% endif %}</td>
           <td class="small">{{ f.detail }}</td>
-          <td class="nowrap">{% if not f.resolved and f.kind == 'foreign_folder' and r.location == 'library' %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/trash" data-confirm="Move {{ f.filename }} to the trash folder?" data-confirm-text="The folder goes, with everything in it, to the trash folder of the library. The release stays as it is. Sorting → History can put it back." data-confirm-ok="Move to trash"><button class="btn small" data-tip="Move this folder with everything in it to the trash folder">{{ icon('trash') }} To trash</button></form> {% endif %}{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="Hide this finding; the file stays as it is">{{ icon('check') }} Accept as is</button></form>{% endif %}</td>
+          <td class="nowrap">{% if not f.resolved and f.kind == 'foreign_folder' and r.location == 'library' %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/trash" data-confirm="{{ _("Move %(filename)s to the trash folder?", filename=f.filename) }}" data-confirm-text="{{ _("The folder goes, with everything in it, to the trash folder of the library. The release stays as it is. Sorting → History can put it back.") }}" data-confirm-ok="{{ _("Move to trash") }}"><button class="btn small" data-tip="{{ _("Move this folder with everything in it to the trash folder") }}">{{ icon('trash') }} {% trans %}To trash{% endtrans %}</button></form> {% endif %}{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="{{ _("Hide this finding; the file stays as it is") }}">{{ icon('check') }} {% trans %}Accept as is{% endtrans %}</button></form>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>
       </table>
       {% if findings|selectattr('action', 'equalto', 'keep')|list %}
-      <p class="small muted">Files marked “keep” differ from srrdb's copy only cosmetically (a playlist with other line breaks, for example), or are the better copy. SceneShelf leaves them alone: changing them gains nothing, and the release stays identical to the copy others share.</p>
+      <p class="small muted">{% trans %}Files marked “keep” differ from srrdb's copy only cosmetically (a playlist with other line breaks, for example), or are the better copy. SceneShelf leaves them alone: changing them gains nothing, and the release stays identical to the copy others share.{% endtrans %}</p>
       {% endif %}
-      {% elif r.checked_at %}<p class="empty">No issues found.</p>{% endif %}
+      {% elif r.checked_at %}<p class="empty">{% trans %}No issues found.{% endtrans %}</p>{% endif %}
       {% if redownload %}
       <div class="redownload">
         {{ icon('download') }}
-        <div><b>{{ redownload|length }} audio file{{ 's' if redownload|length != 1 }} cannot be repaired.</b>
-          <span class="small">Missing or damaged music can only come from a new download.</span></div>
-        {% if wanted %}<span class="chip queued" data-tip="See Missing for its progress">on the wanted list ({{ wanted.state }})</span>
-        {% else %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn" data-tip="Puts this release on the wanted list under Missing. With a download client set up, SceneShelf searches your indexers for it, and the new copy is checked and sorted in like any other download.">{{ icon('download') }} Get a new copy</button></form>{% endif %}
+        <div><b>{% trans n=redownload|length %}{{ n }} audio file cannot be repaired.{% pluralize %}{{ n }} audio files cannot be repaired.{% endtrans %}</b>
+          <span class="small">{% trans %}Missing or damaged music can only come from a new download.{% endtrans %}</span></div>
+        {% if wanted %}<span class="chip queued" data-tip="{{ _("See Wanted for its progress") }}">{% trans state=wanted.state|t %}on the wanted list ({{ state }}){% endtrans %}</span>
+        {% else %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn" data-tip="{{ _("Puts this release on the wanted list. With a download client set up, SceneShelf searches your indexers for it, and the new copy is checked and sorted in like any other download.") }}">{{ icon('download') }} {% trans %}Get a new copy{% endtrans %}</button></form>{% endif %}
       </div>
       {% endif %}
     </div>
 
     {% if settings.artist_info and r.artist %}
-    <div data-load="{{ base }}/release/{{ r.id }}/artist"><div class="card band loading"><h2>{{ icon('users') }} The band</h2><p class="small muted">Looking up {{ r.artist.replace('_', ' ') }} …</p></div></div>
+    <div data-load="{{ base }}/release/{{ r.id }}/artist"><div class="card band loading"><h2>{{ icon('users') }} {% trans %}The band{% endtrans %}</h2><p class="small muted">{% trans artist=r.artist.replace('_', ' ') %}Looking up {{ artist }} …{% endtrans %}</p></div></div>
     {% endif %}
   </div>
 
   <aside class="release-side">
     <div class="card">
-      <h2>{{ icon('info') }} Details</h2>
+      <h2>{{ icon('info') }} {% trans %}Details{% endtrans %}</h2>
       <dl class="facts-table">
-        <dt>Artist</dt><dd>{{ r.artist.replace('_', ' ') if r.artist else '–' }}</dd>
-        <dt>Title</dt><dd>{{ r.title.replace('_', ' ') if r.title else '–' }}</dd>
-        <dt>Group</dt><dd>{{ r.grp or '–' }}</dd>
-        <dt>Genre</dt><dd>{% if r.genre %}{{ r.genre }} <span class="muted small">{{ 'main genre' if exact else source_text.get(r.genre_source, 'from ' ~ r.genre_source) }}</span>{% else %}–{% endif %}
-          <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/regenre"><button class="icon-btn" data-tip="Read the genre from the NFO and tags again" aria-label="Read the genre again">{{ icon('refresh') }}</button></form></dd>
-        {% if exact %}<dt>Exact genre</dt><dd><a href="{{ base }}/library?q={{ exact|urlquote }}" data-tip="Every release with this genre">{{ exact }}</a> <span class="muted small">{{ source_text.get(r.genre_source, 'from ' ~ r.genre_source) }}</span></dd>{% endif %}
-        <dt>Pre time</dt><dd>{{ r.pretime|time('%Y-%m-%d %H:%M:%S') }}{% if r.pretime_source %} <span class="muted small">from {{ r.pretime_source }}{% if uncertain_hours(r.pretime_source, r.pretime) %}, accurate only to about four hours{% endif %}</span>{% endif %}</dd>
-        <dt>Released</dt><dd>{{ r.release_date or '–' }}{% if r.release_date_source %} <span class="muted small">{{ source_text.get(r.release_date_source, r.release_date_source) }}</span>{% endif %}</dd>
-        {% if pre and pre.files %}<dt>At pre time</dt><dd>{{ pre.files }} files{% if pre.size %}, {{ pre.size }} MB{% endif %}</dd>{% endif %}
-        {% if pre and pre.nuked and not nukes %}<dt>Nuke</dt><dd>{{ nuke_chip(nuke_state) }} {{ pre.reason if pre.reason != 'deleted' else '' }}</dd>{% endif %}
-        <dt>Files</dt><dd>{{ r.files }}</dd>
-        <dt>Size</dt><dd>{{ r.size|size }}</dd>
-        <dt>Checked</dt><dd>{{ r.checked_at|time }}</dd>
-        <dt>Folder</dt><dd class="path">{{ r.path }}</dd>
+        <dt>{% trans %}Artist{% endtrans %}</dt><dd>{{ r.artist.replace('_', ' ') if r.artist else '–' }}</dd>
+        <dt>{% trans %}Title{% endtrans %}</dt><dd>{{ r.title.replace('_', ' ') if r.title else '–' }}</dd>
+        <dt>{% trans %}Group{% endtrans %}</dt><dd>{{ r.grp or '–' }}</dd>
+        <dt>{% trans %}Genre{% endtrans %}</dt><dd>{% if r.genre %}{{ r.genre }} <span class="muted small">{{ _('main genre') if exact else genre_from }}</span>{% else %}–{% endif %}
+          <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/regenre"><button class="icon-btn" data-tip="{{ _("Read the genre from the NFO and tags again") }}" aria-label="{{ _("Read the genre again") }}">{{ icon('refresh') }}</button></form></dd>
+        {% if exact %}<dt>{% trans %}Exact genre{% endtrans %}</dt><dd><a href="{{ base }}/library?q={{ exact|urlquote }}" data-tip="{{ _("Every release with this genre") }}">{{ exact }}</a> <span class="muted small">{{ genre_from }}</span></dd>{% endif %}
+        <dt>{% trans %}Pre time{% endtrans %}</dt><dd>{{ r.pretime|time('%Y-%m-%d %H:%M:%S') }}{% if r.pretime_source %} <span class="muted small">{% trans source=r.pretime_source %}from {{ source }}{% endtrans %}{% if uncertain_hours(r.pretime_source, r.pretime) %}, {% trans %}accurate only to about four hours{% endtrans %}{% endif %}</span>{% endif %}</dd>
+        <dt>{% trans %}Released{% endtrans %}</dt><dd>{{ r.release_date or '–' }}{% if r.release_date_source %} <span class="muted small">{{ source_text.get(r.release_date_source, r.release_date_source) }}</span>{% endif %}</dd>
+        {% if pre and pre.files %}<dt>{% trans %}At pre time{% endtrans %}</dt><dd>{% trans n=pre.files %}{{ n }} file{% pluralize %}{{ n }} files{% endtrans %}{% if pre.size %}, {{ pre.size|num }} MB{% endif %}</dd>{% endif %}
+        {% if pre and pre.nuked and not nukes %}<dt>{% trans %}Nuke{% endtrans %}</dt><dd>{{ nuke_chip(nuke_state) }} {{ pre.reason if pre.reason != 'deleted' else '' }}</dd>{% endif %}
+        <dt>{% trans %}Files{% endtrans %}</dt><dd>{{ r.files }}</dd>
+        <dt>{% trans %}Size{% endtrans %}</dt><dd>{{ r.size|size }}</dd>
+        <dt>{% trans %}Checked{% endtrans %}</dt><dd>{{ r.checked_at|time }}</dd>
+        <dt>{% trans %}Folder{% endtrans %}</dt><dd class="path">{{ r.path }}</dd>
       </dl>
     </div>
 
     {% if nukes %}
-    {% set what = {1: ('Nuked', 'nk-nuke', 'nuke'), 0: ('Unnuked', 'nk-un', 'unnuke'), 3: ('Nuke changed', 'nk-mod', 'modnuke'),
-                   2: ('Pre deleted', 'nk-del', 'trash'), 4: ('Pre restored', 'nk-un', 'undo')} %}
+    {% set what = {1: (_('Nuked'), 'nk-nuke', 'nuke'), 0: (_('Unnuked'), 'nk-un', 'unnuke'), 3: (_('Nuke changed'), 'nk-mod', 'modnuke'),
+                   2: (_('Pre deleted'), 'nk-del', 'trash'), 4: (_('Pre restored'), 'nk-un', 'undo')} %}
     <div class="card nuke-history">
-      <h2>{{ icon('nuke') }} Nuke history <span class="hint">{{ nukes|length }}</span></h2>
+      <h2>{{ icon('nuke') }} {% trans %}Nuke history{% endtrans %} <span class="hint">{{ nukes|length }}</span></h2>
       <ol class="nuke-line">
-        {% for n in nukes %}{% set label, cls, ic = what.get(n.status, ('Other entry', 'nk-other', 'info')) %}
+        {% for n in nukes %}{% set label, cls, ic = what.get(n.status, (_('Other entry'), 'nk-other', 'info')) %}
         <li class="{{ cls }}"><span class="dot">{{ icon(ic) }}</span>
           <div><b>{{ label }}</b>{% if n.reason %} <span class="mono small">{{ n.reason }}</span>{% endif %}
-            <div class="small muted">{% if n.ctime %}{{ n.ctime|time('%Y-%m-%d %H:%M') }}{% else %}date unknown{% endif %}{% if n.network %}, by {{ n.network }}{% endif %}</div></div></li>
+            <div class="small muted">{% if n.ctime %}{{ n.ctime|time('%Y-%m-%d %H:%M') }}{% else %}{% trans %}date unknown{% endtrans %}{% endif %}{% if n.network %}, {% trans network=n.network %}by {{ network }}{% endtrans %}{% endif %}</div></div></li>
         {% endfor %}
       </ol>
-      <p class="small muted">From predataba.se's nuke history.</p>
+      <p class="small muted">{% trans %}From predataba.se's nuke history.{% endtrans %}</p>
     </div>
     {% endif %}
 
     {% if plan %}
     <div class="card">
-      <h2>{{ icon('folder') }} Place in the library</h2>
+      <h2>{{ icon('folder') }} {% trans %}Place in the library{% endtrans %}</h2>
       {% if plan.changes %}
-      <p class="small">By your folder template, this release belongs in</p>
+      <p class="small">{% trans %}By your folder template, this release belongs in{% endtrans %}</p>
       <p class="path">{{ plan.dst }}</p>
-      {% if plan.reason %}<p class="small muted">Fallback used: {{ plan.reason }}.</p>{% endif %}
-      <form method="post" action="{{ base }}/release/{{ r.id }}/sort"><button class="btn">{{ icon('folder') }} {{ 'Import into the library' if r.location == 'inbox' else 'Move it there' }}</button></form>
-      {% else %}<p class="small">{{ status_pill('ok') }} Already where your folder template wants it.</p>{% endif %}
+      {% if plan.reason %}<p class="small muted">{% trans reason=plan.reason|t %}Fallback used: {{ reason }}.{% endtrans %}</p>{% endif %}
+      <form method="post" action="{{ base }}/release/{{ r.id }}/sort"><button class="btn">{{ icon('folder') }} {{ _('Import into the library') if r.location == 'inbox' else _('Move it there') }}</button></form>
+      {% else %}<p class="small">{{ status_pill('ok') }} {% trans %}Already where your folder template wants it.{% endtrans %}</p>{% endif %}
     </div>
     {% endif %}
 
     <div class="card">
-      <h2>{{ icon('archive') }} SRR file</h2>
+      <h2>{{ icon('archive') }} {% trans %}SRR file{% endtrans %}</h2>
       {% if srr_cached == 'srrdb' %}
-      <p class="small"><span class="chip ok">saved</span> SceneShelf has downloaded srrdb's SRR for this release and keeps it. Small files and changed tags can be repaired from it at any time, without another srrdb download.</p>
+      <p class="small"><span class="chip ok">{% trans %}saved{% endtrans %}</span> {% trans %}SceneShelf has downloaded srrdb's SRR for this release and keeps it. Small files and changed tags can be repaired from it at any time, without another srrdb download.{% endtrans %}</p>
       {% elif srr_cached == 'own' %}
-      <p class="small"><span class="chip info">made by SceneShelf</span> A snapshot of the verified files: the small files plus one SRS per track. It lets SceneShelf repair the release later even though srrdb does not have it.</p>
+      <p class="small"><span class="chip info">{% trans %}made by SceneShelf{% endtrans %}</span> {% trans %}A snapshot of the verified files: the small files plus one SRS per track. It lets SceneShelf repair the release later even though srrdb does not have it.{% endtrans %}</p>
       {% else %}
-      <p class="small"><span class="chip">none yet</span> An SRR holds the release's small files and the information to restore changed tags. srrdb's SRR is downloaded only when a repair needs it.</p>
+      <p class="small"><span class="chip">{% trans %}none yet{% endtrans %}</span> {% trans %}An SRR holds the release's small files and the information to restore changed tags. srrdb's SRR is downloaded only when a repair needs it.{% endtrans %}</p>
       {% endif %}
       <div class="row">
-        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/srr"><button class="btn small" data-tip="Make an SRR from the files as they are now, the way pyReScene does">{{ icon('archive') }} Create SRR now</button></form>
+        <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/srr"><button class="btn small" data-tip="{{ _("Make an SRR from the files as they are now, the way pyReScene does") }}">{{ icon('archive') }} {% trans %}Create SRR now{% endtrans %}</button></form>
         {% if settings.srrdb_uploads and settings.srrdb_username and upload_kind %}
         <form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/upload"
-              data-confirm="{{ 'Share this release on srrdb?' if upload_kind == 'srr' else 'Upload ' ~ upload_files|length ~ ' file(s) to srrdb?' }}"
-              data-confirm-text="{{ 'srrdb does not know this release yet. SceneShelf uploads the SRR it made from your verified files: the small files plus one SRS per track. No music is uploaded.' if upload_kind == 'srr' else 'srrdb lacks ' ~ upload_files|join(', ') ~ '. They are added to the release with your srrdb account.' }}"
-              data-confirm-ok="Upload" data-confirm-kind="info"><button class="btn small">{{ icon('upload') }} {{ 'Share the SRR on srrdb' if upload_kind == 'srr' else 'Upload missing files to srrdb' }}</button></form>
+              data-confirm="{% if upload_kind == 'srr' %}{{ _("Share this release on srrdb?") }}{% else %}{% trans n=upload_files|length %}Upload {{ n }} file to srrdb?{% pluralize %}Upload {{ n }} files to srrdb?{% endtrans %}{% endif %}"
+              data-confirm-text="{% if upload_kind == 'srr' %}{{ _("srrdb does not know this release yet. SceneShelf uploads the SRR it made from your verified files: the small files plus one SRS per track. No music is uploaded.") }}{% else %}{{ _("srrdb lacks %(files)s. They are added to the release with your srrdb account.", files=upload_files|join(', ')) }}{% endif %}"
+              data-confirm-ok="{{ _("Upload") }}" data-confirm-kind="info"><button class="btn small">{{ icon('upload') }} {{ _('Share the SRR on srrdb') if upload_kind == 'srr' else _('Upload missing files to srrdb') }}</button></form>
         {% endif %}
       </div>
     </div>
 
     {% if not redownload %}
     <div class="card">
-      <h2>{{ icon('download') }} Download again</h2>
-      {% if wanted %}<p class="small"><span class="chip queued">{{ wanted.state }}</span> This release is on the wanted list. Its progress is shown under Missing.</p>
+      <h2>{{ icon('download') }} {% trans %}Download again{% endtrans %}</h2>
+      {% if wanted %}<p class="small"><span class="chip queued">{{ wanted.state|t }}</span> {% trans %}This release is on the wanted list. Its progress is shown under Wanted.{% endtrans %}</p>
       {% else %}
-      <p class="small muted">If this copy is beyond repair, SceneShelf can fetch the release again.</p>
-      <form method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn small" data-tip="Puts this release on the wanted list under Missing. With a download client set up, SceneShelf searches your indexers for it, and the new copy is checked and sorted in like any other download.">{{ icon('plus') }} Add to the wanted list</button></form>
+      <p class="small muted">{% trans %}If this copy is beyond repair, SceneShelf can fetch the release again.{% endtrans %}</p>
+      <form method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn small" data-tip="{{ _("Puts this release on the wanted list. With a download client set up, SceneShelf searches your indexers for it, and the new copy is checked and sorted in like any other download.") }}">{{ icon('plus') }} {% trans %}Add to the wanted list{% endtrans %}</button></form>
       {% endif %}
     </div>
     {% endif %}

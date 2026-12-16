@@ -16,6 +16,7 @@ from pathlib import PurePosixPath
 from typing import Protocol
 from urllib.parse import urlsplit
 
+from ..i18n import _
 from ..sources import http
 
 
@@ -56,7 +57,7 @@ class QBittorrent:
             response = self._http.post(f"{self.url}/api/v2/auth/login",
                                        data={"username": self.username, "password": self.password})
             if response.text.strip() != "Ok.":
-                raise PermissionError("qBittorrent login failed")
+                raise PermissionError(_("qBittorrent login failed"))
         self._authed = True
 
     def _torrents(self) -> list[Torrent]:
@@ -89,7 +90,7 @@ class Transmission:
         self._session = ""
 
     def _rpc(self, method: str, arguments: dict) -> dict:
-        for _ in range(2):
+        for _unused in range(2):
             response = self._http.post(self.url, content=json.dumps({"method": method, "arguments": arguments}),
                                        headers={"X-Transmission-Session-Id": self._session})
             if response.status_code == 409:
@@ -100,7 +101,7 @@ class Transmission:
             if data.get("result") != "success":
                 raise RuntimeError(f"Transmission: {data.get('result')}")
             return data.get("arguments", {})
-        raise RuntimeError("Transmission session handshake failed")
+        raise RuntimeError(_("Transmission session handshake failed"))
 
     def find(self, folder: str) -> Torrent | None:
         data = self._rpc("torrent-get", {"fields": ["id", "name", "downloadDir", "percentDone"]})
@@ -141,12 +142,12 @@ class Deluge:
         if self._ready:
             return
         if not self._call("auth.login", self.password):
-            raise PermissionError("Deluge login failed: check the password of Deluge's web interface")
+            raise PermissionError(_("Deluge login failed: check the password of Deluge's web interface"))
         if not self._call("web.connected"):
             # The web interface talks to a Deluge daemon; connect it to the first one it knows.
             hosts = self._call("web.get_hosts") or []
             if not hosts:
-                raise RuntimeError("Deluge's web interface knows no daemon to connect to")
+                raise RuntimeError(_("Deluge's web interface knows no daemon to connect to"))
             self._call("web.connect", hosts[0][0])
         self._ready = True
 
@@ -209,7 +210,7 @@ class RTorrent:
     def move(self, torrent: Torrent, new_save_path: str) -> None:
         multi = next((m for t, m in self._torrents() if t.id == torrent.id), None)
         if multi is None:
-            raise RuntimeError("rTorrent no longer has this torrent")
+            raise RuntimeError(_("rTorrent no longer has this torrent"))
         target = str(PurePosixPath(new_save_path) / torrent.name)
         source = torrent.content_path
         self._call("d.stop", torrent.id)
@@ -226,14 +227,15 @@ class RTorrent:
             # No answer (a timeout, a proxy's 502/504, a dropped connection): mv may still be running.
             # Starting the torrent at either place could damage the data, so it stays stopped.
             if not moved():
-                raise RuntimeError(f"rTorrent did not report the end of moving {torrent.name}; the torrent "
-                                   "stays stopped. Start it in rTorrent once the move is done.") from exc
+                raise RuntimeError(_("rTorrent did not report the end of moving %(name)s; the torrent stays stopped. Start it in "
+                                     "rTorrent once the move is done.",
+                                     name=torrent.name)) from exc
         # Some mv versions skip an existing target with -n and still report success: SceneShelf sees
         # the same paths, so it checks what really happened before rTorrent is pointed anywhere.
         if not moved():
             if os.path.lexists(source):
                 self._call("d.start", torrent.id)
-            raise RuntimeError(f"rTorrent did not move {torrent.name} to {target}")
+            raise RuntimeError(_("rTorrent did not move %(name)s to %(target)s", name=torrent.name, target=target))
         if multi:
             self._call("d.directory_base.set", torrent.id, target)
         else:

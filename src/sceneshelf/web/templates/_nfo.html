@@ -1,7 +1,7 @@
 {% from "_macros.html" import icon %}
 {% if text %}<pre class="nfo">{{ text }}</pre>
-<p class="nfo-source">{{ icon('info') }} From {{ origin }}</p>
+<p class="nfo-source">{{ icon('info') }} {% trans %}From {{ origin }}{% endtrans %}</p>
 {% else %}<div class="nfo-empty">{{ icon('nfo') }}
-  <b>No NFO found for this release.</b>
-  <span>It shows up once the release is in your library.</span>
-  <span>For other releases, a predataba.se key or nfodb.ru finds most NFOs.</span></div>{% endif %}
+  <b>{% trans %}No NFO found for this release.{% endtrans %}</b>
+  <span>{% trans %}It shows up once the release is in your library.{% endtrans %}</span>
+  <span>{% trans %}For other releases, a predataba.se key or nfodb.ru finds most NFOs.{% endtrans %}</span></div>{% endif %}

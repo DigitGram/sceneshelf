@@ -1,6 +1,6 @@
 <!doctype html>
 {% set theme_mode, theme_accent = appearance() %}
-<html lang="en" data-mode="{{ theme_mode }}" data-accent="{{ theme_accent }}"{% if theme_mode == 'light' %} data-light{% endif %}>
+<html lang="{{ language() }}" data-mode="{{ theme_mode }}" data-accent="{{ theme_accent }}"{% if theme_mode == 'light' %} data-light{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,34 +24,34 @@
 <aside class="side">
   <div class="brand">
     {{ logo(26) }}
-    <div>SceneShelf<small>music scene library</small></div>
+    <div>SceneShelf<small>{% trans %}music scene library{% endtrans %}</small></div>
   </div>
   {# One entry per area; pages of an area are tabs under its heading (see _page_tabs.html). #}
-  {% set links = [('dashboard','/','Dashboard', ()),('discover','/discover','Discover', ()),
-                  ('library','/library','Library', ('release','inbox','sorting')),
-                  ('missing','/missing','Wanted', ('rule','soulseek','requests')),('predb','/predb','PreDB', ('predb_sources',)),
-                  ('activity','/activity','Activity', ()),('settings','/settings','Settings', ('settings_section',))] %}
+  {% set links = [('dashboard','/',_('Dashboard'), ()),('discover','/discover',_('Discover'), ()),
+                  ('library','/library',_('Library'), ('release','inbox','sorting')),
+                  ('missing','/missing',_('Wanted'), ('rule','soulseek','requests')),('predb','/predb','PreDB', ('predb_sources',)),
+                  ('activity','/activity',_('Activity'), ()),('settings','/settings',_('Settings'), ('settings_section',))] %}
   {% for key, href, label, also in links %}
   <a class="nav {% if nav == key or nav in also %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>
   {% endfor %}
-  <div class="jobs" id="jobs" aria-live="polite" aria-label="Running tasks">
+  <div class="jobs" id="jobs" data-title="{{ _("Running") }}" aria-live="polite" aria-label="{{ _("Running tasks") }}">
     {% for job in running_jobs %}
     <div class="job"><div class="title">{{ job.title }}</div>
-      <div class="pct">{{ 'queued' if job.state == 'queued' else ((job.progress * 100)|round|int ~ '%') }}</div>
+      <div class="pct">{{ _('queued') if job.state == 'queued' else ((job.progress * 100)|round|int ~ '%') }}</div>
       <div class="msg">{{ job.message or '' }}</div>
       <div class="bar"><span style="width: {{ (job.progress * 100)|round|int }}%"></span></div></div>
     {% endfor %}
   </div>
   <div class="userbox">
     <span class="avatar" aria-hidden="true">{{ (username or 'S')[:1]|upper }}</span>
-    <a class="who" href="{{ base }}/settings/about" data-tip="About SceneShelf"><b>{{ username or 'SceneShelf' }}</b><small>SceneShelf v{{ version }}</small></a>
-    <form method="post" action="{{ base }}/logout"><button type="submit" class="icon-btn" data-tip="Log out" aria-label="Log out">{{ icon('logout') }}</button></form>
+    <a class="who" href="{{ base }}/settings/about" data-tip="{{ _("About SceneShelf") }}"><b>{{ username or 'SceneShelf' }}</b><small>SceneShelf v{{ version }}</small></a>
+    <form method="post" action="{{ base }}/logout"><button type="submit" class="icon-btn" data-tip="{{ _("Log out") }}" aria-label="{{ _("Log out") }}">{{ icon('logout') }}</button></form>
   </div>
 </aside>
 <main>
   <form class="topbar" method="get" action="{{ base }}/library" role="search">
-    <label class="search-box">{{ icon('search') }}<input type="search" name="q" placeholder="Search your library: artist, album, group, genre" aria-label="Search your library"></label>
-    <a class="btn small" href="{{ base }}/predb" data-tip="Search every pre in your PreDB">{{ icon('predb') }} PreDB</a>
+    <label class="search-box">{{ icon('search') }}<input type="search" name="q" placeholder="{{ _("Search your library: artist, album, group, genre") }}" aria-label="{{ _("Search your library") }}"></label>
+    <a class="btn small" href="{{ base }}/predb" data-tip="{{ _("Search every pre in your PreDB") }}">{{ icon('predb') }} PreDB</a>
   </form>
   {% block top %}<div class="top">
     <h1>{% block heading %}{% endblock %}</h1>
@@ -64,16 +64,16 @@
 {% if nav in ('predb', 'library', 'missing') %}
 <dialog id="genre-dialog" class="genre-dialog" aria-labelledby="genre-title">
   <div class="genre-head">
-    <h3 id="genre-title">Choose genres</h3>
-    <button type="button" class="icon-btn" data-genre-cancel aria-label="Close">{{ icon('x') }}</button>
-    <label class="search-box">{{ icon('search') }}<input type="search" id="genre-search" placeholder="Find a genre" autocomplete="off"></label>
-    <div id="genre-picked" class="genre-chips" aria-label="Chosen genres"></div>
+    <h3 id="genre-title">{% trans %}Choose genres{% endtrans %}</h3>
+    <button type="button" class="icon-btn" data-genre-cancel aria-label="{{ _("Close") }}">{{ icon('x') }}</button>
+    <label class="search-box">{{ icon('search') }}<input type="search" id="genre-search" placeholder="{{ _("Find a genre") }}" autocomplete="off"></label>
+    <div id="genre-picked" class="genre-chips" aria-label="{{ _("Chosen genres") }}"></div>
   </div>
   <div id="genre-options"></div>
   <div class="genre-foot">
-    <span class="small muted" id="genre-hint">“Black Metal” also finds “Raw Black Metal”.</span><span class="spacer"></span>
-    <button type="button" class="btn" id="genre-clear">Clear</button>
-    <button type="button" class="btn primary" id="genre-ok">Apply</button>
+    <span class="small muted" id="genre-hint">{% trans %}“Black Metal” also finds “Raw Black Metal”.{% endtrans %}</span><span class="spacer"></span>
+    <button type="button" class="btn" id="genre-clear">{% trans %}Clear{% endtrans %}</button>
+    <button type="button" class="btn primary" id="genre-ok">{% trans %}Apply{% endtrans %}</button>
   </div>
 </dialog>
 {% endif %}
@@ -82,15 +82,16 @@
     <div class="confirm-icon" data-icon="info">{{ icon('info') }}</div>
     <div class="confirm-icon" data-icon="warn">{{ icon('alert') }}</div>
     <div class="confirm-main"><h3 id="confirm-title"></h3><div id="confirm-text"></div></div>
-    <div class="confirm-actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok" id="confirm-ok">OK</button></div>
+    <div class="confirm-actions"><button class="btn" value="cancel">{% trans %}Cancel{% endtrans %}</button><button class="btn primary" value="ok" id="confirm-ok">{% trans %}OK{% endtrans %}</button></div>
   </form>
 </dialog>
 <dialog id="nfo-dialog" class="nfo-dialog">
   <div class="nfo-head"><span class="nfo-badge">{{ icon('nfo') }}</span><b class="mono" id="nfo-title"></b><span class="spacer"></span>
-    <button type="button" class="btn small" data-close>{{ icon('x') }} Close</button></div>
+    <button type="button" class="btn small" data-close>{{ icon('x') }} {% trans %}Close{% endtrans %}</button></div>
   <div id="nfo-body"></div>
 </dialog>
 {% endblock %}
-<script src="{{ base }}/static/app.js?v={{ asset_key }}"></script>
+{% if language() != "en" %}<script type="application/json" id="texts">{{ script_texts()|tojson }}</script>
+{% endif %}<script src="{{ base }}/static/app.js?v={{ asset_key }}"></script>
 </body>
 </html>

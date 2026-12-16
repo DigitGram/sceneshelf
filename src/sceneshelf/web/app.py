@@ -29,6 +29,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
+from .. import i18n
+from ..i18n import N_, _, _n
 from .. import __version__
 from .. import album_requests
 from .. import backup as backups
@@ -125,6 +127,24 @@ class SecureCookie:
         await self.app(scope, receive, secured)
 
 
+# Codes the pages show as words: states of jobs, releases and wanted releases, kinds of findings with
+# their actions, what a sort did, the parts of the log. The filter ``t`` translates them.
+STORED_WORDS = (
+    N_("queued"), N_("running"), N_("done"), N_("failed"), N_("cancelled"),
+    N_("wanted"), N_("searching"), N_("grabbed"), N_("ignored"), N_("waiting"),
+    N_("new"), N_("ok"), N_("repaired"), N_("attention"), N_("unverified"), N_("error"), N_("imported"), N_("p2p"),
+    N_("missing"), N_("foreign folder"), N_("unknown file"), N_("size mismatch"), N_("crc mismatch"), N_("tags changed"),
+    N_("not on srrdb"), N_("no sfv"), N_("no nfo"), N_("not in sfv"), N_("playlist broken"), N_("zero filled"),
+    N_("jpeg not jpeg"), N_("jpeg zero filled"), N_("jpeg truncated"), N_("jpeg corrupt"), N_("jpeg grey filled"),
+    N_("not jpeg"), N_("truncated"), N_("corrupt"), N_("grey filled"),
+    N_("identical"), N_("cosmetic"), N_("local incomplete"), N_("local damaged"), N_("reference incomplete"),
+    N_("reference damaged"), N_("different"),
+    N_("keep"), N_("replace"), N_("retag"), N_("review"), N_("redownload"), N_("info"),
+    N_("auto"), N_("hardlink"), N_("client"), N_("move"), N_("copy"), N_("trash"), N_("untrash"), N_("restore"), N_("write"),
+    N_("health"), N_("library"), N_("requests"), N_("sort"), N_("backup"), N_("jobs"), N_("inbox"),
+    N_("uploaded"), N_("exists"), N_("Unreadable"),
+)
+
 # autobrr does not wait long for an external filter, and an answer after it stopped is lost.
 AUTOBRR_LOOKUP_SECONDS = 10
 
@@ -157,7 +177,7 @@ class BodyLimit:
                 seen += len(message.get("body", b""))
                 if seen > limit:
                     refused = True
-                    await PlainTextResponse("This upload is too large.", status_code=413)(scope, receive, send)
+                    await PlainTextResponse(_("This upload is too large."), status_code=413)(scope, receive, send)
                     return {"type": "http.disconnect"}
             return message
 
@@ -208,22 +228,22 @@ def local_target(target: str | None, default: str = "/") -> str:
 
 # Settings pages, in the sidebar order (like Radarr and Sonarr).
 SETTINGS_SECTIONS = [
-    ("library", "Library & Inbox", "Folders, automatic import and how releases get into the library."),
-    ("sorting", "Sorting", "Folder templates, pre date or release date, genre spellings."),
-    ("health", "Health & Repair", "Checks, repairs from the SRR, srrdb.com account and limits."),
-    ("predb", "Pre Data", "predataba.se and NGP.re keys, m2v.ru, nfodb.ru, pre time sources and sync."),
-    ("clients", "Download Clients", "Torrent client, SABnzbd or NZBGet, Soulseek (slskd)."),
-    ("indexers", "Indexers", "Newznab indexers and the automatic search for missing releases."),
-    ("backup", "Backup", "Back up and restore your settings, library state, rules and history."),
-    ("general", "General", "Time zone, login, API key and autobrr."),
-    ("about", "About", "Version, what SceneShelf holds and where, and where to get help."),
+    ("library", N_("Library & Inbox"), N_("Folders, automatic import and how releases get into the library.")),
+    ("sorting", N_("Sorting"), N_("Folder templates, pre date or release date, genre spellings.")),
+    ("health", N_("Health & Repair"), N_("Checks, repairs from the SRR, srrdb.com account and limits.")),
+    ("predb", N_("Pre Data"), N_("predataba.se and NGP.re keys, m2v.ru, nfodb.ru, pre time sources and sync.")),
+    ("clients", N_("Download Clients"), N_("Torrent client, SABnzbd or NZBGet, Soulseek (slskd).")),
+    ("indexers", N_("Indexers"), N_("Newznab indexers and the automatic search for missing releases.")),
+    ("backup", N_("Backup"), N_("Back up and restore your settings, library state, rules and history.")),
+    ("general", N_("General"), N_("Language, time zone, login, API key and autobrr.")),
+    ("about", N_("About"), N_("Version, what SceneShelf holds and where, and where to get help.")),
 ]
 
 # What a stored secret is called in "Remove the stored …?".
 # Colours of the interface (Settings -> General -> Appearance), stored in the settings, set on <html>.
-THEME_MODES = [("system", "Like the system"), ("dark", "Dark"), ("light", "Light")]
-THEME_ACCENTS = [("violet", "Violet"), ("green", "Green"), ("blue", "Blue"), ("orange", "Orange"),
-                 ("rose", "Rose"), ("teal", "Teal")]
+THEME_MODES = [("system", N_("Like the system")), ("dark", N_("Dark")), ("light", N_("Light"))]
+THEME_ACCENTS = [("violet", N_("Violet")), ("green", N_("Green")), ("blue", N_("Blue")), ("orange", N_("Orange")),
+                 ("rose", N_("Rose")), ("teal", N_("Teal"))]
 
 # Settings most people set once or never: hidden until "Show advanced" is on, like Radarr's.
 ADVANCED_SETTINGS = frozenset({
@@ -233,16 +253,19 @@ ADVANCED_SETTINGS = frozenset({
 })
 
 SECRET_NAMES = {
-    "srrdb_password": "srrdb password", "predatabase_key": "predataba.se key", "ngp_key": "NGP.re key",
-    "sabnzbd_api_key": "SABnzbd API key", "nzbget_password": "NZBGet password", "slskd_api_key": "slskd API key",
-    "qbittorrent_password": "qBittorrent password", "transmission_password": "Transmission password",
-    "deluge_password": "Deluge password", "rtorrent_password": "rTorrent password",
+    "srrdb_password": N_("srrdb password"), "predatabase_key": N_("predataba.se key"), "ngp_key": N_("NGP.re key"),
+    "sabnzbd_api_key": N_("SABnzbd API key"), "nzbget_password": N_("NZBGet password"), "slskd_api_key": N_("slskd API key"),
+    "qbittorrent_password": N_("qBittorrent password"), "transmission_password": N_("Transmission password"),
+    "deluge_password": N_("Deluge password"), "rtorrent_password": N_("rTorrent password"),
 }
 
 
 def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     app = FastAPI(title="SceneShelf", version=__version__, docs_url=None, redoc_url=None)
     templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.add_extension("jinja2.ext.i18n")
+    templates.env.policies["ext.i18n.trimmed"] = True
+    templates.env.install_gettext_callables(i18n.translate, i18n.translate_n, newstyle=True)
     secret = core.state_get("session_secret")
     if not secret:
         secret = secrets.token_urlsafe(32)
@@ -259,18 +282,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone).strftime(fmt)
 
     SCENE_TAGS = {
-        "PROPER": ("t-proper", "proper", "A fixed release that replaces a flawed one"),
-        "REPACK": ("t-proper", "proper", "Packed again by the same group to fix a mistake"),
-        "RERIP": ("t-proper", "proper", "Ripped again to fix a flawed rip"),
-        "DIRFIX": ("t-fix", "repair", "Fixes the folder name of an earlier release"),
-        "NFOFIX": ("t-fix", "repair", "Fixes the NFO of an earlier release"),
-        "PROOFFIX": ("t-fix", "repair", "Adds or fixes the proof picture of an earlier release"),
-        "SAMPLEFIX": ("t-fix", "repair", "Fixes the sample of an earlier release"),
-        "TRACKFIX": ("t-fix", "repair", "Fixes single tracks of an earlier release"),
-        "SFVFIX": ("t-fix", "repair", "Fixes the SFV of an earlier release"),
-        "M3UFIX": ("t-fix", "repair", "Fixes the playlist of an earlier release"),
-        "READ_NFO": ("t-nfo", "nfo", "The group explains something in the NFO"),
-        "INTERNAL": ("t-int", "flag", "An internal release of the group"),
+        "PROPER": ("t-proper", "proper", N_("A fixed release that replaces a flawed one")),
+        "REPACK": ("t-proper", "proper", N_("Packed again by the same group to fix a mistake")),
+        "RERIP": ("t-proper", "proper", N_("Ripped again to fix a flawed rip")),
+        "DIRFIX": ("t-fix", "repair", N_("Fixes the folder name of an earlier release")),
+        "NFOFIX": ("t-fix", "repair", N_("Fixes the NFO of an earlier release")),
+        "PROOFFIX": ("t-fix", "repair", N_("Adds or fixes the proof picture of an earlier release")),
+        "SAMPLEFIX": ("t-fix", "repair", N_("Fixes the sample of an earlier release")),
+        "TRACKFIX": ("t-fix", "repair", N_("Fixes single tracks of an earlier release")),
+        "SFVFIX": ("t-fix", "repair", N_("Fixes the SFV of an earlier release")),
+        "M3UFIX": ("t-fix", "repair", N_("Fixes the playlist of an earlier release")),
+        "READ_NFO": ("t-nfo", "nfo", N_("The group explains something in the NFO")),
+        "INTERNAL": ("t-int", "flag", N_("An internal release of the group")),
     }
 
     def scene_tags(name: str) -> list[tuple[str, str, str, str]]:
@@ -287,9 +310,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         parts = (value or "").split("-")
         try:
             if len(parts) == 3:
-                return f"{calendar.month_abbr[int(parts[1])]} {int(parts[2])}"
+                return i18n.day_month(int(parts[1]), int(parts[2]))
             if len(parts) == 2:
-                return f"{calendar.month_abbr[int(parts[1])]} {parts[0]}"
+                return f"{i18n.months()[int(parts[1]) - 1]} {parts[0]}"
         except (ValueError, IndexError):
             pass
         return value or ""
@@ -306,16 +329,23 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return "–"
         units = ["B", "KB", "MB", "GB", "TB"]
         power = min(int(math.log(num, 1024)), len(units) - 1)
-        return f"{num / 1024 ** power:.1f} {units[power]}"
+        return f"{i18n.decimal(num / 1024 ** power, 1)} {units[power]}"
 
     def ago(ts):
         if not ts:
-            return "never"
+            return _("never")
         delta = int(time.time()) - int(ts)
-        for unit, seconds in (("d", 86400), ("h", 3600), ("m", 60)):
+        for text, seconds in ((N_("%(n)sd ago"), 86400), (N_("%(n)sh ago"), 3600), (N_("%(n)sm ago"), 60)):
             if delta >= seconds:
-                return f"{delta // seconds}{unit} ago"
-        return "just now"
+                return _(text, n=delta // seconds)
+        return _("just now")
+
+    def label(value) -> str:
+        """A word the code stores or defines in English (a state, a file type, a kind of finding)."""
+        text = str(value or "")
+        if text.startswith("repaired:"):  # "repaired:crc mismatch"
+            return f"{_('repaired')}: {_(text.removeprefix('repaired:'))}"
+        return _(text)
 
     def breakable(value):
         """Let long release names wrap after - _ . instead of mid-word."""
@@ -324,13 +354,17 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     templates.env.filters.update(hue=lambda text: int(hashlib.md5(str(text).encode()).hexdigest()[:4], 16) % 360,
                                  source=lambda name: names.parse(name).source, short_date=short_date, scene_tags=scene_tags, time=fmt_time, size=fmt_size, duration=fmt_duration, ago=ago, urlquote=lambda v: quote(str(v)),
-                                 wrap=breakable)
+                                 wrap=breakable, num=i18n.number, t=label)
     # Cache-busting key from the static files themselves, so style changes always reach the browser.
     asset_key = hashlib.sha1(b"".join(f.read_bytes() for f in sorted((HERE / "static").iterdir())
                                        if f.is_file())).hexdigest()[:10]
+    # What app.js says, so the page can hand it the translations.
+    script_keys = re.findall(r'\btr\("([^"]+)"', (HERE / "static" / "app.js").read_text("utf-8"))
+    templates.env.globals.update(script_texts=lambda: {text: _(text) for text in script_keys})
     templates.env.globals.update(uncertain_hours=uncertain_hours, uncertain_reason=uncertain_reason)
     templates.env.globals.update(version=__version__, asset_key=asset_key, base=core.env.base_url,
-                                 settings_sections=SETTINGS_SECTIONS, theme_modes=THEME_MODES, theme_accents=THEME_ACCENTS)
+                                 settings_sections=SETTINGS_SECTIONS, theme_modes=THEME_MODES, theme_accents=THEME_ACCENTS, languages=list(i18n.LANGUAGES.items()),
+                                 language=i18n.language, months=i18n.months)
 
     def appearance() -> tuple[str, str]:
         s = core.settings
@@ -398,8 +432,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         key = request.headers.get("x-api-key") or request.query_params.get("apikey")
         key_ok = bool(key and s.api_key and hmac.compare_digest(key.encode(), s.api_key.encode()))
         if request.method not in SAFE_METHODS and not key_ok and not same_site_request(request):
-            return PlainTextResponse("Refused: this form was sent from another site. Behind a reverse proxy, "
-                                     "pass the Host header on to SceneShelf.", status_code=403)
+            return PlainTextResponse(_("Refused: this form was sent from another site. Behind a reverse proxy, pass the Host header "
+                                       "on to SceneShelf."), status_code=403)
         if path.startswith(PUBLIC_PATHS):
             return await call_next(request)
         if path.startswith("/api/"):
@@ -428,6 +462,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def setup_page(request: Request):
         if core.settings.auth_username:
             return RedirectResponse("/", status_code=303)
+        if core.db.scalar("SELECT 1 FROM settings WHERE key='language'") is None:  # a first guess, to change later
+            core.settings_store.save({"language": i18n.from_browser(request.headers.get("accept-language", ""))})
         return render(request, "setup.html")
 
     @app.post("/setup")
@@ -435,11 +471,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if core.settings.auth_username:
             raise HTTPException(403)
         if len(password) < 8:
-            flash(request, "Use at least 8 characters for the password.", "error")
+            flash(request, _("Use at least 8 characters for the password."), "error")
             return RedirectResponse("/setup", status_code=303)
         core.settings_store.save({"auth_username": username.strip(), "auth_password_hash": auth.hash_password(password)})
         log_in(request, username.strip())
-        flash(request, "Welcome to SceneShelf. Set your folders first.")
+        flash(request, _("Welcome to SceneShelf. Set your folders first."))
         return RedirectResponse("/settings/library", status_code=303)
 
     @app.get("/login", response_class=HTMLResponse)
@@ -453,7 +489,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             log_in(request, username)
             return RedirectResponse(local_target(next), status_code=303)
         time.sleep(1)
-        flash(request, "Wrong username or password.", "error")
+        flash(request, _("Wrong username or password."), "error")
         return RedirectResponse("/login", status_code=303)
 
     @app.post("/logout")
@@ -480,29 +516,29 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     @app.post("/actions/{action}")
     def run_action(request: Request, action: str):
         titles = {
-            "scan": ("scan", "Scan folders", core.scan),
-            "check": ("check", "Check new releases", lambda job: core.check_all(job, only_unchecked=True)),
-            "check-all": ("check", "Check whole library", lambda job: core.check_all(job, before=int(time.time()))),
-            "inbox": ("import", "Import inbox", core.import_inbox),
-            "missing": ("missing", "Refresh wanted list", core.refresh_missing),
-            "predb-sync": ("predb-sync", "Sync predataba.se", core.sync_predb),
-            "ngp-sync": ("ngp-sync", "Follow NGP.re", core.sync_ngp),
-            "m2v-sync": ("m2v-sync", "Follow m2v.ru", core.sync_m2v),
-            "repair-all": ("repair", "Repair releases", core.repair_all),
-            "discover": ("discover", "Look up upcoming releases", core.refresh_discover),
-            "trash-foreign": ("trash-foreign", "Move foreign folders to the trash", core.trash_all_foreign),
-            "requests": ("requests", "Look after requests", core.check_requests),
+            "scan": ("scan", _("Scan folders"), core.scan),
+            "check": ("check", _("Check new releases"), lambda job: core.check_all(job, only_unchecked=True)),
+            "check-all": ("check", _("Check whole library"), lambda job: core.check_all(job, before=int(time.time()))),
+            "inbox": ("import", _("Import inbox"), core.import_inbox),
+            "missing": ("missing", _("Refresh wanted list"), core.refresh_missing),
+            "predb-sync": ("predb-sync", _("Sync predataba.se"), core.sync_predb),
+            "ngp-sync": ("ngp-sync", _("Follow NGP.re"), core.sync_ngp),
+            "m2v-sync": ("m2v-sync", _("Follow m2v.ru"), core.sync_m2v),
+            "repair-all": ("repair", _("Repair releases"), core.repair_all),
+            "discover": ("discover", _("Look up upcoming releases"), core.refresh_discover),
+            "trash-foreign": ("trash-foreign", _("Move foreign folders to the trash"), core.trash_all_foreign),
+            "requests": ("requests", _("Look after requests"), core.check_requests),
         }
         if action not in titles:
             raise HTTPException(404)
         kind, title, func = titles[action]
         job_id = core.jobs.submit(kind, title, func, args={"only_unchecked": action == "check"})
-        flash(request, f"Started: {title}." if job_id else f"Already running: {title}.")
+        flash(request, _("Started: %(title)s.", title=title) if job_id else _("Already running: %(title)s.", title=title))
         return back(request)
 
     # -- library ----------------------------------------------------------------------
-    INDEXER_CATEGORIES = [("3000", "All music"), ("3010", "MP3"), ("3040", "Lossless (FLAC)"),
-                          ("3010,3040", "MP3 and lossless")]
+    INDEXER_CATEGORIES = [("3000", N_("All music")), ("3010", "MP3"), ("3040", N_("Lossless (FLAC)")),
+                          ("3010,3040", N_("MP3 and lossless"))]
 
     @app.get("/library", response_class=HTMLResponse)
     def library(request: Request, status: str = "", q: str = "", genre: str = "", page: int = 1,
@@ -584,7 +620,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                     and f["filename"].lower() not in present_names:
                 ext = Path(f["filename"]).suffix.lower()
                 files.append({"name": f["filename"], "size": 0, "missing": True,
-                              "kind": "Audio" if ext in scanner.AUDIO_EXTS else release_info.FILE_KINDS.get(ext, "Other")})
+                              "kind": N_("Audio") if ext in scanner.AUDIO_EXTS else release_info.FILE_KINDS.get(ext, N_("Other"))})
         files.sort(key=lambda f: f["name"].lower())
         file_notes = {f["filename"].lower(): f for f in findings if not f["resolved"]}
         has_cover = folder.is_dir() and release_info.cover_file(folder) is not None
@@ -609,29 +645,29 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             raise HTTPException(404)
         name = row["name"]
         if action == "check":
-            core.jobs.submit("check-one", f"Check {name}", lambda job: (core.enrich_release(release_id),
-                             core.check_release(release_id, apply_repairs=False), "checked")[-1], key=str(release_id))
-            flash(request, "Check started.")
+            core.jobs.submit("check-one", _("Check %(name)s", name=name), lambda job: (core.enrich_release(release_id),
+                             core.check_release(release_id, apply_repairs=False), _("checked"))[-1], key=str(release_id))
+            flash(request, _("Check started."))
         elif action == "repair":
-            core.jobs.submit("check-one", f"Repair {name}",
-                             lambda job: (core.check_release(release_id, apply_repairs=True), "repaired")[-1],
+            core.jobs.submit("check-one", _("Repair %(name)s", name=name),
+                             lambda job: (core.check_release(release_id, apply_repairs=True), _("repaired"))[-1],
                              key=str(release_id))
-            flash(request, "Repair started. Replaced files are backed up.")
+            flash(request, _("Repair started. Replaced files are backed up."))
         elif action == "regenre":
             core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL, genre_source=NULL WHERE id=?", (release_id,))
             core.enrich_release(release_id)
-            flash(request, "The genre was read again.")
+            flash(request, _("The genre was read again."))
         elif action == "sort":
             plans = core.plan([release_id], location=row["location"])
-            core.jobs.submit("sort", f"Sort {name}",
+            core.jobs.submit("sort", _("Sort %(name)s", name=name),
                              lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"))
-            flash(request, "Sorting started.")
+            flash(request, _("Sorting started."))
         elif action == "srr":
             checker = core.checker()
             target = checker.own_srr_path(name)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(checker.build_srr(Path(row["path"])))
-            flash(request, "SRR created from the local files.")
+            flash(request, _("SRR created from the local files."))
         elif action == "upload":
             flash(request, upload_release(release_id), "ok")
         elif action == "trash":
@@ -639,15 +675,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             try:
                 batch = core.trash_copy(release_id)
             except (ValueError, SafetyError, OSError) as exc:
-                flash(request, f"Not moved: {exc}", "error")
+                flash(request, _("Not moved: %(exc)s", exc=exc), "error")
                 return back(request)
-            flash(request, f"This copy is in the trash folder now. Sorting → History can put it back (run {batch}).")
+            flash(request, _("This copy is in the trash folder now. Sorting → History can put it back (run %(batch)s).",
+                             batch=batch))
             kept = min(others, key=core.duplicate_key)
             return RedirectResponse(f"{core.env.base_url}/release/{kept['id']}", status_code=303)
         elif action == "wanted":
             core.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                            (name, "wanted", "added by hand", int(time.time())))
-            flash(request, "Added to the wanted list. Missing shows its progress.")
+                            (name, "wanted", _("added by hand"), int(time.time())))
+            flash(request, _("Added to the wanted list. Wanted shows its progress."))
         else:
             raise HTTPException(404)
         return back(request)
@@ -664,10 +701,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def upload_release(release_id: int) -> str:
         s = core.settings
         if not s.srrdb_uploads:
-            return "Uploads are switched off in the settings."
+            return _("Uploads are switched off in the settings.")
         row = core.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
         if row is None or not upload_plan(row)[0]:
-            return "Nothing to upload."
+            return _("Nothing to upload.")
         client = core.srrdb()
         details = client.details(row["name"], refresh=True)
         folder = Path(row["path"])
@@ -675,9 +712,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             data = core.srr_file(row["name"], own=True).read_bytes()
             result = client.upload_srr(f"{row['name']}.srr", data)
             client.details(row["name"], refresh=True)
-            core.event("info", "srrdb", f"SRR upload: {result}", row["name"])
-            return {"uploaded": "The SRR is on srrdb now. Thanks for sharing!",
-                    "exists": "srrdb already has this release."}.get(result, f"srrdb: {result}")
+            core.event("info", "srrdb", _("SRR upload: %(result)s", result=_(result)), row["name"])
+            return {"uploaded": _("The SRR is on srrdb now. Thanks for sharing!"),
+                    "exists": _("srrdb already has this release.")}.get(result, f"srrdb: {result}")
         sent = []
         for finding in core.db.query("SELECT * FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0",
                                      (release_id,)):
@@ -687,17 +724,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 sent.append(finding["filename"])
                 core.db.execute("UPDATE findings SET resolved=1 WHERE id=?", (finding["id"],))
         client.details(row["name"], refresh=True)
-        core.event("info", "srrdb", f"uploaded {', '.join(sent) or 'nothing'}", row["name"])
-        return f"Uploaded to srrdb: {', '.join(sent)}." if sent else "srrdb accepted none of the files."
+        core.event("info", "srrdb", _("uploaded %(sent)s", sent=', '.join(sent) or _("nothing")), row["name"])
+        return _("Uploaded to srrdb: %(sent)s.", sent=', '.join(sent)) if sent else _("srrdb accepted none of the files.")
 
     @app.post("/finding/{finding_id}/trash")
     def trash_finding_folder(request: Request, finding_id: int):
         try:
             batch = core.trash_foreign(finding_id)
         except (ValueError, SafetyError, OSError) as exc:
-            flash(request, f"Not moved: {exc}", "error")
+            flash(request, _("Not moved: %(exc)s", exc=exc), "error")
             return back(request)
-        flash(request, f"The folder is in the trash folder now. Sorting → History can put it back (run {batch}).")
+        flash(request, _("The folder is in the trash folder now. Sorting → History can put it back (run %(batch)s).",
+                         batch=batch))
         return back(request)
 
     @app.post("/finding/{finding_id}/resolve")
@@ -738,8 +776,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if save:
             core.settings_store.save({"sort_template": template})
         plans = core.plan(template=template)
-        core.jobs.submit("sort", "Sort library", lambda job: core.apply_plans(plans, job))
-        flash(request, f"Sorting {sum(p.changes for p in plans)} releases. You can undo the whole run.")
+        core.jobs.submit("sort", _("Sort library"), lambda job: core.apply_plans(plans, job))
+        flash(request, _("Sorting %(n)s releases. You can undo the whole run.", n=sum(p.changes for p in plans)))
         return RedirectResponse("/sorting", status_code=303)
 
     @app.post("/sorting/undo/{batch}")
@@ -749,7 +787,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except SafetyError as exc:  # a sort or import is moving files
             flash(request, str(exc), "error")
             return RedirectResponse("/sorting", status_code=303)
-        flash(request, "Undone." if not problems else "Undone with problems: " + "; ".join(problems[:5]),
+        flash(request, _("Undone.") if not problems else _("Undone with problems: ") + "; ".join(problems[:5]),
               "ok" if not problems else "error")
         return RedirectResponse("/sorting", status_code=303)
 
@@ -764,10 +802,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                       usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url))
 
     # -- requests ----------------------------------------------------------------------
-    REQUEST_STATES = {"waiting": ("waiting", "queued"), "scene-found": ("pre is out", "wanted"),
-                      "scene-grabbed": ("Usenet", "grabbed"), "p2p-loading": ("downloading", "running"),
-                      "choose": ("choose a folder", "attention"), "p2p": ("P2P copy", "p2p"),
-                      "inbox": ("in the inbox", "info"), "done": ("done", "done")}
+    REQUEST_STATES = {"waiting": (N_("waiting"), "queued"), "scene-found": (N_("pre is out"), "wanted"),
+                      "scene-grabbed": ("Usenet", "grabbed"), "p2p-loading": (N_("downloading"), "running"),
+                      "choose": (N_("choose a folder"), "attention"), "p2p": (N_("P2P copy"), "p2p"),
+                      "inbox": (N_("in the inbox"), "info"), "done": (N_("done"), "done")}
 
     @app.get("/requests", response_class=HTMLResponse)
     def requests_page(request: Request):
@@ -789,16 +827,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except ValueError as exc:
             flash(request, str(exc), "error")
             return back(request, "/requests")
-        core.jobs.submit("requests", "Look after requests", core.check_requests, key=str(rid))
+        core.jobs.submit("requests", _("Look after requests"), core.check_requests, key=str(rid))
         req = album_requests.load(core.db, rid)
-        flash(request, f"Request added: {req.exact_name or req.artist + ' - ' + (req.title or 'the next album')}. "
-                       "SceneShelf looks for it now and then every hour.")
+        flash(request, _("Request added: %(request)s. SceneShelf looks for it now and then every hour.",
+                         request=req.exact_name or f"{req.artist} - {req.title or _('the next album')}"))
         return back(request, "/requests")
 
     @app.post("/requests/{request_id}/delete")
     def request_delete(request: Request, request_id: int):
         core.db.execute("DELETE FROM requests WHERE id=?", (request_id,))
-        flash(request, "Request removed. Files it brought stay where they are.")
+        flash(request, _("Request removed. Files it brought stay where they are."))
         return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
 
     @app.post("/rules")
@@ -809,7 +847,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if match_mode != "regex":
             genre = ", ".join(genres.split(genre))
         if not genre.strip():
-            flash(request, "Enter at least one genre.", "error")
+            flash(request, _("Enter at least one genre."), "error")
             return RedirectResponse("/missing", status_code=303)
         values = (name.strip(), genre.strip(), match_mode, sections.upper().replace(" ", ""), date_from or None,
                   date_to or None, exclude.strip(), int(bool(include_nuked)), int(bool(skip_dupes)), auto_grab,
@@ -821,13 +859,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         else:
             core.db.execute("INSERT INTO rules(name, genre, match_mode, sections, date_from, date_to, exclude, "
                             "include_nuked, skip_dupes, auto_grab, enabled) VALUES(?,?,?,?,?,?,?,?,?,?,?)", values)
-        flash(request, "Watch rule saved.")
+        flash(request, _("Watch rule saved."))
         return RedirectResponse("/missing", status_code=303)
 
     @app.post("/rules/{rule_id}/delete")
     def rule_delete(request: Request, rule_id: int):
         core.db.execute("DELETE FROM rules WHERE id=?", (rule_id,))
-        flash(request, "Watch rule deleted.")
+        flash(request, _("Watch rule deleted."))
         return RedirectResponse("/missing", status_code=303)
 
     @app.get("/missing/{rule_id}", response_class=HTMLResponse)
@@ -860,16 +898,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if action == "ignore":
             core.db.execute("INSERT INTO wanted(name, state, updated_at) VALUES(?, 'ignored', ?) "
                             "ON CONFLICT(name) DO UPDATE SET state='ignored', updated_at=excluded.updated_at", (name, now))
-            flash(request, f"Ignoring {name}.")
+            flash(request, _("Ignoring %(name)s.", name=name))
         elif action == "usenet":
-            core.jobs.submit("grab", f"Usenet: {name}", lambda job: core.grab_usenet(name), key=name)
-            flash(request, f"Searching the indexers for {name}.")
+            core.jobs.submit("grab", _("Usenet: %(name)s", name=name), lambda job: core.grab_usenet(name), key=name)
+            flash(request, _("Searching the indexers for %(name)s.", name=name))
         elif action == "reset":
             core.db.execute("UPDATE wanted SET state='wanted', attempts=0, updated_at=? WHERE name=?", (now, name))
         elif action == "add":
             core.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                            (name, "wanted", "added on Discover", now))
-            flash(request, f"Added {name} to the wanted list.")
+                            (name, "wanted", _("added on Discover"), now))
+            flash(request, _("Added %(name)s to the wanted list.", name=name))
         else:
             raise HTTPException(404)
         return back(request)
@@ -880,11 +918,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def soulseek(request: Request, name: str = "", request_id: int = Query(0, alias="request")):
         client = core.slskd()
         if client is None:
-            flash(request, "Set up slskd in the settings first.", "error")
+            flash(request, _("Set up slskd in the settings first."), "error")
             return back(request)
         req = album_requests.load(core.db, request_id) if request_id else None
         if request_id and (req is None or not req.album):
-            flash(request, "This request has no album title yet.", "error")
+            flash(request, _("This request has no album title yet."), "error")
             return back(request)
         if not req and not name:
             raise HTTPException(404)
@@ -914,13 +952,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def soulseek_download(request: Request, token: str = Form(...), index: int = Form(...)):
         client = core.slskd()
         try:
-            _, name, candidates = slsk_searches[token]
+            _unused, name, candidates = slsk_searches[token]
             cand = candidates[index]
         except (KeyError, IndexError):
-            flash(request, "That search has expired. Search again.", "error")
+            flash(request, _("That search has expired. Search again."), "error")
             return RedirectResponse("/missing", status_code=303)
         if client is None:
-            flash(request, "Set up slskd in the settings first.", "error")
+            flash(request, _("Set up slskd in the settings first."), "error")
             return RedirectResponse("/settings/clients", status_code=303)
         if name.startswith("request:"):
             try:
@@ -929,19 +967,19 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 flash(request, f"slskd: {exc}", "error")
                 return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
             req = album_requests.load(core.db, int(name[8:]))
-            flash(request, f"Download queued in slskd from {cand.username}. " + (
-                "The inbox import checks it and sorts it in when it is complete." if req and req.exact_name else
-                "It goes to the P2P folder when it is complete."))
+            flash(request, _("Download queued in slskd from %(user)s.", user=cand.username) + " " + (
+                _("The inbox import checks it and sorts it in when it is complete.") if req and req.exact_name else
+                _("It goes to the P2P folder when it is complete.")))
             return RedirectResponse(f"{core.env.base_url}/requests", status_code=303)
         try:
             client.download(cand)
         except Exception as exc:
             flash(request, f"slskd: {exc}", "error")
             return RedirectResponse("/missing", status_code=303)
-        core.db.execute("INSERT INTO wanted(name, state, note, updated_at) VALUES(?, 'grabbed', 'via Soulseek', ?) "
-                        "ON CONFLICT(name) DO UPDATE SET state='grabbed', note='via Soulseek', updated_at=excluded.updated_at",
-                        (name, int(time.time())))
-        flash(request, f"Download queued in slskd from {cand.username}.")
+        core.db.execute("INSERT INTO wanted(name, state, note, updated_at) VALUES(?, 'grabbed', ?, ?) "
+                        "ON CONFLICT(name) DO UPDATE SET state='grabbed', note=excluded.note, updated_at=excluded.updated_at",
+                        (name, _("via Soulseek"), int(time.time())))
+        flash(request, _("Download queued in slskd from %(user)s.", user=cand.username))
         return RedirectResponse("/missing", status_code=303)
 
     # -- pre database --------------------------------------------------------------------
@@ -992,7 +1030,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             date_to = f"{month}-{calendar.monthrange(year, mon)[1]:02d}"
         filters = browse.Filters(q=q, genre=genre, no_genre="1" if no_genre else "", section=section, group=group,
                                  date_from=date_from, date_to=date_to, nuked=nuked, have=have)
-        days, has_more, _ = browse.search(core.db, filters, max(1, page), core.settings.timezone)
+        days, has_more, _unused = browse.search(core.db, filters, max(1, page), core.settings.timezone)
         # A genre filter cannot find releases whose genre is unknown: say how many it leaves out.
         unknown = (browse.without_genre(core.db, filters, core.settings.timezone)
                    if filters.genres and not filters.no_genre and page <= 1 else 0)
@@ -1060,26 +1098,27 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         waiting = not upcoming and source.upcoming_age() is None
         if waiting and time.time() - int(core.state_get("last_run.discover", 0)) > 3600:
             core.state_set("last_run.discover", int(time.time()))  # at most once an hour, even if it fails
-            core.jobs.submit("discover", "Look up upcoming releases", core.refresh_discover)
+            core.jobs.submit("discover", _("Look up upcoming releases"), core.refresh_discover)
         artists = {artistinfo.fold(r["artist"]) for r in core.db.query(
             "SELECT DISTINCT artist FROM releases WHERE location='library' AND artist IS NOT NULL")}
         for item in upcoming:
             item.yours = artistinfo.fold(item.artist) in artists
         yours = [i for i in upcoming if i.yours and (not genre or i.genre == genre)]
         rest = [i for i in upcoming if not i.yours and (i.genre in wanted if wanted else i.genre)]
-        label = genre or "your genres"
+        label = genre or _("your genres")
         for days in (30, 90, 365):  # while a fresh sync still reads the genres, look further back
             scene = disc.new_in_scene(core.db, wanted, days=days)
             if len(scene) >= 12:
                 break
         shelves = [
-            disc.Shelf("yours", "Coming soon from your artists", "new albums by bands in your library",
-                       yours[:40], "None of your artists has a release date in the next four months yet."),
-            disc.Shelf("scene", "New in the scene", f"the latest pres in {label} that your library lacks",
+            disc.Shelf("yours", _("Coming soon from your artists"), _("new albums by bands in your library"),
+                       yours[:40], _("None of your artists has a release date in the next four months yet.")),
+            disc.Shelf("scene", _("New in the scene"), _("the latest pres in %(label)s that your library lacks",
+                                                      label=label),
                        scene,
-                       "Nothing new in your PreDB for this genre. Is the PreDB up to date?"),
-            disc.Shelf("soon", f"Coming soon in {label}", "the next four months, from MusicBrainz",
-                       rest[:40], "MusicBrainz knows no upcoming albums in this genre yet."),
+                       _("Nothing new in your PreDB for this genre. Is the PreDB up to date?")),
+            disc.Shelf("soon", _("Coming soon in %(label)s", label=label), _("the next four months, from MusicBrainz"),
+                       rest[:40], _("MusicBrainz knows no upcoming albums in this genre yet.")),
         ]
         chart = disc.deezer_genre(genre or (top[0] if top else ""))
         return render(request, "discover.html", off=False, shelves=shelves, top=top, genre=genre, chart=chart,
@@ -1092,7 +1131,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         items = core.discover().chart(genre_id)
         if not items:
             raise HTTPException(404)
-        shelf = disc.Shelf("chart", f"Popular now: {label}" if label else "Popular now", "the Deezer chart", items[:30])
+        shelf = disc.Shelf("chart", _("Popular now: %(label)s", label=label) if label else _("Popular now"), _("the Deezer chart"), items[:30])
         return render(request, "_shelf.html", shelf=shelf)
 
     @app.get("/discover/cover")
@@ -1147,46 +1186,47 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             first, last = sorted((datetime.strptime(date_from, "%Y-%m-%d").date(),
                                   datetime.strptime(date_to, "%Y-%m-%d").date()))
         except ValueError:
-            flash(request, "Give a first and a last day.", "error")
+            flash(request, _("Give a first and a last day."), "error")
             return back(request)
         last = min(last, datetime.now(timezone.utc).date())
         if core.jobs.busy("m2v-check"):
-            flash(request, "A comparison with m2v.ru is already running; cancel it in the sidebar to start another.",
+            flash(request, _("A comparison with m2v.ru is already running; cancel it in the sidebar to start another."),
                   "error")
             return back(request)
         days = (last - first).days + 1
-        core.jobs.submit("m2v-check", f"Compare {first} to {last} with m2v.ru",
+        core.jobs.submit("m2v-check", _("Compare %(first)s to %(last)s with m2v.ru", first=first, last=last),
                          lambda job: core.check_m2v_range(first.isoformat(), last.isoformat(), job),
                          args={"from": first.isoformat(), "to": last.isoformat()})
-        flash(request, f"Comparing {days:,} day{'s' if days != 1 else ''} with m2v.ru. m2v.ru is read slowly, "
-                       "about half a minute per day plus three seconds for each NFO; progress is in the sidebar.")
+        flash(request, _n("Comparing %(n)s day with m2v.ru.", "Comparing %(n)s days with m2v.ru.", days) + " "
+              + _("m2v.ru is read slowly, about half a minute per day plus three seconds for each NFO; progress is in "
+                  "the sidebar."))
         return back(request)
 
     def start_dump_import(kind: str, dump: Path) -> None:
         if kind == "predb":
-            core.jobs.submit("predb-import", f"Import {dump.name}", lambda job: core.import_predb_dump(dump, job),
+            core.jobs.submit("predb-import", _("Import %(name)s", name=dump.name), lambda job: core.import_predb_dump(dump, job),
                              args={"path": str(dump)})
         elif kind == "files":
-            core.jobs.submit("files-import", f"Read file lists from {dump.name}",
+            core.jobs.submit("files-import", _("Read file lists from %(name)s", name=dump.name),
                              lambda job: core.import_files_dump(dump, job), args={"path": str(dump)})
         elif kind == "nukes":
-            core.jobs.submit("nuke-import", f"Read nuke history from {dump.name}",
+            core.jobs.submit("nuke-import", _("Read nuke history from %(name)s", name=dump.name),
                              lambda job: core.import_nuke_dump(dump, job), args={"path": str(dump)})
         elif kind == "oldpre":
-            core.jobs.submit("oldpre-import", f"Fill gaps from {dump.name}",
+            core.jobs.submit("oldpre-import", _("Fill gaps from %(name)s", name=dump.name),
                              lambda job: core.import_old_pres(dump, job), args={"path": str(dump)})
         else:
-            core.jobs.submit("nfo-import", f"Read genres from {dump.name}", lambda job: core.import_nfo_dump(dump, job),
+            core.jobs.submit("nfo-import", _("Read genres from %(name)s", name=dump.name), lambda job: core.import_nfo_dump(dump, job),
                              args={"path": str(dump)})
 
     @app.post("/predb/import")
     def predb_import(request: Request, kind: str = Form(...), path: str = Form(...)):
         dump = Path(path.strip())
         if not dump.is_file():
-            flash(request, f"File not found inside the container: {dump}", "error")
+            flash(request, _("File not found inside the container: %(path)s", path=dump), "error")
             return back(request)
         start_dump_import(kind, dump)
-        flash(request, "Import started. Large dumps take a while; progress is shown in the sidebar.")
+        flash(request, _("Import started. Large dumps take a while; progress is shown in the sidebar."))
         return back(request)
 
     DUMP_UPLOAD_MAX = 1024 ** 3  # the pre list (about 400 MB) and the file lists fit; the NFO packs go via the folder
@@ -1203,23 +1243,25 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return Response(status_code=204) if request.headers.get("x-upload") else back(request)
 
         if int(request.headers.get("content-length") or 0) > DUMP_UPLOAD_MAX + 64 * 1024:
-            flash(request, "This file is larger than 1 GB. Put it into the dumps folder instead.", "error")
+            flash(request, _("This file is larger than 1 GB. Put it into the dumps folder instead."), "error")
             return done()
         form = await request.form(max_files=1, max_fields=2)
         upload = form.get("file")
         if not isinstance(upload, StarletteUploadFile) or not upload.filename:
-            flash(request, "Choose a dump file first.", "error")
+            flash(request, _("Choose a dump file first."), "error")
             return done()
         name = Path(upload.filename).name
         if not DUMP_NAME.fullmatch(name):
-            flash(request, f"{name} is not a dump: SceneShelf reads .sql and .csv files, plain or .gz.", "error")
+            flash(request, _("%(name)s is not a dump: SceneShelf reads .sql and .csv files, plain or .gz.",
+                             name=name), "error")
             return done()
         head = await upload.read(64 * 1024)
         await upload.seek(0)
         kind = dump_files.sniff_kind(head)
         if kind is None:
-            flash(request, f"{name} holds nothing SceneShelf uses (it reads the pre list, the NFO packs, "
-                           "files.sql, nukehistory.sql and older pre lists). Nothing was saved.", "error")
+            flash(request, _("%(name)s holds nothing SceneShelf uses (it reads the pre list, the NFO packs, files.sql, "
+                             "nukehistory.sql and older pre lists). Nothing was saved.",
+                             name=name), "error")
             return done()
         dump_dir = core.env.config_dir / "dumps"
         dump_dir.mkdir(parents=True, exist_ok=True)
@@ -1227,15 +1269,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         try:
             await run_in_threadpool(save_new_file, upload.file, target)
         except FileExistsError:
-            flash(request, f"{name} is already in the dumps folder; import it from the list below.", "error")
+            flash(request, _("%(name)s is already in the dumps folder; import it from the list below.", name=name), "error")
             return done()
         except OSError as exc:
-            flash(request, f"{name} could not be saved: {exc}", "error")
+            flash(request, _("%(name)s could not be saved: %(exc)s", name=name, exc=exc), "error")
             return done()
         start_dump_import(kind, target)
-        label = {"predb": "pre list", "nfo": "NFO pack", "files": "file lists", "nukes": "nuke history",
-                 "oldpre": "older pre list"}[kind]
-        flash(request, f"{name} is saved and recognised as the {label}; its import has started.")
+        label = {"predb": _("pre list"), "nfo": _("NFO pack"), "files": _("file lists"), "nukes": _("nuke history"),
+                 "oldpre": _("older pre list")}[kind]
+        flash(request, _("%(name)s is saved and recognised as the %(label)s; its import has started.",
+                         name=name, label=label))
         return done()
 
     # -- activity ------------------------------------------------------------------------
@@ -1274,9 +1317,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     @app.post("/backups/create")
     def backup_create(request: Request):
         try:
-            flash(request, f"Backup written: {core.create_backup('manual')}.")
+            flash(request, _("Backup written: %(backup)s.", backup=core.create_backup("manual")))
         except (OSError, sqlite3.Error) as exc:
-            flash(request, f"No backup written: {exc}", "error")
+            flash(request, _("No backup written: %(exc)s", exc=exc), "error")
         return back(request)
 
     @app.get("/backups/{name}")
@@ -1290,7 +1333,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         try:
             flash(request, core.restore_backup(data))
         except backups.BackupError as exc:
-            flash(request, f"Nothing restored: {exc}.", "error")
+            flash(request, _("Nothing restored: %(exc)s.", exc=exc), "error")
         else:
             log_in(request, core.settings.auth_username)  # the restore ended every login but this one
         return back(request)
@@ -1306,7 +1349,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     async def backup_restore_upload(request: Request, file: UploadFile = File(...)):
         data = await file.read(backups.MAX_UPLOAD + 1)
         if len(data) > backups.MAX_UPLOAD:
-            flash(request, "Nothing restored: the file is far too large for a SceneShelf backup.", "error")
+            flash(request, _("Nothing restored: the file is far too large for a SceneShelf backup."), "error")
             return back(request)
         return await run_in_threadpool(restore, request, data)  # it may wait for a sort: not on the event loop
 
@@ -1315,10 +1358,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.post("/predb-backups/create")
     def predb_backup_create(request: Request):
-        if core.jobs.submit("predb-backup", "Back up the PreDB", core.create_predb_backup) is None:
-            flash(request, "A PreDB backup is already on its way.")
+        if core.jobs.submit("predb-backup", _("Back up the PreDB"), core.create_predb_backup) is None:
+            flash(request, _("A PreDB backup is already on its way."))
         else:
-            flash(request, "PreDB backup started. A large PreDB takes a few minutes; progress is shown in the sidebar.")
+            flash(request, _("PreDB backup started. A large PreDB takes a few minutes; progress is shown in the sidebar."))
         return back(request)
 
     @app.get("/predb-backups/{name}")
@@ -1329,7 +1372,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return FileResponse(path, media_type="application/zip", filename=name)
 
     def start_predb_restore(path: Path) -> None:
-        core.jobs.submit("predb-restore", f"Restore the PreDB from {path.name}",
+        core.jobs.submit("predb-restore", _("Restore the PreDB from %(name)s", name=path.name),
                          lambda job: core.restore_predb_backup(path, job), key=path.name)
 
     @app.post("/predb-backups/{name}/restore")
@@ -1338,7 +1381,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if path is None:
             raise HTTPException(404)
         start_predb_restore(path)
-        flash(request, f"Restoring the PreDB from {name}. Its pres are added to yours; nothing is removed.")
+        flash(request, _("Restoring the PreDB from %(name)s. Its pres are added to yours; nothing is removed.",
+                         name=name))
         return back(request)
 
     @app.post("/predb-backups/upload")
@@ -1348,17 +1392,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return Response(status_code=204) if request.headers.get("x-upload") else back(request)
 
         if int(request.headers.get("content-length") or 0) > PREDB_UPLOAD_MAX + 64 * 1024:
-            flash(request, "This file is larger than 16 GB. Copy it into the backup folder instead.", "error")
+            flash(request, _("This file is larger than 16 GB. Copy it into the backup folder instead."), "error")
             return done()
         form = await request.form(max_files=1, max_fields=2)
         upload = form.get("file")
         if not isinstance(upload, StarletteUploadFile) or not upload.filename:
-            flash(request, "Choose a PreDB backup first.", "error")
+            flash(request, _("Choose a PreDB backup first."), "error")
             return done()
         try:  # the manifest sits at the end of the ZIP, so check the whole upload before it is kept
             info = await run_in_threadpool(lambda: backups.predb_manifest(zipfile.ZipFile(upload.file)))
         except (backups.BackupError, zipfile.BadZipFile, OSError):
-            flash(request, f"{Path(upload.filename).name} is not a SceneShelf PreDB backup. Nothing was saved.",
+            flash(request, _("%(name)s is not a SceneShelf PreDB backup. Nothing was saved.",
+                             name=Path(upload.filename).name),
                   "error")
             return done()
         await upload.seek(0)
@@ -1367,13 +1412,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         try:
             await run_in_threadpool(save_new_file, upload.file, target)
         except FileExistsError:
-            flash(request, f"This backup is already there as {target.name}; restore it from the list.", "error")
+            flash(request, _("This backup is already there as %(name)s; restore it from the list.",
+                             name=target.name), "error")
             return done()
         except OSError as exc:
-            flash(request, f"The backup could not be saved: {exc}", "error")
+            flash(request, _("The backup could not be saved: %(exc)s", exc=exc), "error")
             return done()
         start_predb_restore(target)
-        flash(request, f"Saved as {target.name}. Its pres are being added to your PreDB.")
+        flash(request, _("Saved as %(name)s. Its pres are being added to your PreDB.", name=target.name))
         return done()
 
     @app.post("/settings")
@@ -1394,7 +1440,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 try:
                     changes[key] = int(str(raw or 0).strip())
                 except ValueError:
-                    flash(request, f"{key.replace('_', ' ').capitalize()}: enter a whole number.", "error")
+                    flash(request, _("%(field)s: enter a whole number.",
+                                     field=key.replace('_', ' ').capitalize()), "error")
                     return back(request)
             elif "list[str]" in str(kind):
                 changes[key] = [line.strip() for line in str(raw).replace(",", "\n").splitlines() if line.strip()]
@@ -1405,7 +1452,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 try:
                     entries = [e for e in json.loads(raw or "[]") if isinstance(e, dict) and e.get("url")]
                 except json.JSONDecodeError:
-                    flash(request, "The indexer list could not be read.", "error")
+                    flash(request, _("The indexer list could not be read."), "error")
                     return back(request)
                 # The page never shows stored API keys: an empty one means "keep it".
                 stored = {e.get("url"): e for e in getattr(core.settings, key)}
@@ -1423,13 +1470,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             try:
                 organize.template_tokens(changes["sort_template"])
             except organize.TemplateError as exc:
-                flash(request, f"Folder template: {exc}", "error")
+                flash(request, _("Folder template: %(exc)s", exc=exc), "error")
                 return back(request)
         if "sort_unknown_date" in changes:
             try:
                 organize.check_unknown_date_template(changes["sort_unknown_date"])
             except organize.TemplateError as exc:
-                flash(request, f"Template for releases without a date: {exc}", "error")
+                flash(request, _("Template for releases without a date: %(exc)s", exc=exc), "error")
                 return back(request)
         problem = folder_problem(changes.get("library_paths", core.settings.library_paths),
                                  changes.get("inbox_paths", core.settings.inbox_paths), core.env.config_dir,
@@ -1441,10 +1488,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if new_password:
             current = core.settings
             if not auth.verify_password(str(form.get("current_password") or ""), current.auth_password_hash):
-                flash(request, "To set a new password, enter the current one too.", "error")
+                flash(request, _("To set a new password, enter the current one too."), "error")
                 return back(request)
             if len(new_password) < 8:
-                flash(request, "Use at least 8 characters for the password.", "error")
+                flash(request, _("Use at least 8 characters for the password."), "error")
                 return back(request)
             changes["auth_password_hash"] = auth.hash_password(new_password)
             changes["auth_epoch"] = current.auth_epoch + 1
@@ -1453,13 +1500,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             log_in(request, core.settings.auth_username)  # this browser stays logged in, all others are out
         if "genre_from_pre_field" in changes:
             core.apply_genre_policy()
-        flash(request, "Settings saved.")
+        flash(request, _("Settings saved."))
         return back(request, "/settings")
 
     @app.post("/settings/new-api-key")
     def new_api_key(request: Request):
         core.settings_store.save({"api_key": secrets.token_urlsafe(24)})
-        flash(request, "New API key created. Update autobrr and other tools.")
+        flash(request, _("New API key created. Update autobrr and other tools."))
         return back(request)
 
     @app.post("/settings/clear/{key}")
@@ -1467,7 +1514,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if key not in SECRET_FIELDS or key in ("auth_password_hash", "api_key"):
             raise HTTPException(400)
         core.settings_store.save({key: ""})
-        flash(request, f"The {SECRET_NAMES.get(key, key)} is removed.")
+        flash(request, _("The %(name)s is removed.", name=_(SECRET_NAMES.get(key, key))))
         return back(request)
 
     @app.post("/settings/test/{service}")
@@ -1477,8 +1524,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         s = core.settings
         try:
             if service == "srrdb":
-                message = ("srrdb: the login works." if core.srrdb().check_login()
-                           else "srrdb: no account is set, so SceneShelf uses srrdb anonymously.")
+                message = (_("srrdb: the login works.") if core.srrdb().check_login()
+                           else _("srrdb: no account is set, so SceneShelf uses srrdb anonymously."))
             elif service == "predatabase":
                 ok, message = core.predatabase().validate_key()
                 if not ok:
@@ -1488,34 +1535,35 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 message = f"NGP.re: {core.ngp().check()}"
             elif service == "torrent":
                 client = torrent.make_client(s)
-                message = client.test() if client else "No torrent client is set."
+                message = client.test() if client else _("No torrent client is set.")
             elif service == "usenet":
                 client = usenet.make_downloader(s)
-                message = client.test() if client else "No Usenet downloader is set."
+                message = client.test() if client else _("No Usenet downloader is set.")
                 for indexer in usenet.make_indexers(s):
                     indexer.search("test")
-                    message += f"; {indexer.name} answers"
+                    message += _("; %(name)s answers", name=indexer.name)
             elif service == "indexers":
                 indexers = usenet.make_indexers(s)
                 if not indexers:
-                    raise ValueError("no indexer is set")
+                    raise ValueError(_("no indexer is set"))
                 parts = []
                 for indexer in indexers:
                     try:
-                        parts.append(f"{indexer.name}: {len(indexer.search('black metal'))} results")
+                        parts.append(_("%(name)s: %(n)s results",
+                                       name=indexer.name, n=len(indexer.search('black metal'))))
                     except Exception as exc:
                         parts.append(f"{indexer.name}: {exc}")
                 message = "; ".join(parts)
             elif service == "slskd":
                 client = slskd_mod.make_slskd(s)
-                message = client.test() if client else "slskd is not set up."
+                message = client.test() if client else _("slskd is not set up.")
             elif service == "folders":
                 parts = []
                 for path in s.library_paths + s.inbox_paths:
-                    parts.append(f"{path}: {'ok' if Path(path).is_dir() else 'missing'}")
+                    parts.append(f"{path}: {_('ok') if Path(path).is_dir() else _('missing')}")
                 if s.inbox_paths and s.library_paths and Path(s.inbox_paths[0]).is_dir():
                     link = organize.can_hardlink(Path(s.inbox_paths[0]), Path(s.library_paths[0]))
-                    parts.append("hardlinks inbox → library: " + ("possible" if link else "not possible"))
+                    parts.append(_("hardlinks inbox → library: ") + (_("possible") if link else _("not possible")))
                 message = "; ".join(parts)
             else:
                 raise HTTPException(404)
@@ -1523,8 +1571,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except HTTPException:
             raise
         except Exception as exc:
-            names = {"predatabase": "predataba.se", "ngp": "NGP.re", "torrent": "Torrent client", "usenet": "Usenet",
-                     "indexers": "Indexers", "folders": "Folders"}
+            names = {"predatabase": "predataba.se", "ngp": "NGP.re", "torrent": _("Torrent client"), "usenet": "Usenet",
+                     "indexers": _("Indexers"), "folders": _("Folders")}
             flash(request, f"{names.get(service, service)}: {exc}", "error")
         return back(request)
 
@@ -1586,7 +1634,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
             def lookup() -> str | None:
                 # Every NFO source in turn (predataba.se, predb.net): they are paced, so off the event loop.
-                text, _ = core.find_nfo(name, None, None, int(time.time()))
+                text, _unused = core.find_nfo(name, None, None, int(time.time()))
                 hit = nfo.extract_genre(text) if text else None
                 if hit and pre:
                     # The next ask, or the same release announced on another tracker, needs no lookup;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..i18n import N_
 from ..scene import dates, genres, names, nfo
 from .scanner import AUDIO_EXTS, foreign_dirs
 
@@ -131,8 +132,9 @@ def thumbnail(picture: Path, size: int = THUMB_SIZE) -> bytes | None:
         ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
-FILE_KINDS = {".nfo": "Info", ".sfv": "Checksums", ".m3u": "Playlist", ".m3u8": "Playlist", ".jpg": "Picture",
-              ".jpeg": "Picture", ".png": "Picture", ".srr": "SRR", ".cue": "Cue sheet", ".log": "Rip log"}
+FILE_KINDS = {".nfo": N_("Info"), ".sfv": N_("Checksums"), ".m3u": N_("Playlist"), ".m3u8": N_("Playlist"),
+              ".jpg": N_("Picture"), ".jpeg": N_("Picture"), ".png": N_("Picture"), ".srr": "SRR",
+              ".cue": N_("Cue sheet"), ".log": N_("Rip log")}
 
 
 def file_list(folder: Path) -> list[dict]:

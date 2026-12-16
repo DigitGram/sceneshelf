@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from ..i18n import _
 from ..db import Database
 from .safefs import SafeFS, SafetyError
 from ..integrations.torrent import TorrentClient
@@ -47,7 +48,7 @@ def template_tokens(template: str) -> set[str]:
     found = {field for _, field, _, _ in string.Formatter().parse(template) if field}
     unknown = found - TOKENS
     if unknown:
-        raise TemplateError(f"unknown token(s): {', '.join(sorted(unknown))}")
+        raise TemplateError(_("unknown token(s): %(unknown)s", unknown=', '.join(sorted(unknown))))
     return found
 
 
@@ -106,21 +107,21 @@ def render(template: str, name: str, genre: str | None, pretime: int | None, tz:
     }
     if tokens & DATE_TOKENS:
         if not pretime:
-            raise TemplateError("no pre time")
+            raise TemplateError(_("no pre time"))
         values.update(_date_values(pretime, tz))
         used = tokens & DATE_TOKENS
         for shift in (-margin_hours * 3600, margin_hours * 3600) if margin_hours else ():
             other = _date_values(pretime + shift, tz)
             if any(other[token] != values[token] for token in used):
-                raise TemplateError("pre time too close to a date change to be sure")
+                raise TemplateError(_("pre time too close to a date change to be sure"))
     if needed := tokens & RELEASED_TOKENS:
         released = dates.ReleaseDate.parse_stored(release_date)
         if released is None:
-            raise TemplateError("no release date")
+            raise TemplateError(_("no release date"))
         if needed & {"rel_month", "rel_day", "rel_date"} and released.month is None:
-            raise TemplateError(f"release date {released} has no month")
+            raise TemplateError(_("release date %(released)s has no month", released=released))
         if needed & {"rel_day", "rel_date"} and released.day is None:
-            raise TemplateError(f"release date {released} has no day")
+            raise TemplateError(_("release date %(released)s has no day", released=released))
         values.update(rel_year=f"{released.year:04d}", rel_month=f"{released.month or 0:02d}",
                       rel_day=f"{released.day or 0:02d}", rel_date=str(released))
     rendered = template.format(**values)
@@ -145,13 +146,14 @@ def plan_for(root: Path, src: Path, template: str, unknown_date_template: str, g
         try:
             rel = render(unknown_date_template, name, genre, None, tz, unknown_genre, slash, genre_exact=genre_exact)
         except TemplateError as no_date:  # a template for releases without a date that needs one
-            return Plan(release_id, name, src, src, f"kept: {exc}; the template for no date: {no_date}")
+            return Plan(release_id, name, src, src, _("kept: %(exc)s; the template for no date: %(no_date)s",
+                                                      exc=exc, no_date=no_date))
         reason = str(exc)
     if not rel.endswith(name):
         rel = f"{rel}/{name}"
     parts = Path(rel).parts
     if Path(rel).is_absolute() or ".." in parts or parts[-1] != name:
-        return Plan(release_id, name, src, src, f"kept: template gives an unsafe path ({rel})")
+        return Plan(release_id, name, src, src, _("kept: template gives an unsafe path (%(rel)s)", rel=rel))
     return Plan(release_id, name, src, root / rel, reason)
 
 
@@ -193,9 +195,11 @@ class Mover:
         while not (os.path.lexists(dst) and self.client.find(str(dst)) is not None):
             waited = time.monotonic() - start
             if not os.path.lexists(dst) and waited > self.CLIENT_START:
-                raise TransferError(f"the torrent client did not start moving {src.name}; see the client for why")
+                raise TransferError(_("the torrent client did not start moving %(name)s; see the client for why",
+                                      name=src.name))
             if waited > self.CLIENT_FINISH:
-                raise TransferError(f"the torrent client is still moving {src.name}; the next scan picks it up")
+                raise TransferError(_("the torrent client is still moving %(name)s; the next scan picks it up",
+                                      name=src.name))
             time.sleep(self.poll)
 
     def _journal(self, batch: str, op: str, src: Path, dst: Path, backup: str | None = None) -> None:
@@ -206,9 +210,9 @@ class Mover:
         """Carry out one plan. Returns the operation actually used."""
         src, dst = plan.src, plan.dst
         if os.path.lexists(dst):
-            raise TransferError(f"target exists: {dst}")
+            raise TransferError(_("target exists: %(dst)s", dst=dst))
         if self.fs.root_of(dst, self.fs.library) is None:
-            raise TransferError(f"target is not inside the library: {dst}")
+            raise TransferError(_("target is not inside the library: %(dst)s", dst=dst))
         op = self._choose(mode, src, dst, from_inbox)
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -217,9 +221,9 @@ class Mover:
             elif op == "client":
                 torrent = self.client.find(str(src)) if self.client else None
                 if torrent is None:
-                    raise TransferError("torrent client does not know this folder")
+                    raise TransferError(_("torrent client does not know this folder"))
                 if torrent.name != dst.name:
-                    raise TransferError("torrent name differs from the folder name; cannot move via client")
+                    raise TransferError(_("torrent name differs from the folder name; cannot move via client"))
                 self.client.move(torrent, str(dst.parent))
                 self._journal(batch, op, src, dst)  # the client has it: Undo must work even while it moves
                 self._wait_for_client(src, dst)
@@ -261,17 +265,17 @@ class Mover:
                     self.fs.rename(dst, src)
                 elif row["op"] in ("hardlink", "copy"):
                     if not src.exists():
-                        raise TransferError(f"the original {src} is gone; keeping {dst}")
+                        raise TransferError(_("the original %(src)s is gone; keeping %(dst)s", src=src, dst=dst))
                     self.fs.to_trash(dst)  # the original is still there; the trash keeps this one too
                 elif row["op"] == "client" and self.client:
                     torrent = self.client.find(str(dst))
                     if torrent is None:
-                        raise TransferError("torrent not found in client")
+                        raise TransferError(_("torrent not found in client"))
                     self.client.move(torrent, str(src.parent))  # not awaited: this runs in a page request
                 elif row["op"] == "retag":
                     # the changed track is in the trash: swap it back, the restored one goes to the trash
                     if not src.exists():
-                        raise TransferError(f"the changed track {src} is no longer in the trash")
+                        raise TransferError(_("the changed track %(src)s is no longer in the trash", src=src))
                     self.fs.to_trash(dst)
                     self.fs.from_trash(src, dst)
                 elif row["op"] == "trash":  # a duplicate copy: put it back where it was
@@ -279,7 +283,7 @@ class Mover:
                 elif row["op"] == "replace":
                     if row["backup"]:
                         if self.backup_dir is None:
-                            raise TransferError("no backup folder configured")
+                            raise TransferError(_("no backup folder configured"))
                         self.fs.replace_small_file(dst.parent, dst.name, Path(row["backup"]).read_bytes(),
                                                    self.backup_dir)
                     else:  # the file had been missing and was restored

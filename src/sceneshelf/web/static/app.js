@@ -1,4 +1,9 @@
 // SceneShelf: small progressive enhancements, no framework.
+
+// The texts of this file in the language of the page; English when there is no translation (see i18n.py).
+const TEXTS = JSON.parse(document.getElementById("texts")?.textContent || "{}");
+const tr = (text, values = {}) => (TEXTS[text] || text).replace(/%\((\w+)\)s/g, (_, name) => values[name]);
+
 (() => {
   const base = document.body.dataset.base || "";
 
@@ -23,7 +28,7 @@
       return p;
     }));
     const ok = document.getElementById("confirm-ok");
-    ok.textContent = form.dataset.confirmOk || "OK";
+    ok.textContent = form.dataset.confirmOk || tr("OK");
     ok.className = `btn ${kind === "danger" ? "danger" : "primary"}`;
     ask.returnValue = "";
     ask.onclose = () => {
@@ -61,7 +66,7 @@
       title.textContent = job.title;
       const pct = document.createElement("div");
       pct.className = "pct";
-      pct.textContent = job.state === "queued" ? "queued" : `${Math.round(job.progress * 100)}%`;
+      pct.textContent = job.state === "queued" ? tr("queued") : `${Math.round(job.progress * 100)}%`;
       const msg = document.createElement("div");
       msg.className = "msg";
       msg.textContent = job.message || "";
@@ -114,13 +119,13 @@
       if (opener) {
         document.getElementById("nfo-title").textContent = opener.dataset.title || opener.textContent.trim();
         const body = document.getElementById("nfo-body");
-        body.textContent = "Loading …";
+        body.textContent = tr("Loading …");
         dialog.showModal();
         try {
           const response = await fetch(opener.dataset.nfo, { credentials: "same-origin" });
           body.innerHTML = await response.text();
         } catch (_) {
-          body.textContent = "Could not load the NFO.";
+          body.textContent = tr("Could not load the NFO.");
         }
       }
       if (event.target.closest("[data-close]") || event.target === dialog) dialog.close();
@@ -308,7 +313,7 @@ document.querySelectorAll("form[data-upload]").forEach((form) => {
     const file = input.files[0];
     if (!file) return;
     if (file.size > Number(form.dataset.uploadMax)) {
-      state.textContent = `${file.name} ${form.dataset.uploadTooLarge || "is too large."}`;
+      state.textContent = `${file.name} ${form.dataset.uploadTooLarge || tr("is too large.")}`;
       input.value = "";
       return;
     }
@@ -318,10 +323,10 @@ document.querySelectorAll("form[data-upload]").forEach((form) => {
     xhr.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable) return;
       bar.value = Math.round((event.loaded / event.total) * 100);
-      state.textContent = `Uploading ${file.name}: ${bar.value} %`;
+      state.textContent = tr("Uploading %(name)s: %(percent)s %", { name: file.name, percent: bar.value });
     });
     xhr.addEventListener("load", () => window.location.reload());
-    xhr.addEventListener("error", () => { state.textContent = "The upload failed. Is SceneShelf still running?"; });
+    xhr.addEventListener("error", () => { state.textContent = tr("The upload failed. Is SceneShelf still running?"); });
     bar.hidden = false;
     form.querySelector("label").classList.add("disabled");
     xhr.send(new FormData(form));
@@ -414,7 +419,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
       const shown = input.type === "text";
       input.type = shown ? "password" : "text";
       reveal.classList.toggle("on", !shown);
-      reveal.setAttribute("aria-label", shown ? "Show the key" : "Hide the key");
+      reveal.setAttribute("aria-label", shown ? tr("Show the key") : tr("Hide the key"));
       return;
     }
     const copy = event.target.closest("[data-copy]");
@@ -513,14 +518,14 @@ document.querySelectorAll("[data-when]").forEach((box) => {
       const all = boxes(family), on = all.filter((box) => box.checked).length;
       const head = family.querySelector(".family-box");
       if (head) { head.checked = on === all.length; head.indeterminate = on > 0 && on < all.length; }
-      family.querySelector(".family-state").textContent = !on ? "" : on === all.length ? "all" : `${on} chosen`;
+      family.querySelector(".family-state").textContent = !on ? "" : on === all.length ? tr("all chosen") : tr("%(n)s chosen", { n: on });
     });
     picked.replaceChildren(...[...chosen].map(([id, genre]) => {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "chip genre";
       chip.textContent = `${genre} ×`;
-      chip.setAttribute("aria-label", `Remove ${genre}`);
+      chip.setAttribute("aria-label", tr("Remove %(name)s", { name: genre }));
       chip.addEventListener("click", () => { chosen.delete(id); show(); });
       return chip;
     }));
@@ -547,7 +552,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn genre-add";
-    button.textContent = `Add “${search.value.trim()}”`;
+    button.textContent = tr("Add “%(name)s”", { name: search.value.trim() });
     button.addEventListener("click", addTyped);
     list.append(button);
   }
@@ -570,7 +575,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
     document.getElementById("genre-hint").hidden = exact;
     search.value = "";
     const of = button.dataset.genrePick;
-    if (loaded === of) filter(); else list.textContent = "Loading …";
+    if (loaded === of) filter(); else list.textContent = tr("Loading …");
     show();
     dialog.showModal();
     list.scrollTop = 0;
@@ -584,7 +589,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
       filter();
       show();
     } catch (_) {
-      list.textContent = "Could not load the genres. You can still type them into the field.";
+      list.textContent = tr("Could not load the genres. You can still type them into the field.");
     }
   });
   list.addEventListener("change", (event) => {

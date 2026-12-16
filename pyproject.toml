@@ -39,7 +39,7 @@ version = { attr = "sceneshelf.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-sceneshelf = ["web/templates/*.html", "web/static/*"]
+sceneshelf = ["web/templates/*.html", "web/static/*", "locales/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -21,6 +21,8 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Callable, Iterator
 
+from . import i18n
+from .i18n import N_, _, _n
 from . import album_requests as reqs
 from .db import Database
 from .integrations import slskd as slskd_mod
@@ -89,8 +91,7 @@ class SceneShelf:
     def moving_files(self, wait: float = -1):
         """Hold the file lock; a page waits ``wait`` seconds at most and then says what is busy."""
         if not self._files.acquire(timeout=wait):
-            raise FilesBusy("SceneShelf is moving files right now (a sort, import or repair). "
-                              "Try again when it is done.")
+            raise FilesBusy(_("SceneShelf is moving files right now (a sort, import or repair). Try again when it is done."))
         try:
             yield
         finally:
@@ -131,7 +132,7 @@ class SceneShelf:
     def artist_lookup(self) -> ArtistLookup:
         def save(name: str, data: bytes) -> None:  # band photos, only ever into /config/cache/artists
             if not re.fullmatch(r"[0-9a-z-]+\.(jpg|png|webp)", name):
-                raise ValueError(f"unexpected picture name {name!r}")
+                raise ValueError(_("unexpected picture name %(name)s", name=repr(name)))
             self.env.picture_dir.mkdir(parents=True, exist_ok=True)
             (self.env.picture_dir / name).write_bytes(data)
         return ArtistLookup(self.db, save)
@@ -144,7 +145,7 @@ class SceneShelf:
         with self._cover_lock:
             if (artist, title) not in self._cover_queue and len(self._cover_queue) < 200:
                 self._cover_queue.append((artist, title))
-        self.jobs.submit("covers", "Fetch missing covers", self._fetch_queued_covers)
+        self.jobs.submit("covers", _("Fetch missing covers"), self._fetch_queued_covers)
 
     def _fetch_queued_covers(self, job: Job) -> str:
         source, found, done = self.discover(), 0, 0
@@ -158,18 +159,19 @@ class SceneShelf:
             found += source.itunes_cover(artist, title)
             done += 1
             job.progress(done / (done + left), f"{artist} – {title}")
-        return f"{found} of {done} covers found"
+        return _("%(found)s of %(done)s covers found", found=found, done=done)
 
     def refresh_discover(self, job: Job | None = None) -> str:
         def progress(done: int, total: int) -> None:
             if job:
-                job.progress(done / max(1, total), f"{done:,} of {total:,} release groups")
+                job.progress(done / max(1, total), _("%(done)s of %(total)s release groups",
+                                                     done=done, total=total))
         source = self.discover()
         count = source.refresh_upcoming(progress)
         if source.skipped:
-            return (f"{count:,} upcoming releases; MusicBrainz was too busy for {source.skipped} of the time "
-                    "ranges, they follow with the next run")
-        return f"{count:,} upcoming releases"
+            return (_("%(count)s upcoming releases; MusicBrainz was too busy for %(skipped)s of the time ranges, "
+                      "they follow with the next run", count=count, skipped=source.skipped))
+        return _("%(count)s upcoming releases", count=count)
 
     def predatabase(self) -> PreDatabase:
         return PreDatabase(self.settings.predatabase_key)
@@ -268,14 +270,15 @@ class SceneShelf:
         lib = scanner.sync(self.db, s.library_paths, "library")
         inbox = scanner.sync(self.db, s.inbox_paths, "inbox")
         for root in lib["unavailable"]:
-            self.event("error", "library", f"{root} is missing or empty (share not mounted?); nothing was changed")
+            self.event("error", "library", _("%(root)s is missing or empty (share not mounted?); nothing was changed",
+                                             root=root))
         if lib["held"]:
-            self.event("warn", "library", f"{lib['held']} releases seem gone at once; kept in the index until "
-                                          "a later scan confirms it")
+            self.event("warn", "library", _("%(n)s releases seem gone at once; kept in the index until a later scan confirms it",
+                                            n=lib['held']))
         self.state_set("library_unavailable", lib["unavailable"])
-        self.event("info", "library", f"scan: {lib['seen']} releases ({lib['new']} new, {lib['gone']} gone); "
-                                      f"inbox: {inbox['seen']}")
-        return f"{lib['seen']} releases in the library, {inbox['seen']} in the inbox"
+        self.event("info", "library", _("scan: %(library)s releases (%(new)s new, %(gone)s gone); inbox: %(inbox)s",
+                                        library=lib['seen'], new=lib['new'], gone=lib['gone'], inbox=inbox['seen']))
+        return _("%(library)s releases in the library, %(inbox)s in the inbox", library=lib['seen'], inbox=inbox['seen'])
 
     def repair_waiting(self) -> list[int]:
         """Library releases with repairs that wait for your OK."""
@@ -287,10 +290,10 @@ class SceneShelf:
         ids = self.repair_waiting()
         done = 0
         for index, release_id in enumerate(ids):
-            job.progress(index / max(1, len(ids)), f"{index + 1} of {len(ids)}")
+            job.progress(index / max(1, len(ids)), _("%(done)s of %(total)s", done=index + 1, total=len(ids)))
             result = self.check_release(release_id, apply_repairs=True)
             done += bool(result and any(f.kind.startswith("repaired:") for f in result.findings))
-        return f"{done} of {len(ids)} releases repaired"
+        return _("%(done)s of %(total)s releases repaired", done=done, total=len(ids))
 
     def library_available(self) -> bool:
         """All library folders are there, and none that held releases is suddenly empty."""
@@ -340,8 +343,8 @@ class SceneShelf:
             return None
         if row["origin"] == "p2p":  # no scene release: nothing to compare it with
             self.db.execute("DELETE FROM findings WHERE release_id=?", (release_id,))
-            self.db.execute("UPDATE releases SET status='p2p', status_detail='P2P copy from Soulseek', checked_at=? "
-                            "WHERE id=?", (int(time.time()), release_id))
+            self.db.execute("UPDATE releases SET status='p2p', status_detail=?, checked_at=? "
+                            "WHERE id=?", (_("P2P copy from Soulseek"), int(time.time()), release_id))
             return None
         s = self.settings
         result = self.checker().check(folder)
@@ -359,7 +362,7 @@ class SceneShelf:
                 if self._still_seeding(folder):
                     for finding in result.to_repair:
                         finding.action = "review"
-                        finding.detail += " (deferred: the torrent client still seeds this folder)"
+                        finding.detail += _(" (deferred: the torrent client still seeds this folder)")
                 else:
                     batch = organize.new_batch()
                     fs = self.fs()
@@ -372,27 +375,27 @@ class SceneShelf:
                                                     self.env.backup_dir, batch)
                         except (OSError, SafetyError, srs.SrsError) as exc:
                             finding.action = "review"
-                            finding.detail += f" (not repaired: {exc})"
+                            finding.detail += _(" (not repaired: %(exc)s)", exc=exc)
                             self.event("warn", "health", f"{finding.filename}: {exc}", row["name"])
                             continue
                         finding.action = "keep"
                         finding.kind = f"repaired:{finding.kind}"
                         repaired.append(finding.filename)
                     if repaired:
-                        self.event("info", "health", f"repaired {', '.join(repaired)}", row["name"])
+                        self.event("info", "health", _("repaired %(repaired)s", repaired=', '.join(repaired)), row["name"])
             if s.unknown_files == "backup" and not in_inbox:
                 for finding in result.findings:
                     if finding.kind == "unknown_file":
                         if Path(finding.filename).suffix.lower() in self.KEEP_UNKNOWN:
                             # An SFV or file list that misses a track, or names it differently, must not
                             # cost a track: audio stays where it is, whatever the reference says.
-                            finding.detail = "not in the reference; audio stays where it is, check it yourself"
+                            finding.detail = _("not in the reference; audio stays where it is, check it yourself")
                             continue
                         try:
                             repair.move_aside(self.fs(), folder, finding.filename)
-                            finding.detail = "moved to the trash folder"
+                            finding.detail = _("moved to the trash folder")
                         except (OSError, SafetyError) as exc:
-                            finding.detail = f"left in place: {exc}"
+                            finding.detail = _("left in place: %(exc)s", exc=exc)
 
         status = result.status
         if repaired and status == "attention" and not any(
@@ -410,7 +413,7 @@ class SceneShelf:
                          (status, result.detail, int(time.time()), release_id))
         if any(f.action == "redownload" for f in result.findings):
             self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                            (row["name"], "wanted", "damaged audio in library", int(time.time())))
+                            (row["name"], "wanted", _("damaged audio in the library"), int(time.time())))
         return result
 
     def _store_srr(self, folder: Path, result: CheckResult) -> None:
@@ -441,12 +444,12 @@ class SceneShelf:
         try:
             return client.find(str(folder)) is not None
         except Exception as exc:
-            self.event("warn", "torrent", f"cannot ask the torrent client: {exc}")
+            self.event("warn", "torrent", _("cannot ask the torrent client: %(exc)s", exc=exc))
             return True  # unsure: do not touch
 
     def check_all(self, job: Job, only_unchecked: bool = False, older_than_hours: int = 0, before: int = 0) -> str:
         if not self.library_available():
-            return "skipped: the library folder is missing or empty"
+            return _("skipped: the library folder is missing or empty")
         self.scan()
         sql = "SELECT id, name FROM releases WHERE location='library'"
         params: list = []
@@ -464,8 +467,8 @@ class SceneShelf:
             except Exception as exc:
                 self.db.execute("UPDATE releases SET status='error', status_detail=? WHERE id=?",
                                 (http.redact(str(exc))[:300], row["id"]))
-                self.event("error", "health", f"check failed: {exc}", row["name"])
-        return f"checked {len(rows)} releases"
+                self.event("error", "health", _("check failed: %(exc)s", exc=exc), row["name"])
+        return _n("checked %(n)s release", "checked %(n)s releases", len(rows))
 
     def uploadable(self) -> dict[int, str]:
         """Intact library releases with something for srrdb: {release id: "files" | "srr"}.
@@ -490,7 +493,7 @@ class SceneShelf:
         Lookups are free (no daily limit). A release is checked again only when srrdb has changed.
         """
         if not self.library_available():
-            return "skipped: the library folder is missing or empty"
+            return _("skipped: the library folder is missing or empty")
         client = self.srrdb()
         cutoff = int(time.time()) - max(1, self.settings.srrdb_cache_days) * 86400
         rows = self.db.query(
@@ -505,23 +508,24 @@ class SceneShelf:
             try:
                 details = client.details(row["name"], refresh=True)
             except SrrdbUnavailable as exc:
-                self.event("warn", "srrdb", f"srrdb is not reachable ({exc}); the comparison goes on next time")
+                self.event("warn", "srrdb", _("srrdb is not reachable (%(exc)s); the comparison goes on next time",
+                                              exc=exc))
                 break
             after = {(f.name.lower(), f.size, f.crc) for f in details.files} if details else None
             if after == before or (before is not None and after is None):
                 continue  # unchanged, or gone from srrdb for now: keep what we know
             changed += 1
             if before is None:
-                self.event("info", "srrdb", "the release is on srrdb now", row["name"])
+                self.event("info", "srrdb", _("the release is on srrdb now"), row["name"])
             else:
                 added = sorted({name for name, _, _ in after} - {name for name, _, _ in before})
-                self.event("info", "srrdb", "srrdb has new files: " + (", ".join(added) or "changed entries"),
+                self.event("info", "srrdb", _("srrdb has new files: ") + (", ".join(added) or _("changed entries")),
                            row["name"])
             try:
                 self.check_release(row["id"])
             except Exception as exc:
-                self.event("error", "health", f"check failed: {exc}", row["name"])
-        return f"{len(rows)} releases compared with srrdb, {changed} with news"
+                self.event("error", "health", _("check failed: %(exc)s", exc=exc), row["name"])
+        return _("%(n)s releases compared with srrdb, %(changed)s with news", n=len(rows), changed=changed)
 
     # -- sorting ---------------------------------------------------------------------
     def plan(self, release_ids: list[int] | None = None, template: str | None = None,
@@ -540,7 +544,7 @@ class SceneShelf:
             src = Path(row["path"])
             # Only folders with a scene release name are moved; anything else stays where you put it.
             if not organize.sortable_name(src.name):
-                plans.append(organize.Plan(row["id"], src.name, src, src, "kept: not a scene release name"))
+                plans.append(organize.Plan(row["id"], src.name, src, src, _("kept: not a scene release name")))
                 continue
             # A library release stays on its own library volume.
             root = fs.root_of(src, fs.library) if location == "library" else None
@@ -557,8 +561,8 @@ class SceneShelf:
     def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False) -> str:
         with self.moving_files():
             if not self.library_available():
-                self.event("error", "sort", "library folder missing or empty (share not mounted?); nothing was moved")
-                return "nothing moved: the library folder is missing or empty"
+                self.event("error", "sort", _("library folder missing or empty (share not mounted?); nothing was moved"))
+                return _("nothing moved: the library folder is missing or empty")
             mover = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir)
             batch = organize.new_batch()
             ops: dict[str, int] = {}
@@ -577,12 +581,13 @@ class SceneShelf:
                     failed += 1
                     self.event("error", "sort", f"{plan.name}: {exc}", plan.name)
             self.state_set("last_batch", batch)
-            verbs = {"hardlink": "hardlinked", "copy": "copied", "move": "moved", "client": "moved by the torrent client"}
-            summary = ", ".join(f"{n} {verbs.get(op, op)}" for op, n in ops.items()) or "nothing to do"
+            verbs = {"hardlink": _("hardlinked"), "copy": _("copied"), "move": _("moved"), "client": _("moved by the torrent client")}
+            summary = ", ".join(f"{n} {verbs.get(op, op)}" for op, n in ops.items()) or _("nothing to do")
             if failed:
-                summary += f", {failed} failed"
-            self.event("error" if failed else "info", "sort", f"batch {batch}: {summary}")
-            return f"{summary} (batch {batch})"
+                summary += _(", %(failed)s failed", failed=failed)
+            self.event("error" if failed else "info", "sort", _("batch %(batch)s: %(summary)s",
+                                                                batch=batch, summary=summary))
+            return _("%(summary)s (batch %(batch)s)", summary=summary, batch=batch)
 
     def _carry_crc_cache(self, src: Path, dst: Path, copy: bool) -> None:
         """Keep the CRCs of a moved or linked release: otherwise the next check reads every track again."""
@@ -614,7 +619,8 @@ class SceneShelf:
         with self.db.tx() as conn:
             conn.executemany("DELETE FROM crc_cache WHERE path=?", stale)
         self.db.execute("PRAGMA optimize")
-        return f"removed {events} old log entries, {jobs} old jobs and {len(stale)} stale CRCs"
+        return _("removed %(events)s old log entries, %(jobs)s old jobs and %(stale)s stale CRCs",
+                 events=events, jobs=jobs, stale=len(stale))
 
     def _after_transfer(self, plan: organize.Plan, op: str) -> None:
         self._carry_crc_cache(plan.src, plan.dst, copy=op in ("hardlink", "copy"))
@@ -650,20 +656,21 @@ class SceneShelf:
         with self.moving_files(self.PAGE_WAIT):
             row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
             if row is None or row["location"] != "library":
-                raise ValueError("no such release in the library")
+                raise ValueError(_("no such release in the library"))
             others = [Path(r["path"]) for r in self.other_copies(release_id)]
             if not any(p.is_dir() for p in others):
-                raise SafetyError("this is the only copy in the library; SceneShelf keeps it")
+                raise SafetyError(_("this is the only copy in the library; SceneShelf keeps it"))
             folder = Path(row["path"])
             if self._still_seeding(folder):
-                raise SafetyError("the torrent client still seeds this copy; remove the torrent first")
+                raise SafetyError(_("the torrent client still seeds this copy; remove the torrent first"))
             batch = organize.new_batch()
             target = self.fs().to_trash(folder)
             self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
                             (batch, "trash", str(folder), str(target), None, int(time.time())))
             self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
             self.fs().remove_empty_dirs(folder.parent)
-            self.event("info", "library", f"duplicate moved to the trash folder: {folder} (undo: batch {batch})",
+            self.event("info", "library", _("duplicate moved to the trash folder: %(folder)s (undo: batch %(batch)s)",
+                                            folder=folder, batch=batch),
                        row["name"])
             return batch
 
@@ -686,14 +693,14 @@ class SceneShelf:
         with self.moving_files(self.PAGE_WAIT):
             row = self.db.one(self.FOREIGN + " AND f.id=?", (finding_id,))
             if row is None:
-                raise ValueError("no such folder in the library")
+                raise ValueError(_("no such folder in the library"))
             folder = Path(row["path"])
             name = row["filename"].rstrip("/")
             target = folder / name
             if "/" in name or name in ("", ".", "..") or target.is_symlink() or not target.is_dir():
-                raise SafetyError(f"{target} is not a folder inside the release")
+                raise SafetyError(_("%(target)s is not a folder inside the release", target=target))
             if name not in scanner.foreign_dirs(folder):
-                raise SafetyError(f"{name} looks like a part of the release; SceneShelf leaves it")
+                raise SafetyError(_("%(name)s looks like a part of the release; SceneShelf leaves it", name=name))
             batch = batch or organize.new_batch()
             trashed = self.fs().to_trash(target)
             self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
@@ -701,7 +708,8 @@ class SceneShelf:
             self.db.execute("DELETE FROM findings WHERE id=?", (finding_id,))
             files, size = scanner.measure(folder)
             self.db.execute("UPDATE releases SET files=?, size=? WHERE id=?", (files, size, row["release_id"]))
-            self.event("info", "library", f"moved {name}/ to the trash folder (undo: batch {batch})", row["name"])
+            self.event("info", "library", _("moved %(name)s/ to the trash folder (undo: batch %(batch)s)",
+                                            name=name, batch=batch), row["name"])
             return batch
 
     def trash_all_foreign(self, job: Job) -> str:
@@ -716,9 +724,12 @@ class SceneShelf:
                     moved += 1
                 except (ValueError, SafetyError, OSError) as exc:
                     problems += 1
-                    self.event("warn", "library", f"{row['filename']} left in place: {exc}", row["name"])
-        return f"{moved} folder{'s' if moved != 1 else ''} moved to the trash folder" + \
-            (f", {problems} left in place (see Activity)" if problems else "") + f"; undo: batch {batch}"
+                    self.event("warn", "library", _("%(name)s left in place: %(exc)s",
+                                                    name=row["filename"], exc=exc), row["name"])
+        message = _n("%(n)s folder moved to the trash folder", "%(n)s folders moved to the trash folder", moved)
+        if problems:
+            message += _(", %(problems)s left in place (see Activity)", problems=problems)
+        return message + _("; undo: batch %(batch)s", batch=batch)
 
     def local_time(self, ts: int) -> datetime:
         """A Unix time in the time zone of the settings (UTC when that one is unknown)."""
@@ -729,7 +740,7 @@ class SceneShelf:
         return datetime.fromtimestamp(int(ts), timezone.utc).astimezone(zone)
 
     # -- backups of SceneShelf's own data ---------------------------------------------
-    BACKUP_KINDS = {"daily": "Daily", "manual": "Made by hand", "before-restore": "Before a restore"}
+    BACKUP_KINDS = {"daily": N_("Daily"), "manual": N_("Made by hand"), "before-restore": N_("Before a restore")}
 
     def create_backup(self, kind: str = "manual", job: Job | None = None) -> str:
         """Write a backup to /config/db-backups. Daily ones reuse one file per weekday (seven at most)."""
@@ -744,8 +755,10 @@ class SceneShelf:
             name = save_under_a_free_name(data, self.env.db_backup_dir,
                                           [name, *(f"{stem}-{n}.zip" for n in range(2, 100))])
         releases = info["tables"].get("releases", 0)
-        self.event("info", "backup", f"backup {name} written: {releases:,} releases, {len(data) / 1e6:.1f} MB")
-        return f"{name}: {releases:,} releases, {len(data) / 1e6:.1f} MB"
+        self.event("info", "backup", _("backup %(name)s written: %(releases)s releases, %(size)s MB",
+                                       name=name, releases=releases, size=i18n.decimal(len(data) / 1e6, 1)))
+        return _("%(name)s: %(releases)s releases, %(size)s MB",
+                 name=name, releases=releases, size=i18n.decimal(len(data) / 1e6, 1))
 
     def backups(self) -> list[dict]:
         out = []
@@ -778,13 +791,14 @@ class SceneShelf:
                 theirs.get("srr_folder") or ""
             if not (isinstance(library, list) and isinstance(inbox, list) and isinstance(srr, str)
                     and all(isinstance(p, str) for p in library + inbox)):
-                raise backups.BackupError("the folder settings in this backup cannot be read")
+                raise backups.BackupError(_("the folder settings in this backup cannot be read"))
             problem = folder_problem(library, inbox, self.env.config_dir, srr, need_library=False)
             if problem:
-                raise backups.BackupError(f"the folders in this backup are not safe to use: {problem}")
+                raise backups.BackupError(_("the folders in this backup are not safe to use: %(problem)s",
+                                            problem=problem))
             busy = [k for k in self.jobs.running() if k not in BULK_KINDS]
             if busy:
-                raise backups.BackupError(f"wait until these tasks are done: {', '.join(busy)}")
+                raise backups.BackupError(_("wait until these tasks are done: %(busy)s", busy=', '.join(busy)))
             epoch = self.settings.auth_epoch
             try:
                 with self.moving_files(self.PAGE_WAIT):
@@ -807,11 +821,12 @@ class SceneShelf:
         self.fix_dump_times()
         when = self.local_time(info["created"]).strftime("%Y-%m-%d %H:%M")
         saved = before.split(":")[0]
-        self.event("info", "backup", f"restored the backup from {when}: {restored.get('releases', 0):,} releases; "
-                                     f"the state before it is in {saved}")
-        self.jobs.submit("scan", "Scan folders", self.scan)  # match the restored list with the disk
-        return f"Restored the backup from {when} ({restored.get('releases', 0):,} releases). " \
-               f"The state before it is saved as {saved}."
+        self.event("info", "backup", _("restored the backup from %(when)s: %(releases)s releases; the state before it is in "
+                                       "%(saved)s",
+                                       when=when, releases=restored.get('releases', 0), saved=saved))
+        self.jobs.submit("scan", _("Scan folders"), self.scan)  # match the restored list with the disk
+        return _("Restored the backup from %(when)s (%(releases)s releases). The state before it is saved as "
+                 "%(saved)s.", when=when, releases=restored.get('releases', 0), saved=saved)
 
     # The PreDB is backed up on its own: it is large, and building it can take months in free mode.
     # Two slots, each new backup replaces the older one; uploaded backups keep their own names.
@@ -820,7 +835,7 @@ class SceneShelf:
 
     def create_predb_backup(self, job: Job | None = None) -> str:
         if not self.db.scalar("SELECT 1 FROM pre LIMIT 1"):
-            return "skipped: the PreDB is empty"
+            return _("skipped: the PreDB is empty")
         slots = [self.env.db_backup_dir / name for name in self.PREDB_SLOTS]
         target = min(slots, key=lambda p: p.stat().st_mtime if p.exists() else -1.0)
         info: dict = {}
@@ -830,15 +845,15 @@ class SceneShelf:
 
         size = replace_own_file(target, write)
         pres = info["tables"].get("pre", 0)
-        message = f"{target.name}: {pres:,} pres, {size / 1e6:,.0f} MB"
-        self.event("info", "backup", f"PreDB backup {message}")
+        message = _("%(name)s: %(pres)s pres, %(size)s MB", name=target.name, pres=pres, size=i18n.decimal(size / 1e6, 0))
+        self.event("info", "backup", _("PreDB backup %(message)s", message=message))
         return message
 
     def predb_backups(self) -> list[dict]:
         out = []
         for path in self.env.db_backup_dir.glob("predb-*.zip"):
             entry = {"name": path.name, "size": path.stat().st_size, "created": int(path.stat().st_mtime),
-                     "pres": None, "kind": "Uploaded" if path.name not in self.PREDB_SLOTS else "Backup"}
+                     "pres": None, "kind": N_("Uploaded") if path.name not in self.PREDB_SLOTS else "Backup"}
             try:
                 info = backups.read_predb_manifest(path)
                 entry["created"], entry["pres"] = info["created"], info["tables"].get("pre")
@@ -863,8 +878,10 @@ class SceneShelf:
         if gained.get("pre_file"):
             self.state_set("files.releases", int(self.db.scalar(
                 "SELECT COUNT(*) FROM (SELECT DISTINCT predb_id FROM pre_file)") or 0))
-        message = (f"{gained.get('pre', 0):,} pres, {gained.get('pre_nuke', 0):,} nuke entries and "
-                   f"{gained.get('pre_file', 0):,} file list entries added from {path.name}")
+        message = (_("%(pres)s pres, %(nukes)s nuke entries and %(files)s file list entries added from "
+                     "%(name)s",
+                     pres=gained.get('pre', 0), nukes=gained.get('pre_nuke', 0),
+                     files=gained.get('pre_file', 0), name=path.name))
         self.event("info", "backup", message)
         self.ensure_search_index()  # a ready index took the new rows in through its triggers
         return message
@@ -873,7 +890,7 @@ class SceneShelf:
         with self.moving_files(self.PAGE_WAIT):
             problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
         self.scan()
-        self.event("info", "sort", f"undo {batch}: {len(problems)} problem{'s' if len(problems) != 1 else ''}")
+        self.event("info", "sort", _n("undo %(batch)s: %(n)s problem", "undo %(batch)s: %(n)s problems", len(problems), batch=batch))
         return problems
 
     # -- inbox ---------------------------------------------------------------------
@@ -889,17 +906,17 @@ class SceneShelf:
                 scanner.sync(self.db, s.inbox_paths, "inbox")
                 row = self.db.one("SELECT id, status FROM releases WHERE path=?", (str(folder),))
             if row is None:
-                return "not a release folder"
+                return _("not a release folder")
             if row["status"] == "imported":
-                return "already imported"
+                return _("already imported")
             if self.db.one("SELECT 1 FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,)):
-                self.db.execute("UPDATE releases SET status='imported', status_detail='already in library' WHERE id=?",
-                                (row["id"],))
-                return "already in the library"
+                self.db.execute("UPDATE releases SET status='imported', status_detail=? WHERE id=?",
+                                (_("already in the library"), row["id"]))
+                return _("already in the library")
             self.enrich_release(row["id"])
             result = self.check_release(row["id"], apply_repairs=False)
             if result and s.inbox_require_complete and any(f.action == "redownload" for f in result.findings):
-                self.event("warn", "inbox", "incomplete or damaged audio; not imported yet", name)
+                self.event("warn", "inbox", _("incomplete or damaged audio; not imported yet"), name)
                 return "incomplete"
             plans = self.plan([row["id"]], location="inbox")
             message = self.apply_plans(plans, job, from_inbox=True)
@@ -910,7 +927,7 @@ class SceneShelf:
             refresh = self.db.execute("UPDATE wanted SET state='done', updated_at=? WHERE name=? COLLATE NOCASE",
                                       (int(time.time()), name))
             if refresh.rowcount:
-                self.event("info", "missing", "wanted release arrived", name)
+                self.event("info", "missing", _("wanted release arrived"), name)
             return message
 
     def import_inbox(self, job: Job) -> str:
@@ -923,7 +940,7 @@ class SceneShelf:
             results.append(self.import_folder(Path(row["path"]), None))
         if rows:
             self.check_requests(network=False)  # a scene release that arrived ends its request at once
-        return f"{len(rows)} inbox folders processed"
+        return _("%(n)s inbox folders processed", n=len(rows))
 
     # -- missing releases ----------------------------------------------------------
     def rules(self) -> list[Rule]:
@@ -937,8 +954,8 @@ class SceneShelf:
         self.nfodbru_for_rules(job)  # only fills the PreDB, so it needs no library
         if not self.library_available():
             # Otherwise an unmounted share would make every owned release look missing.
-            self.event("error", "missing", "library folder missing or empty; wanted list not touched")
-            return "skipped: the library folder is missing or empty"
+            self.event("error", "missing", _("library folder missing or empty; wanted list not touched"))
+            return _("skipped: the library folder is missing or empty")
         added = done = 0
         for rule in self.rules():
             if not rule.enabled:
@@ -949,8 +966,8 @@ class SceneShelf:
             added, done = added + a, done + d
             if rule.auto_grab != "off":
                 self.auto_grab(rule, job)
-        self.event("info", "missing", f"wanted list: {added} new, {done} arrived")
-        return f"{added} new wanted, {done} arrived"
+        self.event("info", "missing", _("wanted list: %(added)s new, %(done)s arrived", added=added, done=done))
+        return _("%(added)s new wanted, %(done)s arrived", added=added, done=done)
 
     def nfodbru_for_rules(self, job: Job) -> None:
         """Without a predataba.se key, read the genres the watch rules need from nfodb.ru.
@@ -966,7 +983,7 @@ class SceneShelf:
         try:
             site = client.genres()
         except Exception as exc:
-            self.event("warn", "predb", f"nfodb.ru is not reachable: {exc}")
+            self.event("warn", "predb", _("nfodb.ru is not reachable: %(exc)s", exc=exc))
             return
         wanted = {gid: name for name, gid in site.items()
                   if any(genres.matches(genres.normalize(name), r.genre, r.match_mode) for r in rules)}
@@ -985,27 +1002,34 @@ class SceneShelf:
                         k, n = self.pre.merge_nfodbru(entries)
                     page, known, new = page + 1, known + k, new + n
                     self.state_set(key, {"page": page, "done": False})
-                    job.progress(0.05, f"{name} from nfodb.ru: page {page}, {known + new:,} releases")
+                    job.progress(0.05, _("%(name)s from nfodb.ru: page %(page)s, %(new)s releases",
+                                         name=name, page=page, new=known + new))
                     if len(entries) < nfodbru.PER_PAGE:
                         break
             except Exception as exc:
-                self.event("warn", "predb", f"nfodb.ru stopped at page {page + 1} of {name}: {exc}; "
-                                            "the next run goes on there")
+                self.event("warn", "predb", _("nfodb.ru stopped at page %(page)s of %(name)s: %(exc)s; the next run goes on there",
+                                              page=page + 1, name=name, exc=exc))
                 continue
             self.state_set(key, {"page": page, "done": True})
-            self.event("info", "predb", f"{name} from nfodb.ru: {new:,} new releases, "
-                                        f"{known:,} known ones got a genre")
+            self.event("info", "predb", _("%(name)s from nfodb.ru: %(new)s new releases, %(known)s known ones got a genre",
+                                          name=name, new=new, known=known))
 
     def grabs_today(self) -> int:
         start = int(time.time()) - 86400
         return int(self.db.scalar("SELECT COUNT(*) FROM wanted WHERE state='grabbed' AND updated_at>?", (start,)) or 0)
 
     def grab_usenet(self, name: str) -> str:
+        """Search the indexers for a release and send it to the downloader: the job's message."""
+        indexer = self.send_to_usenet(name)
+        return _("sent via %(name)s", name=indexer) if indexer else _("not found")
+
+    def send_to_usenet(self, name: str) -> str | None:
+        """The indexer whose NZB went to the downloader, or None when no indexer has the release."""
         s = self.settings
         downloader = usenet.make_downloader(s)
         indexers = usenet.make_indexers(s)
         if downloader is None or not indexers:
-            raise RuntimeError("set up a Newznab indexer and SABnzbd or NZBGet first")
+            raise RuntimeError(_("set up a Newznab indexer and SABnzbd or NZBGet first"))
         now = int(time.time())
         for indexer in indexers:
             try:
@@ -1018,12 +1042,13 @@ class SceneShelf:
                 self.db.execute("INSERT INTO wanted(name, state, attempts, last_try, note, updated_at) "
                                 "VALUES(?,?,1,?,?,?) ON CONFLICT(name) DO UPDATE SET state='grabbed', "
                                 "attempts=attempts+1, last_try=excluded.last_try, note=excluded.note, "
-                                "updated_at=excluded.updated_at", (name, "grabbed", now, f"via {indexer.name}", now))
-                self.event("info", "usenet", f"sent to the downloader via {indexer.name}", name)
-                return f"sent via {indexer.name}"
-        self.db.execute("UPDATE wanted SET attempts=attempts+1, last_try=?, note='not found on usenet', updated_at=? "
-                        "WHERE name=?", (now, now, name))
-        return "not found"
+                                "updated_at=excluded.updated_at", (name, "grabbed", now, _("via %(name)s",
+                                                                                           name=indexer.name), now))
+                self.event("info", "usenet", _("sent to the downloader via %(name)s", name=indexer.name), name)
+                return indexer.name
+        self.db.execute("UPDATE wanted SET attempts=attempts+1, last_try=?, note=?, updated_at=? "
+                        "WHERE name=?", (now, _("not found on Usenet"), now, name))
+        return None
 
     def auto_grab(self, rule: Rule, job: Job) -> None:
         if rule.auto_grab != "usenet":
@@ -1034,7 +1059,7 @@ class SceneShelf:
                              "AND (last_try IS NULL OR last_try<?) ORDER BY id LIMIT ?",
                              (rule.id, retry_after, max(0, limit)))
         for row in rows:
-            job.progress(0.5, f"searching {row['name']}")
+            job.progress(0.5, _("searching %(name)s", name=row['name']))
             try:
                 self.grab_usenet(row["name"])
             except Exception as exc:
@@ -1055,23 +1080,24 @@ class SceneShelf:
             artist, title, keep_scene = parsed.artist, parsed.title, False
             fmt = "FLAC" if reqs.is_flac(exact) else "MP3"
             if self.db.one("SELECT 1 FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (exact,)):
-                raise ValueError(f"{exact} is already in your library")
+                raise ValueError(_("%(name)s is already in your library", name=exact))
         artist, title = artist.strip(), title.strip()
         if not artist:
-            raise ValueError("a request needs an artist or a scene release name")
+            raise ValueError(_("a request needs an artist or a scene release name"))
         for other in reqs.open_requests(self.db):
             if exact or other.exact_name:
                 if exact and other.exact_name and exact.lower() == other.exact_name.lower():
-                    raise ValueError(f"{exact} is already requested")
+                    raise ValueError(_("%(request)s is already requested", request=exact))
             elif reqs.same_artist(artist, other.artist) and fold_name(title) == fold_name(other.title or ""):
-                raise ValueError(f"{artist} - {title or 'the next album'} is already requested")
+                raise ValueError(_("%(request)s is already requested", request=f"{artist} - {title or _('the next album')}"))
         source = source if source in reqs.SOURCES else "both"
         fmt = fmt.upper() if fmt.upper() in reqs.FORMATS else "MP3"
         now = int(time.time())
         cur = self.db.execute("INSERT INTO requests(artist, title, source, format, keep_scene, exact_name, created_at, "
                               "updated_at) VALUES(?,?,?,?,?,?,?,?)",
                               (artist, title or None, source, fmt, int(keep_scene), exact or None, now, now))
-        self.event("info", "requests", f"new request: {exact or artist + ' - ' + (title or 'the next album')}")
+        self.event("info", "requests", _("new request: %(request)s",
+                                         request=exact or f"{artist} - {title or _('the next album')}"))
         return int(cur.lastrowid)
 
     def check_requests(self, job: Job | None = None, network: bool = True) -> str:
@@ -1081,26 +1107,27 @@ class SceneShelf:
         for index, req in enumerate(open_):
             if job:
                 job.raise_if_cancelled()
-                job.progress(index / max(1, len(open_)), f"{req.artist} - {req.album or 'next album'}")
+                job.progress(index / max(1, len(open_)), f"{req.artist} - {req.album or _('the next album')}")
             try:
                 done += self._check_request(req, network) == "done"
             except FilesBusy:  # a sort or import is moving files: the next round tries again
-                reqs.update(self.db, req.id, note="waits until SceneShelf has finished moving files")
+                reqs.update(self.db, req.id, note=_("waits until SceneShelf has finished moving files"))
             except Exception as exc:  # one request must never stop the others
                 log.exception("request %s", req.id)
-                reqs.update(self.db, req.id, note=http.redact(f"error: {exc}"))
-                self.event("error", "requests", f"{req.artist} - {req.album or 'next album'}: {exc}")
-        return f"{len(open_)} open request{'s' if len(open_) != 1 else ''} looked at, {done} done"
+                reqs.update(self.db, req.id, note=http.redact(_("error: %(exc)s", exc=exc)))
+                self.event("error", "requests", f"{req.artist} - {req.album or _('the next album')}: {exc}")
+        return _n("%(n)s open request looked at, %(done)s done", "%(n)s open requests looked at, %(done)s done",
+                  len(open_), done=done)
 
     def _check_request(self, req: reqs.AlbumRequest, network: bool) -> str:
-        label = req.exact_name or f"{req.artist} - {req.album or 'the next album'}"
+        label = req.exact_name or f"{req.artist} - {req.album or _('the next album')}"
         # 1. The scene release is in the library: done, and the P2P copy makes room.
         scene = reqs.library_scene(self.db, req)
         if scene:
-            note = f"the scene release is in the library: {scene['name']}"
+            note = _("the scene release is in the library: %(name)s", name=scene['name'])
             if req.p2p_path and req.keep_scene and Path(req.p2p_path).is_dir():
                 batch = self._trash_p2p_copy(Path(req.p2p_path))
-                note += f"; the P2P copy went to the trash folder (undo: Sorting, batch {batch})"
+                note += _("; the P2P copy went to the trash folder (undo: Sorting, batch %(batch)s)", batch=batch)
             reqs.update(self.db, req.id, state="done", scene_name=scene["name"], note=note)
             self.event("info", "requests", note, label)
             return "done"
@@ -1110,14 +1137,14 @@ class SceneShelf:
             row = self.db.one("SELECT status FROM releases WHERE location='inbox' AND name=? COLLATE NOCASE",
                               (req.exact_name,))
             if row and row["status"] in ("attention", "error"):
-                reqs.update(self.db, req.id, note="the check found damaged or missing files: see the inbox")
+                reqs.update(self.db, req.id, note=_("the check found damaged or missing files: see the inbox"))
             return req.state
         now = int(time.time())
         due = not req.searched_at or now - req.searched_at >= reqs.SEARCH_EVERY
         # 2. The scene: the pre shows up in the PreDB, Usenet fetches it.
         if req.state == "scene-grabbed" and req.searched_at and now - req.searched_at > 2 * 86400:
             reqs.update(self.db, req.id, state="p2p" if req.p2p_path else "scene-found",
-                        note="Usenet did not deliver within two days; SceneShelf tries again")
+                        note=_("Usenet did not deliver within two days; SceneShelf tries again"))
             req = reqs.load(self.db, req.id)
             due = True
         if req.wants_scene and req.state != "scene-grabbed":
@@ -1130,9 +1157,10 @@ class SceneShelf:
                 found = names_mod.parse(pre["name"]).title
                 if not req.scene_name:
                     fresh = True
-                    news = f"looking for {pre['name']}" if req.exact_name else f"the pre is out: {pre['name']}"
+                    news = (_("looking for %(name)s", name=pre["name"]) if req.exact_name
+                            else _("the pre is out: %(name)s", name=pre["name"]))
                     self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                                    (pre["name"], "wanted", "requested", now))
+                                    (pre["name"], "wanted", _("requested"), now))
                     reqs.update(self.db, req.id, scene_name=pre["name"], found_title=req.found_title or found,
                                 state="scene-found" if req.state in ("waiting", "choose") else req.state, note=news)
                     self.event("info", "requests", news, label)
@@ -1141,27 +1169,29 @@ class SceneShelf:
                     pass  # the Soulseek download came first; Usenet gets its turn once it is in the library
                 elif usenet.make_downloader(self.settings) and usenet.make_indexers(self.settings):
                     if due or fresh:
-                        if self.grab_usenet(req.scene_name) != "not found":
+                        if self.send_to_usenet(req.scene_name):
                             reqs.update(self.db, req.id, state="scene-grabbed", searched_at=now,
-                                        note=f"sent to the Usenet downloader: {req.scene_name}")
+                                        note=_("sent to the Usenet downloader: %(name)s",
+                                               name=req.scene_name))
                             return "scene-grabbed"
                         reqs.update(self.db, req.id, searched_at=now,
-                                    note=f"no Usenet indexer has {req.scene_name} yet" if req.exact_name else
-                                    f"the pre is out ({req.scene_name}), but no Usenet indexer has it yet")
+                                    note=_("no Usenet indexer has %(name)s yet", name=req.scene_name) if req.exact_name else
+                                    _("the pre is out (%(name)s), but no Usenet indexer has it yet",
+                                      name=req.scene_name))
                 elif req.state == "scene-found":
-                    reqs.update(self.db, req.id, note=f"{req.scene_name} is on the wanted list, fetch it by hand "
-                                                      "(no Usenet set up)" if req.exact_name else
-                                f"the pre is out ({req.scene_name}); it is on the wanted list, "
-                                "fetch it by hand (no Usenet set up)")
+                    reqs.update(self.db, req.id, note=_("%(name)s is on the wanted list, fetch it by hand (no Usenet set up)",
+                                                        name=req.scene_name) if req.exact_name else
+                                _("the pre is out (%(name)s); it is on the wanted list, fetch it by hand (no Usenet set "
+                                  "up)", name=req.scene_name))
             if not pre and req.state == "waiting" and req.note is None:
-                reqs.update(self.db, req.id, note="no pre in the PreDB yet")
+                reqs.update(self.db, req.id, note=_("no pre in the PreDB yet"))
         # 3. P2P through Soulseek: a download running, or time to search.
         if not req.wants_p2p or req.p2p_path or req.state == "scene-grabbed":
             return req.state
         client = self.slskd()
         if client is None:
             if req.source == "p2p":
-                reqs.update(self.db, req.id, note="set up slskd under Settings, Download Clients")
+                reqs.update(self.db, req.id, note=_("set up slskd under Settings → Download Clients"))
             return req.state
         if req.state == "p2p-loading":
             return self._follow_p2p_download(req, client, label)
@@ -1180,21 +1210,23 @@ class SceneShelf:
                 reqs.update(self.db, req.id, tracks=0)  # Apple does not know it: do without a track count
             req = reqs.load(self.db, req.id)
         if not req.album:
-            reqs.update(self.db, req.id, note="no title yet: neither the PreDB nor iTunes knows a new album")
+            reqs.update(self.db, req.id, note=_("no title yet: neither the PreDB nor iTunes knows a new album"))
             return req.state
         today = self.local_time(now).strftime("%Y-%m-%d")
         if req.released and req.released > today:
-            reqs.update(self.db, req.id, note=f"{req.album} comes out on {req.released}")
+            reqs.update(self.db, req.id, note=_("%(album)s comes out on %(released)s",
+                                                album=req.album, released=req.released))
             return req.state
         candidates = client.find(req.artist, req.album, req.tracks or None)
         pick, plausible = reqs.pick_folder(candidates, req.artist, req.album, req.format, req.tracks or None)
         if pick is None:
             if plausible:
                 reqs.update(self.db, req.id, state="choose",
-                            note=f"{plausible} folder{'s' if plausible != 1 else ''} on Soulseek, none sure enough "
-                                 "to take without asking: choose one")
+                            note=_n("%(n)s folder on Soulseek, not sure enough to take without asking: choose one",
+                                    "%(n)s folders on Soulseek, none sure enough to take without asking: choose one",
+                                    plausible))
             else:
-                reqs.update(self.db, req.id, note=f"{req.album} is not on Soulseek yet")
+                reqs.update(self.db, req.id, note=_("%(name)s is not on Soulseek yet", name=req.album))
             return req.state
         self.start_p2p_download(req.id, pick)
         return "p2p-loading"
@@ -1203,8 +1235,9 @@ class SceneShelf:
         """Soulseek, for one exact release: only a folder of exactly that name, never a guess."""
         pick, same = reqs.pick_exact(client.find_release(req.exact_name), req.exact_name)
         if pick is None:
-            reqs.update(self.db, req.id, note=f"{req.exact_name} is on Soulseek, but only with locked or no music "
-                                              "files" if same else f"{req.exact_name} is not on Soulseek yet")
+            reqs.update(self.db, req.id, note=_("%(name)s is on Soulseek, but only with locked or no music files",
+                                                name=req.exact_name) if same else _("%(name)s is not on Soulseek yet",
+                                                                     name=req.exact_name))
             return req.state
         self.start_p2p_download(req.id, pick)
         return "p2p-loading"
@@ -1213,45 +1246,50 @@ class SceneShelf:
         """Queue a Soulseek folder in slskd for a request (picked by SceneShelf or by you)."""
         client = self.slskd()
         if client is None:
-            raise RuntimeError("set up slskd under Settings, Download Clients")
+            raise RuntimeError(_("set up slskd under Settings → Download Clients"))
         client.download(candidate)
         reqs.update(self.db, request_id, state="p2p-loading", p2p_user=candidate.username,
                     p2p_folder=candidate.folder, p2p_files=[f["filename"] for f in candidate.files],
-                    note=f"downloading from {candidate.username}: {candidate.folder}")
+                    note=_("downloading from %(user)s: %(folder)s",
+                           user=candidate.username, folder=candidate.folder))
         req = reqs.load(self.db, request_id)
-        self.event("info", "requests", f"Soulseek download from {candidate.username}: {candidate.folder}",
+        self.event("info", "requests", _("Soulseek download from %(user)s: %(folder)s",
+                                         user=candidate.username, folder=candidate.folder),
                    req.exact_name or f"{req.artist} - {req.album}")
 
     def _follow_p2p_download(self, req: reqs.AlbumRequest, client, label: str) -> str:
         state, progress = reqs.transfer_state(client.transfers(req.p2p_user), req.p2p_files)
         if state == "running":
-            reqs.update(self.db, req.id, note=f"downloading from {req.p2p_user}: {progress:.0%}")
+            reqs.update(self.db, req.id, note=_("downloading from %(user)s: %(progress)s",
+                                                user=req.p2p_user, progress=f"{progress:.0%}"))
             return req.state
         if state == "failed":
             reqs.update(self.db, req.id, state="waiting", p2p_user=None, p2p_folder=None, p2p_files=[],
-                        note=f"the download from {req.p2p_user} failed; SceneShelf searches again later")
-            self.event("warn", "requests", f"Soulseek download from {req.p2p_user} failed", label)
+                        note=_("the download from %(user)s failed; SceneShelf searches again later",
+                               user=req.p2p_user))
+            self.event("warn", "requests", _("Soulseek download from %(user)s failed", user=req.p2p_user), label)
             return "waiting"
         folder = reqs.local_folder(self.settings.inbox_paths, req.p2p_folder, req.p2p_files)
         if folder is None:
             if state == "gone":
                 reqs.update(self.db, req.id, state="waiting", p2p_user=None, p2p_folder=None, p2p_files=[],
-                            note="slskd no longer knows the download, and its folder is not in the inbox")
+                            note=_("slskd no longer knows the download, and its folder is not in the inbox"))
                 return "waiting"
-            reqs.update(self.db, req.id, note="downloaded, but the folder is not in the inbox: slskd's download "
-                                              "folder has to be one of the inbox folders")
+            reqs.update(self.db, req.id, note=_("downloaded, but the folder is not in the inbox: slskd's download folder has to be one of "
+                                                "the inbox folders"))
             return req.state
         if req.exact_name:  # the scene release itself: checked and sorted in like any other
             reqs.update(self.db, req.id, state="inbox", p2p_path=None,
-                        note=f"downloaded from {req.p2p_user}; the inbox import checks it and sorts it in")
-            self.event("info", "requests", f"downloaded from Soulseek into the inbox: {folder}", label)
+                        note=_("downloaded from %(user)s; the inbox import checks it and sorts it in",
+                               user=req.p2p_user))
+            self.event("info", "requests", _("downloaded from Soulseek into the inbox: %(folder)s", folder=folder), label)
             return "inbox"
         return self._import_p2p(req, folder, label)
 
     def _import_p2p(self, req: reqs.AlbumRequest, folder: Path, label: str) -> str:
         with self.moving_files(self.PAGE_WAIT):
             if not self.library_available():
-                reqs.update(self.db, req.id, note="downloaded; the library folder is missing, so it waits in the inbox")
+                reqs.update(self.db, req.id, note=_("downloaded; the library folder is missing, so it waits in the inbox"))
                 return req.state
             year = int(req.released[:4]) if req.released else self.local_time(req.created_at).year
             dst = reqs.p2p_target(Path(self.settings.library_paths[0]), req.artist, req.album, year)
@@ -1265,15 +1303,15 @@ class SceneShelf:
                 "INSERT INTO releases(name, path, location, artist, title, year, files, size, status, status_detail, "
                 "origin, checked_at, seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
                 "origin='p2p', status='p2p'", (dst.name, str(dst), "library", req.artist, req.album, year, files, size,
-                                              "p2p", "P2P copy from Soulseek", "p2p", now, now))
+                                              "p2p", _("P2P copy from Soulseek"), "p2p", now, now))
             if op == "move":
                 self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
             else:
-                self.db.execute("UPDATE releases SET status='imported', status_detail='P2P copy in the library' "
-                                "WHERE path=?", (str(folder),))
+                self.db.execute("UPDATE releases SET status='imported', status_detail=? "
+                                "WHERE path=?", (_("P2P copy in the library"), str(folder)))
             finished = req.source == "p2p" or not req.keep_scene or not req.wants_scene
-            note = f"P2P copy in the library: {dst}" + ("" if finished else
-                                                        "; it goes to the trash folder when the scene release arrives")
+            note = _("P2P copy in the library: %(dst)s", dst=dst) + ("" if finished else
+                                                        _("; it goes to the trash folder when the scene release arrives"))
             reqs.update(self.db, req.id, state="done" if finished else "p2p", p2p_path=str(dst), note=note)
             self.event("info", "requests", note, label)
             return "done" if finished else "p2p"
@@ -1317,53 +1355,55 @@ class SceneShelf:
         sections = {s.upper() for s in self.settings.predb_sections}
         start, save, done = self._dump_checkpoint("predb", path)
         if start:
-            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+            self.event("info", "predb", _("continuing the import of %(name)s where it stopped", name=path.name))
         count = self.pre.import_predb_dump(path, sections, lambda f, m: job.progress(f, m), start, save,
                                            field_genres=self.settings.genre_from_pre_field)
         done()
-        self.event("info", "predb", f"imported {count:,} releases from {path.name}")
-        return f"{count:,} releases imported"
+        self.event("info", "predb", _("imported %(count)s releases from %(name)s", count=count, name=path.name))
+        return _("%(count)s releases imported", count=count)
 
     def import_old_pres(self, path: Path, job: Job) -> str:
         """Fill the PreDB's gaps from an older dump or day list."""
         sections = {s.upper() for s in self.settings.predb_sections}
         start, save, done = self._dump_checkpoint("oldpre", path)
         if start:
-            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+            self.event("info", "predb", _("continuing the import of %(name)s where it stopped", name=path.name))
         read, added = self.pre.import_old_pres(path, sections, lambda f, m: job.progress(f, m), start, save)
         done()
         self.merge_pre_twins(0)  # an older list may name pres without their brackets
-        message = f"{path.name}: {read:,} music pres read, {added:,} of them were missing and are added"
+        message = _("%(name)s: %(read)s music pres read, %(added)s of them were missing and are added",
+                    name=path.name, read=read, added=added)
         self.event("info", "predb", message)
         return message
 
     def import_nfo_dump(self, path: Path, job: Job) -> str:
         start, save, done = self._dump_checkpoint("nfo", path)
         if start:
-            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+            self.event("info", "predb", _("continuing the import of %(name)s where it stopped", name=path.name))
         count = self.pre.import_nfo_dump(path, lambda f, m: job.progress(f, m), start, save)
         done()
-        self.event("info", "predb", f"read {count:,} genres from {path.name}")
-        return f"{count:,} genres read"
+        self.event("info", "predb", _("read %(count)s genres from %(name)s", count=count, name=path.name))
+        return _("%(count)s genres read", count=count)
 
     def import_files_dump(self, path: Path, job: Job) -> str:
         start, save, done = self._dump_checkpoint("files", path)
         if start:
-            self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
+            self.event("info", "predb", _("continuing the import of %(name)s where it stopped", name=path.name))
         count = self.pre.import_files_dump(path, lambda f, m: job.progress(f, m), start, save)
         done()
-        job.progress(0.99, "counting releases with a file list")
+        job.progress(0.99, _("counting releases with a file list"))
         self.state_set("files.releases", int(self.db.scalar("SELECT COUNT(*) FROM (SELECT DISTINCT predb_id "
                                                              "FROM pre_file)") or 0))
-        self.event("info", "predb", f"read {count:,} file entries from {path.name}; checks no longer need srrdb "
-                                    "for the releases it covers")
-        return f"{count:,} file entries read"
+        self.event("info", "predb", _("read %(count)s file entries from %(name)s; checks no longer need srrdb for the releases it "
+                                      "covers", count=count, name=path.name))
+        return _("%(count)s file entries read", count=count)
 
     def import_nuke_dump(self, path: Path, job: Job) -> str:
         count, changed = self.pre.import_nuke_dump(path, lambda f, m: job.progress(f, m))
-        self.event("info", "predb", f"read {count:,} nukes, unnukes and deletes from {path.name}; "
-                                    f"{changed:,} pres changed their nuke state")
-        return f"{count:,} history entries read, {changed:,} pres updated"
+        self.event("info", "predb", _("read %(count)s nukes, unnukes and deletes from %(name)s; %(changed)s pres changed their "
+                                      "nuke state",
+                                      count=count, name=path.name, changed=changed))
+        return _("%(count)s history entries read, %(changed)s pres updated", count=count, changed=changed)
 
     def find_nfo(self, name: str, ext_id: str | None = None, folder: Path | None = None,
                  pretime: int | None = None) -> tuple[str | None, str]:
@@ -1377,7 +1417,7 @@ class SceneShelf:
             folder = Path(row["path"]) if row else None
         if folder is not None and folder.is_dir():
             for path in sorted(p for p in folder.iterdir() if p.suffix.lower() == ".nfo" and p.is_file()):
-                return nfo_mod.decode(path.read_bytes()), "your files"
+                return nfo_mod.decode(path.read_bytes()), _("your files")
         first: tuple[str, str] | None = None
         for text, origin in self._predatabase_nfo(name, ext_id):
             if nfo_mod.extract_genre(text):
@@ -1457,7 +1497,7 @@ class SceneShelf:
     def ensure_genres_repaired(self) -> None:
         """Once, in the background: clean the stored genres the way NFOs are read now."""
         if not self.state_get("cleanup.genre_spellings_2") and not self.jobs.busy("genre-repair"):
-            self.jobs.submit("genre-repair", "Clean up genre spellings", self.repair_genres)
+            self.jobs.submit("genre-repair", _("Clean up genre spellings"), self.repair_genres)
 
     def repair_genres(self, job: Job | None = None) -> str:
         """Run every stored genre through ``genres.normalize`` again: genres read from broken NFO copies
@@ -1474,7 +1514,7 @@ class SceneShelf:
                 if job and index % 50 == 0:
                     job.raise_if_cancelled()
                     job.progress(index / max(1, len(values)) * (0.95 if table == "pre" else 1),
-                                 f"{changed:,} pres and releases with a cleaner genre")
+                                 _("%(changed)s pres and releases with a cleaner genre", changed=changed))
                 new = genres.normalize(old, aliases)
                 if new == old:
                     continue
@@ -1492,7 +1532,7 @@ class SceneShelf:
                     changed += cursor.rowcount
         self.sync_main_genres()
         self.state_set("cleanup.genre_spellings_2", True)
-        return f"{changed:,} pres and releases with a cleaner genre"
+        return _("%(changed)s pres and releases with a cleaner genre", changed=changed)
 
     def retry_nfo_genres(self) -> None:
         """Once: read the NFO genres again that predataba.se alone could not give, now that more sources follow it."""
@@ -1533,9 +1573,10 @@ class SceneShelf:
             conn.executemany("UPDATE releases SET pretime=? WHERE id=?", changed)
         self.state_set("cleanup.fix_dump_times", timefix.FIRST)
         if fixed or changed:
-            self.event("info", "predb", f"Corrected the pre times predataba.se stores in local time: {fixed:,} pres, "
-                       f"{len(changed):,} releases in the library. Check the sorting preview for releases "
-                       "that now belong in another folder.")
+            self.event("info", "predb", _("Corrected the pre times predataba.se stores in local time: %(fixed)s pres, %(changed)s "
+                                          "releases in the library. Check the sorting preview for releases that now belong in another "
+                                          "folder.",
+                                          fixed=fixed, changed=len(changed)))
 
     TWIN_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
 
@@ -1556,8 +1597,9 @@ class SceneShelf:
                 cursor = end
                 self.state_set("cleanup.pre_twins_to", cursor)
         if merged:
-            self.event("info", "predb", f"Merged {merged:,} pres that a pre list named without their brackets "
-                                        "into the pre under the scene's own name.")
+            self.event("info", "predb", _("Merged %(merged)s pres that a pre list named without their brackets into the pre under the "
+                                          "scene's own name.",
+                                          merged=merged))
         return merged
 
     def sync_main_genres(self) -> None:
@@ -1574,7 +1616,7 @@ class SceneShelf:
     def ensure_search_index(self) -> None:
         """Start building the pre name index if it is not there yet (once, in the background)."""
         if not browse.index_ready(self.db) and not self.jobs.busy("search-index"):
-            self.jobs.submit("search-index", "Build the pre search index", self.build_search_index)
+            self.jobs.submit("search-index", _("Build the pre search index"), self.build_search_index)
 
     # -- after a restart -----------------------------------------------------------
     # Jobs that only read, or that pick up by themselves where they were, start again on their own.
@@ -1619,21 +1661,22 @@ class SceneShelf:
                 func = self.import_inbox
             if func is None:
                 if kind not in self.RESUMABLE:
-                    self.event("warn", "jobs", f"“{row['title']}” was interrupted by a restart. Start it again "
-                               "when you are ready; finished parts are skipped.")
+                    self.event("warn", "jobs", _("“%(title)s” was interrupted by a restart. Start it again when you are ready; finished parts "
+                                                 "are skipped.",
+                                                 title=row["title"]))
                 continue
             title = row["title"].removesuffix(" (continued)")  # a second restart adds no second suffix
-            if self.jobs.submit(kind, f"{title} (continued)", func, key=args.get("folder", ""), args=args):
+            if self.jobs.submit(kind, _("%(title)s (continued)", title=title), func, key=args.get("folder", ""), args=args):
                 started.append(row["title"])
         if started:
-            self.event("info", "jobs", f"continued after a restart: {', '.join(started)}")
+            self.event("info", "jobs", _("continued after a restart: %(started)s", started=', '.join(started)))
         return started
 
     def sync_predb(self, job: Job) -> str:
         """New pres per section, every watch rule's genre back to its start date, then NFO genres."""
         client = self.predatabase()
         if not client.has_key:
-            return "skipped: no predataba.se API key"
+            return _("skipped: no predataba.se API key")
         s = self.settings
         now = int(time.time())
         progress = lambda fraction, message: job.progress(fraction, message)
@@ -1663,7 +1706,8 @@ class SceneShelf:
         genres_found = self.pre.enrich_from_nfos(client, s.predb_sections, s.predb_nfo_per_run, progress,
                                                   self.other_nfos)
         self.state_set("last_predb_sync", now)
-        message = f"{added:,} pre entries fetched, {genres_found:,} genres read from NFOs"
+        message = _("%(added)s pre entries fetched, %(genres)s genres read from NFOs",
+                    added=added, genres=genres_found)
         self.event("info", "predb", f"predataba.se: {message}")
         return message
 
@@ -1683,7 +1727,7 @@ class SceneShelf:
             if job:
                 job.progress(fraction, f"m2v.ru {day}: {text}")
 
-        entries = list(client.day(day, on_page=lambda page: note(f"page {page}")))
+        entries = list(client.day(day, on_page=lambda page: note(_("page %(page)s", page=page))))
         added = self.pre.add_m2v(entries)
         need = self.pre.without_genre([e.name for e in entries])
         todo = [e for e in entries if e.name.lower() in need]
@@ -1748,7 +1792,7 @@ class SceneShelf:
                         self.db.execute("UPDATE pre SET m2v_tried=1 WHERE name=?", (entry.name,))
                         settled += 1
                         if settled % 10 == 0:
-                            note(f"NFO {settled} of {len(todo)}")
+                            note(_("NFO %(done)s of %(total)s", done=settled, total=len(todo)))
                     else:
                         retry[left[0]].append(entry)
         return added, found, min(len(todo), budget), len(todo) <= budget
@@ -1760,7 +1804,7 @@ class SceneShelf:
         """Follow NGP.re's new pres from the last run on (an hour back, for late entries)."""
         s = self.settings
         if not s.ngp_key:
-            return "skipped: no NGP.re key"
+            return _("skipped: no NGP.re key")
         now = int(time.time())
         if synced := self.state_get("ngp.synced_to"):
             since = int(synced) - 3600
@@ -1772,7 +1816,7 @@ class SceneShelf:
         added = self._follow_ngp(since, job)
         self.state_set("ngp.last_sync", now)
         new = self.pre.count() - before
-        message = f"NGP.re: {added:,} pres read, {new:,} of them new"
+        message = _("NGP.re: %(added)s pres read, %(new)s of them new", added=added, new=new)
         if new:
             self.event("info", "predb", message)
         return message
@@ -1791,7 +1835,8 @@ class SceneShelf:
         newest_seen = since
         for query in ngp_mod.queries(s.predb_sections):
             batch = []
-            on_page = (lambda page, q=query: job.progress(0.0, f"NGP.re {q.split(',')[0]}: page {page + 1}")) \
+            on_page = (lambda page, q=query: job.progress(0.0, _("NGP.re %(query)s: page %(page)s",
+                                                                 query=q.split(',')[0], page=page + 1))) \
                 if job else None
             for entry in client.latest(query, since, on_page):
                 if job:
@@ -1889,12 +1934,13 @@ class SceneShelf:
             read()
         except Exception as exc:
             if not failing:
-                self.event("warn", "predb", f"Live updates from {name} fail: {exc}. "
-                                            "SceneShelf keeps trying and catches up once it answers again.")
+                self.event("warn", "predb", _("Live updates from %(name)s fail: %(exc)s. SceneShelf keeps trying and catches up once it "
+                                              "answers again.",
+                                              name=name, exc=exc))
                 self.state_set(f"live.failing.{source}", int(time.time()))
             return False
         if failing:
-            self.event("info", "predb", f"Live updates from {name} work again; the gap is filled.")
+            self.event("info", "predb", _("Live updates from %(name)s work again; the gap is filled.", name=name))
             self.state_set(f"live.failing.{source}", 0)
         return True
 
@@ -1915,7 +1961,7 @@ class SceneShelf:
         """
         s = self.settings
         if not s.m2v_enabled:
-            return "skipped: m2v.ru is switched off"
+            return _("skipped: m2v.ru is switched off")
         today = datetime.now(timezone.utc).date()
         if synced := self.state_get("m2v.synced_to"):
             day = date.fromisoformat(synced)
@@ -1937,7 +1983,7 @@ class SceneShelf:
             self.state_set("m2v.synced_to", min(day, today - timedelta(days=2)).isoformat())
             day += timedelta(days=1)
         self.state_set("m2v.last_sync", int(time.time()))
-        message = f"m2v.ru: {added:,} new pres, {found:,} genres from NFOs"
+        message = _("m2v.ru: %(added)s new pres, %(found)s genres from NFOs", added=added, found=found)
         if added or found:
             self.event("info", "predb", message)
         return message
@@ -1961,12 +2007,13 @@ class SceneShelf:
         added = found = 0
         while day <= last:
             job.raise_if_cancelled()
-            a, g, _, _ = self._m2v_day(client, day, 10 ** 9, job, (day - first).days / total)
+            a, g, _a, _b = self._m2v_day(client, day, 10 ** 9, job, (day - first).days / total)
             added, found = added + a, found + g
             day += timedelta(days=1)
             self.state_set("m2v.check", {"from": first.isoformat(), "to": last.isoformat(), "next": day.isoformat(),
                                          "added": state.get("added", 0) + added, "genres": state.get("genres", 0) + found})
-        message = f"{first} to {last} compared with m2v.ru: {added:,} missing pres added, {found:,} genres from NFOs"
+        message = _("%(first)s to %(last)s compared with m2v.ru: %(added)s missing pres added, %(found)s genres "
+                    "from NFOs", first=first, last=last, added=added, found=found)
         self.event("info", "predb", message)
         return message
 

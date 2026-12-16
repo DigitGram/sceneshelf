@@ -1,6 +1,6 @@
 {% from "_macros.html" import icon %}
 {% if not settings.predatabase_key %}
 <div class="note donate">{{ icon('info') }}
-  <span><b>Want your own complete pre list?</b> A donation to <a href="https://predataba.se" target="_blank" rel="noopener">predataba.se</a> gets you an API key and its full dumps: every pre with exact times and genres. Without one, SceneShelf works fine with predb.net and nfodb.ru.</span>
+  <span>{% trans %}<b>Want your own complete pre list?</b> A donation to <a href="https://predataba.se" target="_blank" rel="noopener">predataba.se</a> gets you an API key and its full dumps: every pre with exact times and genres. Without one, SceneShelf works fine with predb.net and nfodb.ru.{% endtrans %}</span>
 </div>
 {% endif %}

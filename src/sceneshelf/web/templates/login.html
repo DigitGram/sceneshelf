@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% from "_logo.html" import logo %}
-{% block title %}Log in{% endblock %}
+{% block title %}{% trans %}Log in{% endtrans %}{% endblock %}
 {% block body %}
 <div class="auth">
   <form class="card" method="post" action="{{ base }}/login">
-    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>music scene library</small></div></div>
+    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>{% trans %}music scene library{% endtrans %}</small></div></div>
     {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
     <input type="hidden" name="next" value="{{ next }}">
-    <label class="field"><span>Username</span><input type="text" name="username" autocomplete="username" required autofocus></label>
-    <label class="field"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
-    <button class="btn primary" style="width:100%;justify-content:center">Log in</button>
+    <label class="field"><span>{% trans %}Username{% endtrans %}</span><input type="text" name="username" autocomplete="username" required autofocus></label>
+    <label class="field"><span>{% trans %}Password{% endtrans %}</span><input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="btn primary" style="width:100%;justify-content:center">{% trans %}Log in{% endtrans %}</button>
   </form>
 </div>
 {% endblock %}

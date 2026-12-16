@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
 
+from .. import i18n
+from ..i18n import _, _n
 from .. import APP_NAME, __version__
 from ..db import Database
 from ..scene import compare, jpeg, m3u, sfv, srr, srs
@@ -63,9 +65,9 @@ class CheckResult:
 def _size(n: float) -> str:
     for unit in ("bytes", "KB", "MB"):
         if n < 1024:
-            return f"{n:,.0f} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+            return f"{i18n.decimal(n, 0 if unit == 'bytes' else 1)} {_('bytes') if unit == 'bytes' else unit}"
         n /= 1024
-    return f"{n:.1f} GB"
+    return f"{i18n.decimal(n, 1)} GB"
 
 
 class HealthChecker:
@@ -159,7 +161,7 @@ class HealthChecker:
             try:
                 details = self.srrdb.details(name)
             except SrrdbUnavailable as exc:
-                srrdb_error = f"srrdb unreachable: {exc}"
+                srrdb_error = _("srrdb unreachable: %(exc)s", exc=exc)
         cached, cached_is_own = self._find_srr(name, folder, include_own=details is None)
         srr_obj = cached
         downloaded: bytes | None = None
@@ -196,7 +198,7 @@ class HealthChecker:
                     prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
                     for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
                         known.setdefault((prefix + fname).lower(), (None, crc))
-            for key, (size, _) in reference.items():
+            for key, (size, _unused) in reference.items():
                 ref_size, crc = known.get(key, (None, None))
                 if crc and ref_size in (None, size):
                     reference[key] = (size, crc)
@@ -219,8 +221,9 @@ class HealthChecker:
             inside = [p for k, p in local_all.items() if k.startswith(d.lower() + "/")]
             size = sum(p.stat().st_size for p in inside)
             findings.append(Finding(d + "/", "foreign_folder", "info",
-                                    f"a folder that is no part of the release: {len(inside)} file"
-                                    f"{'s' if len(inside) != 1 else ''}, {_size(size)}"))
+                                    _n("a folder that is no part of the release: %(n)s file, %(size)s",
+                                       "a folder that is no part of the release: %(n)s files, %(size)s",
+                                       len(inside), size=_size(size))))
 
         def load_srr() -> srr.Srr | None:
             nonlocal srr_obj, downloaded
@@ -279,30 +282,31 @@ class HealthChecker:
             path = local.get(key)
             if ext in AUDIO_EXTS:
                 if path is None:
-                    findings.append(Finding(key, "missing", "redownload", "audio file is missing"))
+                    findings.append(Finding(key, "missing", "redownload", _("audio file is missing")))
                     continue
                 if size is not None and path.stat().st_size != size:
-                    kind, detail = "size_mismatch", f"size {path.stat().st_size} instead of {size}"
+                    kind, detail = "size_mismatch", _("size %(found)s instead of %(size)s",
+                                                      found=path.stat().st_size, size=size)
                 elif self.verify_audio and crc and self.crc(path) != crc:
-                    kind, detail = "crc_mismatch", "audio CRC does not match"
+                    kind, detail = "crc_mismatch", _("audio CRC does not match")
                 else:
                     continue
                 if key.endswith(".mp3") and (data := track_srs(key, path)) is not None:
                     findings.append(Finding(key, "tags_changed", "retag",
-                                            "the audio is intact, only the tags were changed; "
-                                            "the original tags can be restored from the SRS", data=data))
+                                            _("the audio is intact, only the tags were changed; the original tags can be restored from the "
+                                              "SRS"), data=data))
                 else:
                     findings.append(Finding(key, kind, "redownload", detail))
                 continue
             if path is None:
                 data = reference_bytes(key)
                 if data is not None:
-                    findings.append(Finding(key, "missing", "replace", "file is missing; an exact copy can be restored",
+                    findings.append(Finding(key, "missing", "replace", _("file is missing; an exact copy can be restored"),
                                             data=data))
                 else:
                     findings.append(Finding(key, "missing", "review",
-                                            "file is missing; no SRR yet (srrdb's daily download limit?)" if details else
-                                            "file is missing; it can be restored once srrdb has the release"))
+                                            _("file is missing; no SRR yet (srrdb's daily download limit?)") if details else
+                                            _("file is missing; it can be restored once srrdb has the release")))
                 continue
             if crc and self.crc(path) == crc:
                 continue
@@ -314,11 +318,11 @@ class HealthChecker:
             if data is None:
                 if crc is None:
                     findings.append(Finding(key, "size_mismatch", "review",
-                                            f"size {path.stat().st_size} instead of {size} (PreDB file list); "
-                                            "a repair needs srrdb's SRR"))
+                                            _("size %(found)s instead of %(size)s (PreDB file list); a repair needs srrdb's SRR",
+                                              found=path.stat().st_size, size=size)))
                 else:
                     findings.append(Finding(key, "crc_mismatch", "review",
-                                            "differs from srrdb; checking the content needs the SRR, which is not downloaded yet"))
+                                            _("differs from srrdb; checking the content needs the SRR, which is not downloaded yet")))
                 continue
             verdict = compare.compare(key, path.read_bytes(), data, self.jpeg_policy)
             findings.append(Finding(key, verdict.kind.value, verdict.action.value, verdict.reason,
@@ -338,10 +342,10 @@ class HealthChecker:
             elif source == "srrdb" and self._srrdb_lacks(key, path, reference, name, pre_listed):
                 damage = self._standalone(key, path, local)
                 findings.extend(damage or [Finding(key, "not_on_srrdb", "info",
-                                                   "srrdb does not have this file yet; you can upload it",
+                                                   _("srrdb does not have this file yet; you can upload it"),
                                                    upload_candidate=True)])
             elif reference:
-                findings.append(Finding(key, "unknown_file", "info", "not part of the release"))
+                findings.append(Finding(key, "unknown_file", "info", _("not part of the release")))
 
         if source in ("none", "sfv"):
             findings.extend(self._sfv_less_checks(local, reference))
@@ -361,20 +365,21 @@ class HealthChecker:
         issues = [f for f in findings if f.action in ISSUE_ACTIONS]
         if issues:
             status = "attention"
-            detail = f"{len(issues)} issue{'s' if len(issues) != 1 else ''}"
+            detail = _n("%(n)s issue", "%(n)s issues", len(issues))
         elif source == "srrdb":
-            status, detail = "ok", "matches srrdb"
+            status, detail = "ok", _("matches srrdb")
         elif source == "files":
-            status, detail = "ok", "complete: every file matches the PreDB file list in name and size" + (
-                ", audio checked against the SFV" if any(c for _, c in reference.values()) else "")
+            status, detail = "ok", _("complete: every file matches the PreDB file list in name and size")
+            if any(crc for size, crc in reference.values()):
+                detail += _(", audio checked against the SFV")
         elif source == "srr" and cached_is_own:
-            status, detail = "unverified", "unchanged since SceneShelf first saw it; release not on srrdb"
+            status, detail = "unverified", _("unchanged since SceneShelf first saw it; release not on srrdb")
         elif source == "srr":
-            status, detail = "ok", "matches SRR"
+            status, detail = "ok", _("matches SRR")
         elif source == "sfv":
-            status, detail = "unverified", "SFV checks out; release not on srrdb" + (f" ({srrdb_error})" if srrdb_error else "")
+            status, detail = "unverified", _("SFV checks out; release not on srrdb") + (f" ({srrdb_error})" if srrdb_error else "")
         else:
-            status, detail = "unverified", "no SFV and no srrdb entry"
+            status, detail = "unverified", _("no SFV and no srrdb entry")
         return CheckResult(status, detail, source, findings, srr_data, origin)
 
     @staticmethod
@@ -412,23 +417,24 @@ class HealthChecker:
             if not result.ok:
                 return [Finding(key, f"jpeg_{result.status}", "review", result.detail)]
         elif ext in {".nfo", ".txt"} and b"\x00" * 64 in data:
-            return [Finding(key, "zero_filled", "review", "contains zero-filled blocks")]
+            return [Finding(key, "zero_filled", "review", _("contains zero-filled blocks"))]
         elif ext in {".m3u", ".m3u8"}:
             missing = [e for e in m3u.entries(data) if e not in local]
             if missing:
-                return [Finding(key, "playlist_broken", "info", f"{len(missing)} playlist entries not found")]
+                return [Finding(key, "playlist_broken", "info", _n("%(n)s playlist entry not found", "%(n)s playlist entries not found",
+                                                                   len(missing)))]
         return []
 
     def _sfv_less_checks(self, local: dict[str, Path], reference: dict) -> list[Finding]:
         out = []
         audio = [k for k in local if os.path.splitext(k)[1] in AUDIO_EXTS]
         if not any(k.endswith(".sfv") for k in local):
-            out.append(Finding("*.sfv", "no_sfv", "info", "release has no SFV"))
+            out.append(Finding("*.sfv", "no_sfv", "info", _("release has no SFV")))
         if not any(k.endswith(".nfo") for k in local):
-            out.append(Finding("*.nfo", "no_nfo", "info", "release has no NFO"))
+            out.append(Finding("*.nfo", "no_nfo", "info", _("release has no NFO")))
         for key in audio:
             if reference and key not in reference:
-                out.append(Finding(key, "not_in_sfv", "info", "audio file not listed in the SFV"))
+                out.append(Finding(key, "not_in_sfv", "info", _("audio file not listed in the SFV")))
         return out
 
     def build_srr(self, folder: Path, local: dict[str, Path] | None = None) -> bytes:

@@ -1,19 +1,19 @@
 {# Pages that share one entry in the sidebar, as tabs under the heading (like Radarr's Wanted). #}
 {% set counts = nav_counts() %}
 {% if nav in ('library', 'inbox', 'sorting') %}
-<nav class="stabs" aria-label="Library">
-  <a href="{{ base }}/library" class="{{ 'on' if nav == 'library' }}">Releases</a>
-  <a href="{{ base }}/inbox" class="{{ 'on' if nav == 'inbox' }}">Inbox{% if counts.inbox %} <span class="n">{{ counts.inbox }}</span>{% endif %}</a>
-  <a href="{{ base }}/sorting" class="{{ 'on' if nav == 'sorting' }}">Sorting</a>
+<nav class="stabs" aria-label="{{ _("Library") }}">
+  <a href="{{ base }}/library" class="{{ 'on' if nav == 'library' }}">{% trans %}Releases{% endtrans %}</a>
+  <a href="{{ base }}/inbox" class="{{ 'on' if nav == 'inbox' }}">{% trans %}Inbox{% endtrans %}{% if counts.inbox %} <span class="n">{{ counts.inbox }}</span>{% endif %}</a>
+  <a href="{{ base }}/sorting" class="{{ 'on' if nav == 'sorting' }}">{% trans %}Sorting{% endtrans %}</a>
 </nav>
 {% elif nav in ('missing', 'requests') %}
-<nav class="stabs" aria-label="Wanted">
-  <a href="{{ base }}/missing" class="{{ 'on' if nav == 'missing' }}">Watch rules</a>
-  <a href="{{ base }}/requests" class="{{ 'on' if nav == 'requests' }}">Requests{% if counts.requests %} <span class="n">{{ counts.requests }}</span>{% endif %}</a>
+<nav class="stabs" aria-label="{{ _("Wanted") }}">
+  <a href="{{ base }}/missing" class="{{ 'on' if nav == 'missing' }}">{% trans %}Watch rules{% endtrans %}</a>
+  <a href="{{ base }}/requests" class="{{ 'on' if nav == 'requests' }}">{% trans %}Requests{% endtrans %}{% if counts.requests %} <span class="n">{{ counts.requests }}</span>{% endif %}</a>
 </nav>
 {% elif nav in ('predb', 'predb_sources') %}
 <nav class="stabs" aria-label="PreDB">
-  <a href="{{ base }}/predb" class="{{ 'on' if nav == 'predb' }}">Browse</a>
-  <a href="{{ base }}/predb/sources" class="{{ 'on' if nav == 'predb_sources' }}">Sources &amp; import</a>
+  <a href="{{ base }}/predb" class="{{ 'on' if nav == 'predb' }}">{% trans %}Browse{% endtrans %}</a>
+  <a href="{{ base }}/predb/sources" class="{{ 'on' if nav == 'predb_sources' }}">{% trans %}Sources &amp; import{% endtrans %}</a>
 </nav>
 {% endif %}

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 
 from PIL import Image
 
+from ..i18n import _
+
 SOI = b"\xff\xd8"
 EOI = b"\xff\xd9"
 SOS = b"\xff\xda"
@@ -33,20 +35,20 @@ def _zero_tail(data: bytes) -> int:
 
 def check(data: bytes) -> JpegCheck:
     if not data.startswith(SOI):
-        return JpegCheck("not_jpeg", "missing SOI marker")
+        return JpegCheck("not_jpeg", _("missing SOI marker"))
     tail = _zero_tail(data)
     # Incomplete torrent pieces are often preallocated with zeros.
     if tail >= 512 or (tail and tail > len(data) // 20):
-        return JpegCheck("zero_filled", f"{tail} trailing zero bytes")
+        return JpegCheck("zero_filled", _("%(tail)s trailing zero bytes", tail=tail))
     body = data.rstrip(b"\x00")
     # Some encoders append a few bytes after EOI; look for it near the end.
     if EOI not in body[-4096:]:
-        return JpegCheck("truncated", "no end-of-image marker")
+        return JpegCheck("truncated", _("no end-of-image marker"))
     # Pillow's default (LOAD_TRUNCATED_IMAGES = False) makes load() fail on
     # missing scan data; SceneShelf never changes that global.
     scan = body.find(SOS)
     if scan >= 0 and (block := max((len(m.group()) for m in _ZERO_BLOCK.finditer(body, scan)), default=0)):
-        return JpegCheck("zero_filled", f"{block} zero bytes inside the picture")
+        return JpegCheck("zero_filled", _("%(block)s zero bytes inside the picture", block=block))
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.load()
@@ -54,7 +56,8 @@ def check(data: bytes) -> JpegCheck:
     except Exception as exc:  # Pillow raises OSError, SyntaxError, ValueError ...
         return JpegCheck("corrupt", str(exc)[:200])
     if grey:
-        return JpegCheck("grey_filled", f"the bottom {grey} pixel rows are plain grey: the picture data ends early")
+        return JpegCheck("grey_filled", _("the bottom %(grey)s pixel rows are plain grey: the picture data ends early",
+                                          grey=grey))
     return JpegCheck("ok")
 
 

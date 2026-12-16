@@ -1,29 +1,29 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon %}
-{% block title %}Activity{% endblock %}
-{% block heading %}Activity{% endblock %}
+{% block title %}{% trans %}Activity{% endtrans %}{% endblock %}
+{% block heading %}{% trans %}Activity{% endtrans %}{% endblock %}
 {% block content %}
 <div class="card table-wrap" style="margin-bottom:14px">
-  <h2>Jobs</h2>
+  <h2>{% trans %}Jobs{% endtrans %}</h2>
   <table class="data">
-    <thead><tr><th>Job</th><th>State</th><th>Result</th><th class="nowrap">Started</th><th></th></tr></thead>
+    <thead><tr><th>{% trans %}Job{% endtrans %}</th><th>{% trans %}State{% endtrans %}</th><th>{% trans %}Result{% endtrans %}</th><th class="nowrap">{% trans %}Started{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for j in jobs %}
     <tr><td>{{ j.title }}</td><td>{{ chip(j.state) }}</td><td class="small">{{ j.message or '' }}</td>
       <td class="nowrap small muted">{{ (j.started_at or j.created_at)|time }}</td>
-      <td>{% if j.state in ('queued', 'running') %}<form class="inline" method="post" action="{{ base }}/jobs/{{ j.id }}/cancel"><button class="btn small">{{ icon('x') }} Cancel</button></form>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5" class="empty">No jobs yet.</td></tr>{% endfor %}
+      <td>{% if j.state in ('queued', 'running') %}<form class="inline" method="post" action="{{ base }}/jobs/{{ j.id }}/cancel"><button class="btn small">{{ icon('x') }} {% trans %}Cancel{% endtrans %}</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">{% trans %}No jobs yet.{% endtrans %}</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>
 <div class="card">
-  <h2>Log
-    <span class="hint seg"><a href="?" class="{{ 'on' if not level }}">All</a><a href="?level=warn" class="{{ 'on' if level == 'warn' }}">Warnings</a><a href="?level=error" class="{{ 'on' if level == 'error' }}">Errors</a></span></h2>
+  <h2>{% trans %}Log{% endtrans %}
+    <span class="hint seg"><a href="?" class="{{ 'on' if not level }}">{% trans %}All{% endtrans %}</a><a href="?level=warn" class="{{ 'on' if level == 'warn' }}">{% trans %}Warnings{% endtrans %}</a><a href="?level=error" class="{{ 'on' if level == 'error' }}">{% trans %}Errors{% endtrans %}</a></span></h2>
   <ul class="events">
     {% for e in events %}
     <li><span class="t" data-tip="{{ e.ts|time('%Y-%m-%d %H:%M:%S') }}">{{ e.ts|time('%m-%d %H:%M') }}</span>
-      <span class="lvl-{{ e.level }}"><b class="small muted">{{ e.area }}</b> {{ e.message }}{% if e.release %} <span class="ev-release mono">{{ e.release }}</span>{% endif %}</span></li>
-    {% else %}<li class="empty">Nothing logged.</li>{% endfor %}
+      <span class="lvl-{{ e.level }}"><b class="small muted">{{ e.area|t }}</b> {{ e.message }}{% if e.release %} <span class="ev-release mono">{{ e.release }}</span>{% endif %}</span></li>
+    {% else %}<li class="empty">{% trans %}Nothing logged.{% endtrans %}</li>{% endfor %}
   </ul>
 </div>
 {% endblock %}

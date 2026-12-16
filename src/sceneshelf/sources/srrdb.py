@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 import httpx
 
+from ..i18n import _
 from ..db import Database
 from . import http
 
@@ -137,7 +138,7 @@ class Srrdb:
 
     def _download(self, url: str) -> bytes:
         if self.limit_reached():
-            raise SrrdbLimitReached("srrdb's daily download limit is reached; downloads go on tomorrow")
+            raise SrrdbLimitReached(_("srrdb's daily download limit is reached; downloads go on tomorrow"))
         self._ensure_login()
         try:
             response = self._http.get(url)
@@ -152,14 +153,14 @@ class Srrdb:
         # srrdb answers with a page saying so, or (seen in older scripts) with an empty file.
         if not body.strip() or LIMIT_TEXT.encode() in body[:2000].lower():
             self._mark_limit()
-            raise SrrdbLimitReached("srrdb reports the daily download limit")
+            raise SrrdbLimitReached(_("srrdb reports the daily download limit"))
         self._count_download()
         return body
 
     def download_srr(self, name: str) -> bytes:
         data = self._download(f"{SITE}/download/srr/{quote(name)}")
         if not data.startswith(b"\x69\x69\x69"):
-            raise FileNotFoundError(f"srrdb returned no SRR for {name}")
+            raise FileNotFoundError(_("srrdb returned no SRR for %(name)s", name=name))
         return data
 
     def download_file(self, name: str, filename: str) -> bytes:
@@ -176,7 +177,7 @@ class Srrdb:
         )
         self._logged_in = f"{self.username} - " in response.text or "logged-in-links" in response.text
         if not self._logged_in:
-            raise PermissionError("srrdb login failed: check user name and password")
+            raise PermissionError(_("srrdb login failed: check user name and password"))
 
     def check_login(self) -> bool:
         self._logged_in = False
@@ -196,7 +197,7 @@ class Srrdb:
             return "uploaded"
         if re.search(r" is.*administrator", text):
             return "exists"
-        raise RuntimeError("srrdb did not accept the upload")
+        raise RuntimeError(_("srrdb did not accept the upload"))
 
     def add_file(self, release: str, filename: str, data: bytes, folder: str = "") -> bool:
         self._require_account()
@@ -212,5 +213,5 @@ class Srrdb:
 
     def _require_account(self) -> None:
         if not (self.username and self.password):
-            raise PermissionError("uploads need an srrdb account")
+            raise PermissionError(_("uploads need an srrdb account"))
         self._ensure_login()

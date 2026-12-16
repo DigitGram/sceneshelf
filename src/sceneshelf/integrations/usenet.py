@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
+from ..i18n import _
 from ..sources import http
 
 NEWZNAB_NS = "{http://www.newznab.com/DTD/2010/feeds/attributes/}"
@@ -98,7 +99,7 @@ class NZBGet:
         #        DupeKey, DupeScore, DupeMode, PPParameters)
         result = self._call("append", [f"{name}.nzb", nzb_url, self.category, 0, False, False, "", 0, "SCORE", []])
         if not result or int(result) <= 0:
-            raise RuntimeError("NZBGet rejected the NZB")
+            raise RuntimeError(_("NZBGet rejected the NZB"))
 
     def test(self) -> str:
         return f"NZBGet {self._call('version', [])}"

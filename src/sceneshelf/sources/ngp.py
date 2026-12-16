@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
+from ..i18n import _
 from ..scene import genres
 from . import http
 
@@ -98,12 +99,12 @@ class Ngp:
     def check(self) -> str:
         """Raises NgpError for a missing or wrong key; otherwise what is left of today's requests."""
         if not self.has_key:
-            raise NgpError("no key is set")
+            raise NgpError(_("no key is set"))
         limits = ((self._get("") or {}).get("data") or {}).get("limits") or {}
         left, per_day = limits.get("remaining_today"), limits.get("per_day")
         if isinstance(left, int) and isinstance(per_day, int):
-            return f"the key works, {left:,} of {per_day:,} requests left today."
-        return "the key works."
+            return _("the key works, %(left)s of %(per_day)s requests left today.", left=left, per_day=per_day)
+        return _("the key works.")
 
     def release(self, name: str) -> Entry | None:
         data = self._get(f"/releases/{quote(name, safe='')}")

@@ -13,6 +13,7 @@ import difflib
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ..i18n import _
 from . import jpeg, m3u, nfo, sfv
 
 
@@ -58,68 +59,76 @@ def _text_lines(data: bytes) -> list[str]:
 
 def _compare_lists(local: list[str], ref: list[str], what: str) -> Verdict:
     if local == ref:
-        return Verdict(Kind.COSMETIC, Action.KEEP, f"same {what}, only formatting differs")
+        return Verdict(Kind.COSMETIC, Action.KEEP, _("same %(what)s, only formatting differs", what=what))
     if not local:
-        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, f"local file has no {what}")
+        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, _("local file has no %(what)s", what=what))
     if not ref:
-        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, f"the SRR's copy has no {what}", True)
+        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, _("the SRR's copy has no %(what)s", what=what), True)
     local_set, ref_set = set(local), set(ref)
     if local_set == ref_set:
-        return Verdict(Kind.COSMETIC, Action.KEEP, f"same {what} in a different order")
+        return Verdict(Kind.COSMETIC, Action.KEEP, _("same %(what)s in a different order", what=what))
     if local_set < ref_set:
         missing = len(ref_set - local_set)
-        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, f"local file lacks {missing} of {len(ref_set)} {what}")
+        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, _("local file lacks %(missing)s of %(total)s %(what)s",
+                                                                missing=missing, total=len(ref_set), what=what))
     if ref_set < local_set:
         extra = len(local_set - ref_set)
-        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, f"the SRR's copy lacks {extra} {what}", True)
-    return Verdict(Kind.DIFFERENT, Action.REVIEW, f"{what} differ on both sides; please compare them yourself")
+        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, _("the SRR's copy lacks %(extra)s %(what)s",
+                                                                 extra=extra, what=what), True)
+    return Verdict(Kind.DIFFERENT, Action.REVIEW, _("%(what)s differ on both sides; please compare them yourself",
+                                                    what=what))
 
 
 def _compare_text(local: bytes, ref: bytes) -> Verdict:
     if _zero_damaged(local) and not _zero_damaged(ref):
-        return Verdict(Kind.LOCAL_DAMAGED, Action.REPLACE, "local file contains zero-filled blocks")
+        return Verdict(Kind.LOCAL_DAMAGED, Action.REPLACE, _("local file contains zero-filled blocks"))
     if _zero_damaged(ref) and not _zero_damaged(local):
-        return Verdict(Kind.REFERENCE_DAMAGED, Action.KEEP, "the SRR's copy contains zero-filled blocks", True)
+        return Verdict(Kind.REFERENCE_DAMAGED, Action.KEEP, _("the SRR's copy contains zero-filled blocks"), True)
     a, b = _text_lines(local), _text_lines(ref)
     if a == b:
-        return Verdict(Kind.COSMETIC, Action.KEEP, "same text, only line endings or trailing blanks differ")
+        return Verdict(Kind.COSMETIC, Action.KEEP, _("same text, only line endings or trailing blanks differ"))
     joined_a, joined_b = "\n".join(a), "\n".join(b)
     # Truncation: one side is a prefix of the other (the cut may fall mid-line).
     if joined_a.strip() and len(joined_a) < len(joined_b) and joined_b.startswith(joined_a.rstrip()):
         return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE,
-                       f"local text is cut off ({len(joined_a)} of {len(joined_b)} characters)")
+                       _("local text is cut off (%(local)s of %(total)s characters)",
+                         local=len(joined_a), total=len(joined_b)))
     if joined_b.strip() and len(joined_b) < len(joined_a) and joined_a.startswith(joined_b.rstrip()):
-        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, "the SRR's copy is cut off", True)
+        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, _("the SRR's copy is cut off"), True)
     matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
     only_local = sum(i2 - i1 for tag, i1, i2, _, _ in matcher.get_opcodes() if tag in ("delete", "replace"))
     only_ref = sum(j2 - j1 for tag, _, _, j1, j2 in matcher.get_opcodes() if tag in ("insert", "replace"))
     if only_local == 0 and only_ref:
-        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, f"local text lacks {only_ref} lines")
+        return Verdict(Kind.LOCAL_INCOMPLETE, Action.REPLACE, _("local text lacks %(n)s lines",
+                                                                n=only_ref))
     if only_ref == 0 and only_local:
-        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, f"the SRR's copy lacks {only_local} lines", True)
+        return Verdict(Kind.REFERENCE_INCOMPLETE, Action.KEEP, _("the SRR's copy lacks %(n)s lines",
+                                                                 n=only_local), True)
     return Verdict(Kind.DIFFERENT, Action.REVIEW,
-                   f"texts differ ({matcher.ratio():.0%} similar)")
+                   _("texts differ (%(ratio)s similar)", ratio=f"{matcher.ratio():.0%}"))
 
 
 def _compare_jpeg(local: bytes, ref: bytes, policy: str) -> Verdict:
     lc, rc = jpeg.check(local), jpeg.check(ref)
     if not lc.ok and rc.ok:
-        return Verdict(Kind.LOCAL_DAMAGED, Action.REPLACE, f"local image is {lc.status.replace('_', ' ')}")
+        return Verdict(Kind.LOCAL_DAMAGED, Action.REPLACE, _("local image is %(status)s",
+                                                             status=_(lc.status.replace('_', ' '))))
     if lc.ok and not rc.ok:
         return Verdict(Kind.REFERENCE_DAMAGED, Action.KEEP,
-                       f"the SRR's image is {rc.status.replace('_', ' ')}", True)
+                       _("the SRR's image is %(status)s", status=_(rc.status.replace('_', ' '))), True)
     if not lc.ok and not rc.ok:
         action = Action.REPLACE if len(ref) > len(local) else Action.KEEP
-        return Verdict(Kind.DIFFERENT, action, "both images are damaged; the larger one wins")
+        return Verdict(Kind.DIFFERENT, action, _("both images are damaged; the larger one wins"))
     if policy == "prefer_larger":
         if len(ref) > len(local):
             return Verdict(Kind.DIFFERENT, Action.REPLACE,
-                           f"both images are valid; the SRR's is larger ({len(ref):,} instead of {len(local):,} bytes)")
-        return Verdict(Kind.DIFFERENT, Action.KEEP, "both images are valid; the local one is at least as large",
+                           _("both images are valid; the SRR's is larger (%(ref)s instead of %(local)s bytes)",
+                             ref=len(ref), local=len(local)))
+        return Verdict(Kind.DIFFERENT, Action.KEEP, _("both images are valid; the local one is at least as large"),
                        len(local) > len(ref))
     if policy == "prefer_reference":
-        return Verdict(Kind.DIFFERENT, Action.REPLACE, "both images are valid; your setting prefers the SRR's image")
-    return Verdict(Kind.DIFFERENT, Action.KEEP, "both images are valid; your setting keeps the local image")
+        return Verdict(Kind.DIFFERENT, Action.REPLACE, _("both images are valid; your setting prefers the SRR's image"))
+    return Verdict(Kind.DIFFERENT, Action.KEEP, _("both images are valid; your setting keeps the local image"))
 
 
 def compare(filename: str, local: bytes, ref: bytes, jpeg_policy: str = "prefer_larger") -> Verdict:
@@ -129,11 +138,11 @@ def compare(filename: str, local: bytes, ref: bytes, jpeg_policy: str = "prefer_
     if ext == ".sfv":
         a = [f"{n.lower()} {c}" for n, c in sfv.parse_bytes(local).items()]
         b = [f"{n.lower()} {c}" for n, c in sfv.parse_bytes(ref).items()]
-        return _compare_lists(a, b, "checksum entries")
+        return _compare_lists(a, b, _("checksum entries"))
     if ext in {".m3u", ".m3u8"}:
-        return _compare_lists(m3u.entries(local), m3u.entries(ref), "playlist entries")
+        return _compare_lists(m3u.entries(local), m3u.entries(ref), _("playlist entries"))
     if ext in JPEG_EXTS:
         return _compare_jpeg(local, ref, jpeg_policy)
     if ext in TEXT_EXTS:
         return _compare_text(local, ref)
-    return Verdict(Kind.DIFFERENT, Action.REVIEW, "binary files differ")
+    return Verdict(Kind.DIFFERENT, Action.REVIEW, _("binary files differ"))

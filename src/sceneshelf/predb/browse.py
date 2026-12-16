@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+from .. import i18n
+from ..i18n import _
 from ..db import Database, any_of
 from ..scene.genres import split
 from .store import PreStore
@@ -51,7 +53,7 @@ def build_index(db: Database, progress: Callable[[float, str], None] | None = No
     indexed twice.
     """
     if index_ready(db):
-        return "search index is ready"
+        return _("search index is ready")
     top = db.scalar("SELECT MAX(id) FROM pre") or 0
     done = int(db.scalar("SELECT value FROM settings WHERE key=?", (CURSOR_KEY,)) or 0)
     while done < top:
@@ -63,7 +65,7 @@ def build_index(db: Database, progress: Callable[[float, str], None] | None = No
                          "SET value=excluded.value", (CURSOR_KEY, str(upto)))
         done = upto
         if progress:
-            progress(done / max(1, top), f"{done:,} of {top:,} names indexed")
+            progress(done / max(1, top), _("%(done)s of %(top)s names indexed", done=done, top=top))
     with db.tx() as conn:
         conn.execute("INSERT INTO pre_fts(rowid, name) SELECT id, name FROM pre WHERE id > ?", (done,))
         for statement in TRIGGERS.split("END;"):  # executescript() would end the transaction
@@ -71,7 +73,7 @@ def build_index(db: Database, progress: Callable[[float, str], None] | None = No
                 conn.execute(statement + "END;")
         conn.execute("INSERT INTO settings(key, value) VALUES(?, '1') ON CONFLICT(key) DO UPDATE SET value='1'",
                      (READY_KEY,))
-    return f"search index ready ({top:,} names)"
+    return _("search index ready (%(top)s names)", top=top)
 
 
 def fts_query(text: str) -> str:
@@ -171,7 +173,7 @@ def without_genre(db: Database, f: Filters, tz_name: str) -> int:
 
     A genre filter cannot find them, so the page says how many it leaves out.
     """
-    join, clauses, params, _ = _where(db, f, ZoneInfo(tz_name), with_genre=False)
+    join, clauses, params, _unused = _where(db, f, ZoneInfo(tz_name), with_genre=False)
     clauses.append("(p.genre IS NULL OR p.genre_source = 'search')")
     return int(db.scalar(f"SELECT COUNT(*) FROM pre p {join} WHERE {' AND '.join(clauses)}", tuple(params)) or 0)
 
@@ -189,7 +191,7 @@ def search(db: Database, f: Filters, page: int, tz_name: str) -> tuple[list[Day]
     days: list[Day] = []
     for row in rows[:PAGE]:
         moment = datetime.fromtimestamp(row["pretime"] or 0, tz)
-        label = moment.strftime("%A, %d %B %Y")
+        label = i18n.long_date(moment)
         if not days or days[-1].label != label:
             days.append(Day(label))
         last = history.get(PreStore.predb_id(row["ext_id"]))

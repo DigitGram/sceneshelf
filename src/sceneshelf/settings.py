@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from . import i18n
+from .i18n import _
 from .db import Database
 
 
@@ -79,6 +81,7 @@ class Settings:
     genre_slash: str = "-"
     genre_aliases: dict[str, str] = field(default_factory=dict)
     timezone: str = os.environ.get("TZ", "UTC")
+    language: str = "en"  # one of i18n.LANGUAGES
     theme_mode: str = "system"  # system | dark | light
     theme_accent: str = "violet"  # one of THEME_ACCENTS in web/app.py
     artist_info: bool = True  # band info on the release page from MusicBrainz, Wikipedia and Deezer
@@ -176,6 +179,7 @@ class SettingsStore:
                 if row["key"] in FIELD_TYPES:
                     values[row["key"]] = json.loads(row["value"])
             self._cache = Settings(**values)
+            i18n.set_language(self._cache.language)
         return self._cache
 
     def save(self, changes: dict[str, Any]) -> Settings:
@@ -210,37 +214,39 @@ def folder_problem(library: list[str], inbox: list[str], config_dir: Path, srr_f
         return Path(os.path.realpath(path))
 
     if not library and need_library:
-        return "Set at least one library folder."
+        return _("Set at least one library folder.")
     config = real(str(config_dir))
     for path in library + inbox:
         if not path.startswith("/"):
-            return f"{path}: use the full path inside the container, e.g. /data/music."
+            return _("%(path)s: use the full path inside the container, e.g. /data/music.", path=path)
         if real(path) == Path("/"):
-            return "The whole disk (/) cannot be a library or download folder."
+            return _("The whole disk (/) cannot be a library or download folder.")
         if real(path) == config or config in real(path).parents or real(path) in config.parents:
-            return f"{path} overlaps SceneShelf's own config folder."
+            return _("%(path)s overlaps SceneShelf's own config folder.", path=path)
     for a in library:
         for b in inbox:
             ra, rb = real(a), real(b)
             if ra == rb or ra in rb.parents or rb in ra.parents:
-                return f"The library ({a}) and the download folder ({b}) must not contain each other."
+                return _("The library (%(a)s) and the download folder (%(b)s) must not contain each other.",
+                         a=a, b=b)
     for i, a in enumerate(library):
         for b in library[i + 1:]:
             ra, rb = real(a), real(b)
             if ra == rb or ra in rb.parents or rb in ra.parents:
-                return f"The library folders {a} and {b} contain each other."
+                return _("The library folders %(a)s and %(b)s contain each other.", a=a, b=b)
     for i, a in enumerate(inbox):  # the inner one would look like a release in the outer one
         for b in inbox[i + 1:]:
             ra, rb = real(a), real(b)
             if ra == rb or ra in rb.parents or rb in ra.parents:
-                return f"The download folders {a} and {b} contain each other."
+                return _("The download folders %(a)s and %(b)s contain each other.", a=a, b=b)
     if srr_folder.strip():
         folder = srr_folder.strip()
         if not folder.startswith("/"):
-            return f"{folder}: use the full path inside the container, e.g. /data/srr."
+            return _("%(folder)s: use the full path inside the container, e.g. /data/srr.", folder=folder)
         if real(folder) == Path("/"):
-            return "The whole disk (/) cannot be the SRR folder."
+            return _("The whole disk (/) cannot be the SRR folder.")
         for path in library + inbox:
             if real(path) == real(folder) or real(path) in real(folder).parents or real(folder) in real(path).parents:
-                return f"The SRR folder must not be inside or around {path}: a scan would take it for releases."
+                return _("The SRR folder must not be inside or around %(path)s: a scan would take it for releases.",
+                         path=path)
     return None

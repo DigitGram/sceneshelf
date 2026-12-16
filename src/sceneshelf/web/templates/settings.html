@@ -2,17 +2,17 @@
 {% from "_macros.html" import icon %}
 {% from "_settings_more.html" import more as more_text %}
 {% set current = (settings_sections|selectattr(0, 'equalto', section)|first) if section else None %}
-{% block title %}{{ current[1] ~ ' – ' if current }}Settings{% endblock %}
-{% block heading %}Settings{% endblock %}
-{% block sub %}changes apply at once, no restart needed{% endblock %}
+{% block title %}{{ current[1]|t ~ ' – ' if current }}{% trans %}Settings{% endtrans %}{% endblock %}
+{% block heading %}{% trans %}Settings{% endtrans %}{% endblock %}
+{% block sub %}{% trans %}changes apply at once, no restart needed{% endtrans %}{% endblock %}
 {# In the header, beside the title: the tabs below get the whole width. #}
-{% block actions %}{% if current and section != 'about' %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">Show advanced</span><span class="adv-on">Hide advanced</span></button>{% endif %}{% endblock %}
+{% block actions %}{% if current and section != 'about' %}<button type="button" class="adv-toggle" data-adv-toggle>{{ icon('settings') }}<span class="adv-off">{% trans %}Show advanced{% endtrans %}</span><span class="adv-on">{% trans %}Hide advanced{% endtrans %}</span></button>{% endif %}{% endblock %}
 
 {# A setting: its label, the field, a one-line hint, and an i that opens the longer explanation in the side panel. #}
 {% macro row(key, label, help='') -%}
 {%- set more = more_text(key, base, backup_dir)|trim -%}
-<div class="form-group{{ ' adv' if key in advanced }}" id="g-{{ key }}"><div class="form-label"><label for="f-{{ key }}"{% if key in advanced %} data-tip="Advanced setting"{% endif %}>{{ label }}</label>
-  {%- if more %}<button type="button" class="info-btn" data-info="g-{{ key }}" aria-label="More about {{ label }}" aria-controls="info-panel">{{ icon('info') }}</button>{% endif %}</div>
+<div class="form-group{{ ' adv' if key in advanced }}" id="g-{{ key }}"><div class="form-label"><label for="f-{{ key }}"{% if key in advanced %} data-tip="{{ _("Advanced setting") }}"{% endif %}>{{ label }}</label>
+  {%- if more %}<button type="button" class="info-btn" data-info="g-{{ key }}" aria-label="{{ _("More about %(label)s", label=label) }}" aria-controls="info-panel">{{ icon('info') }}</button>{% endif %}</div>
   <div class="form-input">{{ caller() }}{% if help %}<small class="help">{{ help|safe }}</small>{% endif %}</div>
   {%- if more %}<template class="more"><h3>{{ label }}</h3>{{ more|safe }}</template>{% endif %}</div>
 {%- endmacro %}
@@ -27,16 +27,16 @@
 {%- endmacro %}
 {% macro select(key, label, options, help='') -%}
 {% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1">
-  <select id="f-{{ key }}" name="{{ key }}">{% for value, text in options %}<option value="{{ value }}" {{ 'selected' if s[key] == value }}>{{ text }}</option>{% endfor %}</select>{% endcall %}
+  <select id="f-{{ key }}" name="{{ key }}">{% for value, text in options %}<option value="{{ value }}" {{ 'selected' if s[key] == value }}>{{ text|t }}</option>{% endfor %}</select>{% endcall %}
 {%- endmacro %}
 {# A key or password: never shown again once stored. Stored, it gets a badge and a Remove button. #}
 {% macro secretf(key, label, help='') -%}
 {% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1">
-  {%- set noun = 'password' if 'password' in key else 'key' %}
+  {%- set password = 'password' in key %}
   {% if secret[key] %}<div class="secret-stored">
-    <span class="secret-badge">{{ icon('shield') }}<span><b>{{ noun|capitalize }} stored</b><small>Hidden for safety. Type a new one below to replace it.</small></span></span>
-    <button class="btn small danger" form="clear-{{ key }}">{{ icon('trash') }} Remove</button></div>{% endif %}
-  <input type="password" id="f-{{ key }}" name="{{ key }}" value="" autocomplete="new-password" placeholder="{{ 'new ' ~ noun ~ ', or leave empty to keep the stored one' if secret[key] else '' }}">{% endcall %}
+    <span class="secret-badge">{{ icon('shield') }}<span><b>{{ _('Password stored') if password else _('Key stored') }}</b><small>{% trans %}Hidden for safety. Type a new one below to replace it.{% endtrans %}</small></span></span>
+    <button class="btn small danger" form="clear-{{ key }}">{{ icon('trash') }} {% trans %}Remove{% endtrans %}</button></div>{% endif %}
+  <input type="password" id="f-{{ key }}" name="{{ key }}" value="" autocomplete="new-password" placeholder="{% if secret[key] %}{{ _('new password, or leave empty to keep the stored one') if password else _('new key, or leave empty to keep the stored one') }}{% endif %}">{% endcall %}
 {%- endmacro %}
 {% macro lines(key, label, help='') -%}
 {% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><textarea id="f-{{ key }}" name="{{ key }}" rows="2">{{ s[key]|join('\n') }}</textarea>{% endcall %}
@@ -55,331 +55,332 @@
   </div>{% endcall %}
 {%- endmacro %}
 {# A set of choices: click the pills to pick; more can be added by name. #}
-{% macro choose(key, label, options, help='', placeholder='add …') -%}
+{% macro choose(key, label, options, help='', placeholder='') -%}
 {% call row(key, label, help) %}<input type="hidden" name="has_{{ key }}" value="1"><input type="hidden" name="{{ key }}" value="{{ s[key]|join(',') }}" data-pills-value>
   <div class="pills" id="f-{{ key }}" data-pills="set" aria-label="{{ label }}">
   {%- for value in (options + s[key])|unique|list %}
     <button type="button" class="pill {{ 'on' if value in s[key] }}" data-value="{{ value }}" aria-pressed="{{ 'true' if value in s[key] else 'false' }}">{{ value }}</button>
   {%- endfor %}
-    <input type="text" class="pill-add" placeholder="{{ placeholder }}" aria-label="Add to {{ label }}" size="8">
+    <input type="text" class="pill-add" placeholder="{{ placeholder }}" aria-label="{{ _("Add to %(label)s", label=label) }}" size="8">
   </div>{% endcall %}
 {%- endmacro %}
-{% macro test(service, label='Test') -%}
-<div class="form-group"><div class="form-input"><button class="btn" form="test-{{ service }}">{{ icon('play') }} {{ label }}</button></div></div>
+{% macro test(service, label='') -%}
+<div class="form-group"><div class="form-input"><button class="btn" form="test-{{ service }}">{{ icon('play') }} {{ label or _('Test') }}</button></div></div>
 {%- endmacro %}
 
 {% block content %}
-<div class="stabs-bar"><nav class="stabs" aria-label="Settings">
-  {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc }}" {% if section == key %}aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
+<div class="stabs-bar"><nav class="stabs" aria-label="{{ _("Settings") }}">
+  {% for key, title, desc in settings_sections %}<a href="{{ base }}/settings/{{ key }}" class="{{ 'on' if section == key }}" data-tip="{{ desc|t }}" {% if section == key %}aria-current="page"{% endif %}>{{ title|t }}</a>{% endfor %}
 </nav>
 </div>
 {% if section == 'about' %}
 {% include "_about.html" %}
 {% elif current %}
-<button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} Save changes</button>
+<button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} {% trans %}Save changes{% endtrans %}</button>
 {% for service in ['folders', 'srrdb', 'predatabase', 'ngp', 'torrent', 'usenet', 'indexers', 'slskd'] %}
 <form id="test-{{ service }}" method="post" action="{{ base }}/settings/test/{{ service }}"></form>
 {% endfor %}
 {% for key, name in secret_names.items() if secret[key] %}
-<form id="clear-{{ key }}" method="post" action="{{ base }}/settings/clear/{{ key }}" data-confirm="Remove the stored {{ name }}?" data-confirm-text="SceneShelf stops using it at once. You can enter it again any time." data-confirm-ok="Remove" data-confirm-kind="warn"></form>
+<form id="clear-{{ key }}" method="post" action="{{ base }}/settings/clear/{{ key }}" data-confirm="{{ _("Remove the stored %(name)s?", name=name|t) }}" data-confirm-text="{{ _("SceneShelf stops using it at once. You can enter it again any time.") }}" data-confirm-ok="{{ _("Remove") }}" data-confirm-kind="warn"></form>
 {% endfor %}
 <div class="settings-layout">
 <div class="settings-main">
 <form id="settings-form" class="settings" method="post" action="{{ base }}/settings">
 
 {% if section == 'library' %}
-<fieldset><legend>Folders</legend>
-  {{ lines('library_paths', 'Library folders', 'One per line, as mounted in the container. New releases are sorted into the <b>first</b> one.') }}
-  {{ lines('inbox_paths', 'Inbox folders', 'Where finished downloads land, for example the download folder of your torrent client or SABnzbd.') }}
-  {{ test('folders', 'Check folders') }}
+<fieldset><legend>{% trans %}Folders{% endtrans %}</legend>
+  {{ lines('library_paths', _('Library folders'), _('One per line, as mounted in the container. New releases are sorted into the <b>first</b> one.')) }}
+  {{ lines('inbox_paths', _('Inbox folders'), _('Where finished downloads land, for example the download folder of your torrent client or SABnzbd.')) }}
+  {{ test('folders', _('Check folders')) }}
 </fieldset>
-<fieldset><legend>Importing</legend>
-  {{ check('inbox_watch', 'Watch the inbox', 'Import new folders automatically.') }}
-  {{ number('inbox_settle_seconds', 'Wait until quiet', 'Seconds without changes before a folder counts as finished.') }}
-  {{ check('inbox_require_complete', 'Only complete releases', 'Import only releases whose audio files check out. Incomplete downloads stay in the inbox.') }}
-  {{ select('transfer_mode', 'Transfer to the library', [('auto','Automatic (recommended)'),('hardlink','Hardlink'),('client','Let the torrent client move it'),('move','Move'),('copy','Copy')], 'Automatic picks a hardlink where it can, so seeding goes on.') }}
+<fieldset><legend>{% trans %}Importing{% endtrans %}</legend>
+  {{ check('inbox_watch', _('Watch the inbox'), _('Import new folders automatically.')) }}
+  {{ number('inbox_settle_seconds', _('Wait until quiet'), _('Seconds without changes before a folder counts as finished.')) }}
+  {{ check('inbox_require_complete', _('Only complete releases'), _('Import only releases whose audio files check out. Incomplete downloads stay in the inbox.')) }}
+  {{ select('transfer_mode', _('Transfer to the library'), [('auto',_('Automatic (recommended)')),('hardlink',_('Hardlink')),('client',_('Let the torrent client move it')),('move',_('Move')),('copy',_('Copy'))], _('Automatic picks a hardlink where it can, so seeding goes on.')) }}
 </fieldset>
 
 {% elif section == 'sorting' %}
-<fieldset><legend>Folder template</legend>
-  {{ text('sort_template', 'Folder template', 'Built from tokens such as <code>{year}</code> and <code>{genre}</code>.') }}
-  {{ text('sort_unknown_date', 'When the date is unknown', 'Used when a release lacks the date the template needs.') }}
-  {{ text('sort_unknown_genre', 'When the genre is unknown', 'Folder name for <code>{genre}</code> until a genre is known.') }}
-  {{ text('genre_slash', 'Replace “/” in genres with', 'A “/” would start a new folder: with <code>-</code>, “Black/Death Metal” becomes “Black-Death Metal”.') }}
+<fieldset><legend>{% trans %}Folder template{% endtrans %}</legend>
+  {{ text('sort_template', _('Folder template'), _('Built from tokens such as <code>{year}</code> and <code>{genre}</code>.')) }}
+  {{ text('sort_unknown_date', _('When the date is unknown'), _('Used when a release lacks the date the template needs.')) }}
+  {{ text('sort_unknown_genre', _('When the genre is unknown'), _('Folder name for <code>{genre}</code> until a genre is known.')) }}
+  {{ text('genre_slash', _('Replace “/” in genres with'), _('A “/” would start a new folder: with <code>-</code>, “Black/Death Metal” becomes “Black-Death Metal”.')) }}
 </fieldset>
-<fieldset><legend>Unwanted releases</legend>
-  {{ check('unwanted_enabled', 'Sort them elsewhere', 'Releases that match no watch rule go to their own template.') }}
-  {{ text('unwanted_template', 'Folder template for those', 'Same tokens as above.') }}
+<fieldset><legend>{% trans %}Unwanted releases{% endtrans %}</legend>
+  {{ check('unwanted_enabled', _('Sort them elsewhere'), _('Releases that match no watch rule go to their own template.')) }}
+  {{ text('unwanted_template', _('Folder template for those'), _('Same tokens as above.')) }}
 </fieldset>
-<fieldset><legend>Genres</legend>
-  {% call row('genre_aliases', 'Genre spellings', 'One per line: <code>spelling = genre</code>.') %}<input type="hidden" name="has_genre_aliases" value="1">
-    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="BM = Black Metal">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
+<fieldset><legend>{% trans %}Genres{% endtrans %}</legend>
+  {% call row('genre_aliases', _('Genre spellings'), _('One per line: <code>spelling = genre</code>.')) %}<input type="hidden" name="has_genre_aliases" value="1">
+    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="{{ _("BM = Black Metal") }}">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
 {% endfor %}</textarea>{% endcall %}
 </fieldset>
 
 {% elif section == 'health' %}
-<fieldset><legend>Checks</legend>
-  {{ check('verify_audio', 'Verify audio by CRC', 'The first run reads every file once; results are cached.') }}
-  {{ number('check_interval_hours', 'Check new releases every', 'Hours. 0 turns scheduled checks off.') }}
-  {{ select('unknown_files', 'Files that are not part of a release', [('report','Only report them'),('backup','Move them to the trash folder')], 'Leftovers such as <code>.url</code> files from a download. Audio files always stay.') }}
+<fieldset><legend>{% trans %}Checks{% endtrans %}</legend>
+  {{ check('verify_audio', _('Verify audio by CRC'), _('The first run reads every file once; results are cached.')) }}
+  {{ number('check_interval_hours', _('Check new releases every'), _('Hours. 0 turns scheduled checks off.')) }}
+  {{ select('unknown_files', _('Files that are not part of a release'), [('report',_('Only report them')),('backup',_('Move them to the trash folder'))], _('Leftovers such as <code>.url</code> files from a download. Audio files always stay.')) }}
 </fieldset>
-<fieldset><legend>Repair</legend>
-  {{ check('auto_repair', 'Repair automatically', 'Off: repairs wait for your OK. On: they run right after a check.') }}
-  {{ select('jpeg_policy', 'When two intact covers differ', [('prefer_larger','Keep the larger file'),('keep_local','Keep the local file'),('prefer_reference','Take srrdb\'s file')], 'Only for two intact covers. Damaged covers are always found and repaired.') }}
+<fieldset><legend>{% trans %}Repair{% endtrans %}</legend>
+  {{ check('auto_repair', _('Repair automatically'), _('Off: repairs wait for your OK. On: they run right after a check.')) }}
+  {{ select('jpeg_policy', _('When two intact covers differ'), [('prefer_larger',_('Keep the larger file')),('keep_local',_('Keep the local file')),('prefer_reference',_('Take srrdb\'s file'))], _('Only for two intact covers. Damaged covers are always found and repaired.')) }}
 </fieldset>
-<fieldset><legend>SRR files</legend>
-  {{ select('srr_store', 'Keep srrdb\'s SRR files', [('cache','In a folder of their own'),('release','Inside the release folder'),('off','Do not keep them')], 'Downloaded only for a repair. Kept, it saves the next download.') }}
-  {{ text('srr_folder', 'Folder for SRR files', 'Empty: <code>/config/srr</code>.', '/config/srr') }}
-  {{ check('srr_create_own', 'Create SRRs for releases srrdb lacks', 'So releases srrdb lacks can still be repaired later.') }}
-  {{ check('srr_own_for_srrdb', 'Also for releases srrdb has', 'About 1 MB per release. Off is right for most libraries.') }}
+<fieldset><legend>{% trans %}SRR files{% endtrans %}</legend>
+  {{ select('srr_store', _('Keep srrdb\'s SRR files'), [('cache',_('In a folder of their own')),('release',_('Inside the release folder')),('off',_('Do not keep them'))], _('Downloaded only for a repair. Kept, it saves the next download.')) }}
+  {{ text('srr_folder', _('Folder for SRR files'), _('Empty: <code>/config/srr</code>.'), '/config/srr') }}
+  {{ check('srr_create_own', _('Create SRRs for releases srrdb lacks'), _('So releases srrdb lacks can still be repaired later.')) }}
+  {{ check('srr_own_for_srrdb', _('Also for releases srrdb has'), _('About 1 MB per release. Off is right for most libraries.')) }}
 </fieldset>
-<fieldset><legend>srrdb.com</legend>
-  {{ text('srrdb_username', 'Username', 'Optional. An account raises srrdb\'s daily download limit and is needed for uploads.') }}
-  {{ secretf('srrdb_password', 'Password') }}
-  {{ number('srrdb_daily_budget', 'Own download limit per day', '0: up to srrdb\'s own daily limit.') }}
-  {{ check('srrdb_recheck', 'Compare with srrdb regularly', 'Finds covers and files srrdb gets after the pre.') }}
-  {{ number('srrdb_cache_days', 'Look up again after', 'Days.') }}
-  {{ check('srrdb_uploads', 'Offer uploads', 'An upload button for what srrdb lacks. Never music.') }}
-  {{ test('srrdb', 'Test login') }}
+<fieldset><legend>{% trans %}srrdb.com{% endtrans %}</legend>
+  {{ text('srrdb_username', _('Username'), _('Optional. An account raises srrdb\'s daily download limit and is needed for uploads.')) }}
+  {{ secretf('srrdb_password', _('Password')) }}
+  {{ number('srrdb_daily_budget', _('Own download limit per day'), _('0: up to srrdb\'s own daily limit.')) }}
+  {{ check('srrdb_recheck', _('Compare with srrdb regularly'), _('Finds covers and files srrdb gets after the pre.')) }}
+  {{ number('srrdb_cache_days', _('Look up again after'), _('Days.')) }}
+  {{ check('srrdb_uploads', _('Offer uploads'), _('An upload button for what srrdb lacks. Never music.')) }}
+  {{ test('srrdb', _('Test login')) }}
 </fieldset>
 
 {% elif section == 'predb' %}
-<fieldset><legend>predataba.se</legend>
-  {{ secretf('predatabase_key', 'API key', 'In return for a donation. New pres, genres and the past of your watch rules.') }}
-  {{ test('predatabase', 'Test key') }}
+<fieldset><legend>{% trans %}predataba.se{% endtrans %}</legend>
+  {{ secretf('predatabase_key', _('API key'), _('In return for a donation. New pres, genres and the past of your watch rules.')) }}
+  {{ test('predatabase', _('Test key')) }}
 </fieldset>
-<fieldset><legend>NGP.re</legend>
-  {{ secretf('ngp_key', 'API key', 'Free with an account. New pres with their exact time.') }}
-  {{ test('ngp', 'Test key') }}
+<fieldset><legend>{% trans %}NGP.re{% endtrans %}</legend>
+  {{ secretf('ngp_key', _('API key'), _('Free with an account. New pres with their exact time.')) }}
+  {{ test('ngp', _('Test key')) }}
 </fieldset>
-<fieldset><legend>Free sources</legend>
-  {{ check('m2v_enabled', 'Use m2v.ru', 'Free. Keeps your PreDB current without a key.') }}
-  {{ number('m2v_nfos_per_run', 'm2v.ru NFOs per run', 'How many NFO pages one run reads, at three seconds each. The rest follows in the next run.') }}
-  {{ check('nfodbru_enabled', 'Use nfodb.ru', 'Free genres for MP3 releases up to July 2022.') }}
+<fieldset><legend>{% trans %}Free sources{% endtrans %}</legend>
+  {{ check('m2v_enabled', _('Use m2v.ru'), _('Free. Keeps your PreDB current without a key.')) }}
+  {{ number('m2v_nfos_per_run', _('m2v.ru NFOs per run'), _('How many NFO pages one run reads, at three seconds each. The rest follows in the next run.')) }}
+  {{ check('nfodbru_enabled', _('Use nfodb.ru'), _('Free genres for MP3 releases up to July 2022.')) }}
 </fieldset>
-<fieldset><legend>Genres</legend>
-  {{ check('genre_from_pre_field', 'Also use the pre list\'s genre tags', 'For releases without an NFO. NFO genres always win.') }}
+<fieldset><legend>{% trans %}Genres{% endtrans %}</legend>
+  {{ check('genre_from_pre_field', _('Also use the pre list\'s genre tags'), _('For releases without an NFO. NFO genres always win.')) }}
 </fieldset>
-<fieldset><legend>Sync</legend>
-  {{ check('predb_live', 'Live updates', 'Every minute the newest pres from NGP.re and predataba.se, and the genres of fresh pres.') }}
-  {{ order('predb_sources', 'Pre time sources', [('local', 'Your PreDB'), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], 'Asked from left to right. Drag to reorder, click to switch off.') }}
-  {{ choose('predb_sections', 'Sections to keep', ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], 'Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.', 'add section') }}
-  {{ number('predb_sync_hours', 'Full sync every', 'Hours. Genres, your watch rules\' past and m2v.ru.') }}
-  {{ number('predb_nfo_per_run', 'NFOs to read per sync', 'Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.') }}
+<fieldset><legend>{% trans %}Sync{% endtrans %}</legend>
+  {{ check('predb_live', _('Live updates'), _('Every minute the newest pres from NGP.re and predataba.se, and the genres of fresh pres.')) }}
+  {{ order('predb_sources', _('Pre time sources'), [('local', _('Your PreDB')), ('predatabase', 'predataba.se'), ('ngp', 'NGP.re'), ('predbnet', 'predb.net')], _('Asked from left to right. Drag to reorder, click to switch off.')) }}
+  {{ choose('predb_sections', _('Sections to keep'), ['MP3', 'FLAC', 'MVID', 'MDVDR', 'MBLURAY'], _('Click to pick. Subsections are included: <b>MP3</b> also keeps MP3-WEB and MP3-VINYL.'), _('add section')) }}
+  {{ number('predb_sync_hours', _('Full sync every'), _('Hours. Genres, your watch rules\' past and m2v.ru.')) }}
+  {{ number('predb_nfo_per_run', _('NFOs to read per sync'), _('Genres come from the NFOs. predataba.se sets no rate limit; the rest follows in the next sync.')) }}
 </fieldset>
 
 {% elif section == 'clients' %}
-<fieldset><legend>Torrent client</legend>
-  {{ select('torrent_client', 'Client', [('none','None'),('qbittorrent','qBittorrent'),('transmission','Transmission'),('deluge','Deluge'),('rtorrent','rTorrent')], 'So seeding torrents are moved, never repaired.') }}
+<fieldset><legend>{% trans %}Torrent client{% endtrans %}</legend>
+  {{ select('torrent_client', _('Client'), [('none',_('None')),('qbittorrent','qBittorrent'),('transmission','Transmission'),('deluge','Deluge'),('rtorrent','rTorrent')], _('So seeding torrents are moved, never repaired.')) }}
   <div data-when="f-torrent_client" data-is="qbittorrent">
-  {{ text('qbittorrent_url', 'qBittorrent URL', '', 'http://qbittorrent:8080') }}
-  {{ text('qbittorrent_username', 'qBittorrent username') }}
-  {{ secretf('qbittorrent_password', 'qBittorrent password') }}
+  {{ text('qbittorrent_url', _('qBittorrent URL'), '', 'http://qbittorrent:8080') }}
+  {{ text('qbittorrent_username', _('qBittorrent username')) }}
+  {{ secretf('qbittorrent_password', _('qBittorrent password')) }}
   </div>
   <div data-when="f-torrent_client" data-is="transmission">
-  {{ text('transmission_url', 'Transmission URL', '', 'http://transmission:9091') }}
-  {{ text('transmission_username', 'Transmission username') }}
-  {{ secretf('transmission_password', 'Transmission password') }}
+  {{ text('transmission_url', _('Transmission URL'), '', 'http://transmission:9091') }}
+  {{ text('transmission_username', _('Transmission username')) }}
+  {{ secretf('transmission_password', _('Transmission password')) }}
   </div>
   <div data-when="f-torrent_client" data-is="deluge">
-  {{ text('deluge_url', 'Deluge URL', 'The address of Deluge\'s web interface.', 'http://deluge:8112') }}
-  {{ secretf('deluge_password', 'Deluge password', 'The web interface\'s password. It has no username.') }}
+  {{ text('deluge_url', _('Deluge URL'), _('The address of Deluge\'s web interface.'), 'http://deluge:8112') }}
+  {{ secretf('deluge_password', _('Deluge password'), _('The web interface\'s password. It has no username.')) }}
   </div>
   <div data-when="f-torrent_client" data-is="rtorrent">
-  {{ text('rtorrent_url', 'rTorrent URL', 'Its XML-RPC address, for example ruTorrent\'s <code>/RPC2</code>.', 'http://rutorrent:8080/RPC2') }}
-  {{ text('rtorrent_username', 'rTorrent username', 'Only if the address asks for a login.') }}
-  {{ secretf('rtorrent_password', 'rTorrent password') }}
+  {{ text('rtorrent_url', _('rTorrent URL'), _('Its XML-RPC address, for example ruTorrent\'s <code>/RPC2</code>.'), 'http://rutorrent:8080/RPC2') }}
+  {{ text('rtorrent_username', _('rTorrent username'), _('Only if the address asks for a login.')) }}
+  {{ secretf('rtorrent_password', _('rTorrent password')) }}
   </div>
   <div data-when="f-torrent_client" data-is="qbittorrent transmission deluge rtorrent">{{ test('torrent') }}</div>
 </fieldset>
-<fieldset><legend>Usenet</legend>
-  {{ select('usenet_client', 'Downloader', [('none','None'),('sabnzbd','SABnzbd'),('nzbget','NZBGet')], 'Downloads missing releases your indexers find. Finished downloads should land in an inbox folder.') }}
+<fieldset><legend>{% trans %}Usenet{% endtrans %}</legend>
+  {{ select('usenet_client', _('Downloader'), [('none',_('None')),('sabnzbd','SABnzbd'),('nzbget','NZBGet')], _('Downloads missing releases your indexers find. Finished downloads should land in an inbox folder.')) }}
   <div data-when="f-usenet_client" data-is="sabnzbd">
-  {{ text('sabnzbd_url', 'SABnzbd URL', '', 'http://sabnzbd:8080') }}
-  {{ secretf('sabnzbd_api_key', 'SABnzbd API key') }}
-  {{ text('sabnzbd_category', 'SABnzbd category', 'Optional. Lets SABnzbd put music into its own folder.') }}
+  {{ text('sabnzbd_url', _('SABnzbd URL'), '', 'http://sabnzbd:8080') }}
+  {{ secretf('sabnzbd_api_key', _('SABnzbd API key')) }}
+  {{ text('sabnzbd_category', _('SABnzbd category'), _('Optional. Lets SABnzbd put music into its own folder.')) }}
   </div>
   <div data-when="f-usenet_client" data-is="nzbget">
-  {{ text('nzbget_url', 'NZBGet URL', '', 'http://nzbget:6789') }}
-  {{ text('nzbget_username', 'NZBGet username') }}
-  {{ secretf('nzbget_password', 'NZBGet password') }}
-  {{ text('nzbget_category', 'NZBGet category', 'Optional. Lets NZBGet put music into its own folder.') }}
+  {{ text('nzbget_url', _('NZBGet URL'), '', 'http://nzbget:6789') }}
+  {{ text('nzbget_username', _('NZBGet username')) }}
+  {{ secretf('nzbget_password', _('NZBGet password')) }}
+  {{ text('nzbget_category', _('NZBGet category'), _('Optional. Lets NZBGet put music into its own folder.')) }}
   </div>
   <div data-when="f-usenet_client" data-is="sabnzbd nzbget">{{ test('usenet') }}</div>
 </fieldset>
-<fieldset><legend>Soulseek (slskd)</legend>
-  {{ text('slskd_url', 'slskd URL', '', 'http://slskd:5030') }}
-  {{ secretf('slskd_api_key', 'slskd API key', 'From <code>web.authentication.api_keys</code> in slskd\'s config.') }}
+<fieldset><legend>{% trans %}Soulseek (slskd){% endtrans %}</legend>
+  {{ text('slskd_url', _('slskd URL'), '', 'http://slskd:5030') }}
+  {{ secretf('slskd_api_key', _('slskd API key'), _('From <code>web.authentication.api_keys</code> in slskd\'s config.')) }}
   {{ test('slskd') }}
 </fieldset>
 
 {% elif section == 'indexers' %}
-<fieldset><legend>Indexers</legend>
-  <p class="small muted">Where SceneShelf searches for missing releases. Any Newznab indexer works. <b>NZBHydra2</b> or <b>Prowlarr</b> bundle all your indexers into one, so you only add that. Only exact name matches are ever grabbed.</p>
+<fieldset><legend>{% trans %}Indexers{% endtrans %}</legend>
+  <p class="small muted">{% trans %}Where SceneShelf searches for missing releases. Any Newznab indexer works. <b>NZBHydra2</b> or <b>Prowlarr</b> bundle all your indexers into one, so you only add that. Only exact name matches are ever grabbed.{% endtrans %}</p>
   <input type="hidden" name="has_newznab" value="1">
   <input type="hidden" name="newznab" id="f-newznab" value="">
   <div class="indexers" id="indexers">
     {% for ix in s.newznab %}
     <div class="indexer" data-has-key="{{ '1' if ix.api_key else '' }}">
-      <label><span>Name</span><input type="text" data-k="name" value="{{ ix.name }}"></label>
+      <label><span>{% trans %}Name{% endtrans %}</span><input type="text" data-k="name" value="{{ ix.name }}"></label>
       <label class="wide"><span>URL</span><input type="text" data-k="url" value="{{ ix.url }}"></label>
-      <label><span>API key</span><input type="password" data-k="api_key" value="" autocomplete="new-password" placeholder="{{ 'stored; leave empty to keep it' if ix.api_key else '' }}"></label>
-      <label><span>Categories</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}" {{ 'selected' if ix.categories == v }}>{{ t }}</option>{% endfor %}{% if ix.categories and ix.categories not in indexer_categories|map(attribute=0) %}<option value="{{ ix.categories }}" selected>{{ ix.categories }}</option>{% endif %}</select></label>
-      <button type="button" class="icon-btn" data-remove data-tip="Remove this indexer" aria-label="Remove this indexer">{{ icon('trash') }}</button>
+      <label><span>{% trans %}API key{% endtrans %}</span><input type="password" data-k="api_key" value="" autocomplete="new-password" placeholder="{{ _('stored; leave empty to keep it') if ix.api_key }}"></label>
+      <label><span>{% trans %}Categories{% endtrans %}</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}" {{ 'selected' if ix.categories == v }}>{{ t|t }}</option>{% endfor %}{% if ix.categories and ix.categories not in indexer_categories|map(attribute=0) %}<option value="{{ ix.categories }}" selected>{{ ix.categories }}</option>{% endif %}</select></label>
+      <button type="button" class="icon-btn" data-remove data-tip="{{ _("Remove this indexer") }}" aria-label="{{ _("Remove this indexer") }}">{{ icon('trash') }}</button>
     </div>
     {% endfor %}
   </div>
-  <p class="muted small" id="indexers-empty" {{ 'hidden' if s.newznab }}>No indexer yet.</p>
+  <p class="muted small" id="indexers-empty" {{ 'hidden' if s.newznab }}>{% trans %}No indexer yet.{% endtrans %}</p>
   <div class="row">
     <button type="button" class="btn small" data-add-indexer="NZBHydra2" data-url="http://nzbhydra2:5076">{{ icon('plus') }} NZBHydra2</button>
     <button type="button" class="btn small" data-add-indexer="Prowlarr" data-url="http://prowlarr:9696/1">{{ icon('plus') }} Prowlarr</button>
-    <button type="button" class="btn small" data-add-indexer="" data-url="https://">{{ icon('plus') }} Other Newznab indexer</button>
+    <button type="button" class="btn small" data-add-indexer="" data-url="https://">{{ icon('plus') }} {% trans %}Other Newznab indexer{% endtrans %}</button>
   </div>
-  <small class="help">NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key. Save before testing.</small>
-  {{ test('indexers', 'Test indexers') }}
+  <small class="help">{% trans %}NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key. Save before testing.{% endtrans %}</small>
+  {{ test('indexers', _('Test indexers')) }}
   <template id="indexer-row">
     <div class="indexer" data-has-key="">
-      <label><span>Name</span><input type="text" data-k="name"></label>
+      <label><span>{% trans %}Name{% endtrans %}</span><input type="text" data-k="name"></label>
       <label class="wide"><span>URL</span><input type="text" data-k="url"></label>
-      <label><span>API key</span><input type="password" data-k="api_key" autocomplete="new-password"></label>
-      <label><span>Categories</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}">{{ t }}</option>{% endfor %}</select></label>
-      <button type="button" class="icon-btn" data-remove data-tip="Remove this indexer" aria-label="Remove this indexer">{{ icon('trash') }}</button>
+      <label><span>{% trans %}API key{% endtrans %}</span><input type="password" data-k="api_key" autocomplete="new-password"></label>
+      <label><span>{% trans %}Categories{% endtrans %}</span><select data-k="categories">{% for v, t in indexer_categories %}<option value="{{ v }}">{{ t|t }}</option>{% endfor %}</select></label>
+      <button type="button" class="icon-btn" data-remove data-tip="{{ _("Remove this indexer") }}" aria-label="{{ _("Remove this indexer") }}">{{ icon('trash') }}</button>
     </div>
   </template>
 </fieldset>
-<fieldset><legend>Missing releases</legend>
-  {{ number('grab_daily_limit', 'Automatic downloads per day', 'The most releases that watch rules may download on their own in one day.') }}
-  {{ number('missing_interval_hours', 'Refresh the wanted list every', 'Hours. Compares your watch rules with the PreDB and your library.') }}
+<fieldset><legend>{% trans %}Missing releases{% endtrans %}</legend>
+  {{ number('grab_daily_limit', _('Automatic downloads per day'), _('The most releases that watch rules may download on their own in one day.')) }}
+  {{ number('missing_interval_hours', _('Refresh the wanted list every'), _('Hours. Compares your watch rules with the PreDB and your library.')) }}
 </fieldset>
 
 {% elif section == 'backup' %}
-<fieldset><legend>Automatic backup</legend>
-  {{ check('backup_daily', 'Back up every day', 'The last seven days are always there.') }}
-  {{ check('backup_predb_weekly', 'Back up the PreDB every week', 'The last two weeks are kept.') }}
+<fieldset><legend>{% trans %}Automatic backup{% endtrans %}</legend>
+  {{ check('backup_daily', _('Back up every day'), _('The last seven days are always there.')) }}
+  {{ check('backup_predb_weekly', _('Back up the PreDB every week'), _('The last two weeks are kept.')) }}
 </fieldset>
 {% elif section == 'general' %}
-<fieldset><legend>Appearance</legend>
-  {{ select('theme_mode', 'Mode', theme_modes, 'Like the system follows your device.') }}
-  {{ select('theme_accent', 'Accent colour', theme_accents) }}
+<fieldset><legend>{% trans %}Appearance{% endtrans %}</legend>
+  {{ select('language', _('Language'), languages, _('Pages, messages and the names of the tasks.')) }}
+  {{ select('theme_mode', _('Mode'), theme_modes, _('Like the system follows your device.')) }}
+  {{ select('theme_accent', _('Accent colour'), theme_accents) }}
 </fieldset>
-<fieldset><legend>Information from the web</legend>
-  {{ check('discover', 'Show the Discover page', 'New albums, new pres and charts for your genres.') }}
-  {{ check('artist_info', 'Show band info', 'Photo, origin and links on the release page.') }}
+<fieldset><legend>{% trans %}Information from the web{% endtrans %}</legend>
+  {{ check('discover', _('Show the Discover page'), _('New albums, new pres and charts for your genres.')) }}
+  {{ check('artist_info', _('Show band info'), _('Photo, origin and links on the release page.')) }}
 </fieldset>
-<fieldset><legend>Dates</legend>
-  {{ text('timezone', 'Time zone', 'Such as Europe/Berlin. Decides the month in folder names.') }}
+<fieldset><legend>{% trans %}Dates{% endtrans %}</legend>
+  {{ text('timezone', _('Time zone'), _('Such as Europe/Berlin. Decides the month in folder names.')) }}
 </fieldset>
-<fieldset><legend>Security</legend>
-  {% call row('new_password', 'New password for ' ~ s.auth_username, 'At least 8 characters. Every other browser is logged out.') %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="leave empty to keep the current one">{% endcall %}
-  {% call row('current_password', 'Current password') %}<input type="password" id="f-current_password" name="current_password" autocomplete="current-password" placeholder="only to set a new one">{% endcall %}
-  {{ check('auth_disabled_for_local', 'No login from the local network', 'Only if nothing outside your LAN can reach SceneShelf. Not through a reverse proxy, unless it is in SCENESHELF_TRUSTED_PROXIES.') }}
+<fieldset><legend>{% trans %}Security{% endtrans %}</legend>
+  {% call row('new_password', _('New password for %(name)s', name=s.auth_username), _('At least 8 characters. Every other browser is logged out.')) %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="{{ _("leave empty to keep the current one") }}">{% endcall %}
+  {% call row('current_password', _('Current password')) %}<input type="password" id="f-current_password" name="current_password" autocomplete="current-password" placeholder="{{ _("only to set a new one") }}">{% endcall %}
+  {{ check('auth_disabled_for_local', _('No login from the local network'), _('Only if nothing outside your LAN can reach SceneShelf. Not through a reverse proxy, unless it is in SCENESHELF_TRUSTED_PROXIES.')) }}
 </fieldset>
 {% endif %}
 </form>
 
 {% if section == 'backup' %}
-<fieldset class="backups"><legend>Backups</legend>
+<fieldset class="backups"><legend>{% trans %}Backups{% endtrans %}</legend>
   <div class="row backup-actions">
-    <form class="inline" method="post" action="{{ base }}/backups/create"><button class="btn">{{ icon('download') }} Back up now</button></form>
-    <form class="inline upload" method="post" action="{{ base }}/backups/upload" enctype="multipart/form-data" data-confirm="Restore this backup?" data-confirm-text="Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched." data-confirm-ok="Restore">
-      <label class="btn">{{ icon('folder') }} Restore from a file <input type="file" name="file" accept=".zip,application/zip" required onchange="this.form.requestSubmit()"></label>
+    <form class="inline" method="post" action="{{ base }}/backups/create"><button class="btn">{{ icon('download') }} {% trans %}Back up now{% endtrans %}</button></form>
+    <form class="inline upload" method="post" action="{{ base }}/backups/upload" enctype="multipart/form-data" data-confirm="{{ _("Restore this backup?") }}" data-confirm-text="{{ _("Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched.") }}" data-confirm-ok="{{ _("Restore") }}">
+      <label class="btn">{{ icon('folder') }} {% trans %}Restore from a file{% endtrans %} <input type="file" name="file" accept=".zip,application/zip" required onchange="this.form.requestSubmit()"></label>
     </form>
   </div>
   {% if backups %}
   <table class="data">
-    <thead><tr><th>Backup</th><th>Made</th><th class="right">Releases</th><th class="right">Size</th><th></th></tr></thead>
+    <thead><tr><th>{% trans %}Backup{% endtrans %}</th><th>{% trans %}Made{% endtrans %}</th><th class="right">{% trans %}Releases{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for b in backups %}
     <tr>
-      <td><span class="mono small">{{ b.name }}</span> <span class="chip">{{ b.kind }}</span></td>
+      <td><span class="mono small">{{ b.name }}</span> <span class="chip">{{ b.kind|t }}</span></td>
       <td class="nowrap" data-tip="{{ b.created|time('%Y-%m-%d %H:%M') }}">{{ b.created|ago }}</td>
-      <td class="right">{{ "{:,}".format(b.releases) if b.releases is not none else '' }}</td>
+      <td class="right">{{ b.releases|num if b.releases is not none else '' }}</td>
       <td class="right nowrap">{{ b.size|size }}</td>
       <td class="nowrap right">
-        <a class="btn small" href="{{ base }}/backups/{{ b.name }}" download data-tip="Download this backup">{{ icon('download') }}</a>
-        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/backups/{{ b.name }}/restore" data-confirm="Restore the backup from {{ b.created|time('%Y-%m-%d %H:%M') }}?" data-confirm-text="Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched." data-confirm-ok="Restore"><button class="btn small">Restore</button></form>{% endif %}
+        <a class="btn small" href="{{ base }}/backups/{{ b.name }}" download data-tip="{{ _("Download this backup") }}">{{ icon('download') }}</a>
+        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/backups/{{ b.name }}/restore" data-confirm="{{ _("Restore the backup from %(created)s?", created=b.created|time('%Y-%m-%d %H:%M')) }}" data-confirm-text="{{ _("Your settings, the library state, rules, the wanted list and the history are replaced by the backup's. The current state is saved as a backup first, so you can go back. Your music files are not touched.") }}" data-confirm-ok="{{ _("Restore") }}"><button class="btn small">{% trans %}Restore{% endtrans %}</button></form>{% endif %}
       </td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="empty">No backups yet.</p>{% endif %}
-  <p class="small muted">A backup contains your API keys and the login, so keep downloaded copies private. SRR files are not in it: back up the whole <code>/config</code> folder for those.</p>
+  {% else %}<p class="empty">{% trans %}No backups yet.{% endtrans %}</p>{% endif %}
+  <p class="small muted">{% trans %}A backup contains your API keys and the login, so keep downloaded copies private. SRR files are not in it: back up the whole <code>/config</code> folder for those.{% endtrans %}</p>
 </fieldset>
-<fieldset class="backups"><legend>PreDB backups</legend>
+<fieldset class="backups"><legend>{% trans %}PreDB backups{% endtrans %}</legend>
   <div class="row backup-actions">
-    <form class="inline" method="post" action="{{ base }}/predb-backups/create"><button class="btn">{{ icon('download') }} Back up the PreDB now</button></form>
-    <form class="inline dump-upload" method="post" action="{{ base }}/predb-backups/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 16 * 1024 ** 3 }}" data-upload-too-large="is larger than 16 GB. Copy it into the backup folder instead.">
-      <label class="btn">{{ icon('upload') }} Restore from a file <input type="file" name="file" accept=".zip,application/zip" required></label>
+    <form class="inline" method="post" action="{{ base }}/predb-backups/create"><button class="btn">{{ icon('download') }} {% trans %}Back up the PreDB now{% endtrans %}</button></form>
+    <form class="inline dump-upload" method="post" action="{{ base }}/predb-backups/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 16 * 1024 ** 3 }}" data-upload-too-large="{{ _("is larger than 16 GB. Copy it into the backup folder instead.") }}">
+      <label class="btn">{{ icon('upload') }} {% trans %}Restore from a file{% endtrans %} <input type="file" name="file" accept=".zip,application/zip" required></label>
       <span class="small muted upload-state"></span>
       <progress max="100" value="0" hidden></progress>
     </form>
   </div>
   {% if predb_backups %}
   <table class="data">
-    <thead><tr><th>Backup</th><th>Made</th><th class="right">Pres</th><th class="right">Size</th><th></th></tr></thead>
+    <thead><tr><th>{% trans %}Backup{% endtrans %}</th><th>{% trans %}Made{% endtrans %}</th><th class="right">{% trans %}Pres{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for b in predb_backups %}
     <tr>
-      <td><span class="mono small">{{ b.name }}</span>{% if b.kind != 'Backup' %} <span class="chip">{{ b.kind }}</span>{% endif %}</td>
+      <td><span class="mono small">{{ b.name }}</span>{% if b.kind != 'Backup' %} <span class="chip">{{ b.kind|t }}</span>{% endif %}</td>
       <td class="nowrap" data-tip="{{ b.created|time('%Y-%m-%d %H:%M') }}">{{ b.created|ago }}</td>
-      <td class="right">{{ "{:,}".format(b.pres) if b.pres is not none else '' }}</td>
+      <td class="right">{{ b.pres|num if b.pres is not none else '' }}</td>
       <td class="right nowrap">{{ b.size|size }}</td>
       <td class="nowrap right">
-        <a class="btn small" href="{{ base }}/predb-backups/{{ b.name }}" download data-tip="Download this backup">{{ icon('download') }}</a>
-        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/predb-backups/{{ b.name }}/restore" data-confirm="Restore the PreDB from {{ b.created|time('%Y-%m-%d %H:%M') }}?" data-confirm-text="The backup's pres, genres, nukes and file lists are added to your PreDB. Nothing in your PreDB is removed or set back, so this is safe to run at any time." data-confirm-ok="Restore"><button class="btn small">Restore</button></form>{% endif %}
+        <a class="btn small" href="{{ base }}/predb-backups/{{ b.name }}" download data-tip="{{ _("Download this backup") }}">{{ icon('download') }}</a>
+        {% if b.kind != 'Unreadable' %}<form class="inline" method="post" action="{{ base }}/predb-backups/{{ b.name }}/restore" data-confirm="{{ _("Restore the PreDB from %(created)s?", created=b.created|time('%Y-%m-%d %H:%M')) }}" data-confirm-text="{{ _("The backup's pres, genres, nukes and file lists are added to your PreDB. Nothing in your PreDB is removed or set back, so this is safe to run at any time.") }}" data-confirm-ok="{{ _("Restore") }}"><button class="btn small">{% trans %}Restore{% endtrans %}</button></form>{% endif %}
       </td>
     </tr>
     {% endfor %}
     </tbody>
   </table>
-  {% else %}<p class="empty">No PreDB backups yet.</p>{% endif %}
-  <p class="small muted">A restore adds what your PreDB lacks and never removes anything. Uploaded backups stay in the backup folder; delete them there when you no longer need them.</p>
+  {% else %}<p class="empty">{% trans %}No PreDB backups yet.{% endtrans %}</p>{% endif %}
+  <p class="small muted">{% trans %}A restore adds what your PreDB lacks and never removes anything. Uploaded backups stay in the backup folder; delete them there when you no longer need them.{% endtrans %}</p>
 </fieldset>
 {% endif %}
 {% if section == 'general' %}
-<fieldset id="api"><legend>API & autobrr</legend>
+<fieldset id="api"><legend>{% trans %}API &amp; autobrr{% endtrans %}</legend>
   {%- set hook = (base or '') ~ '/api/v1/autobrr/check' %}
-  {% call row('api', 'API key', 'For autobrr and your own scripts.') %}
+  {% call row('api', _('API key'), _('For autobrr and your own scripts.')) %}
     <div class="copy-field" data-secret>
-      <input type="password" id="f-api" value="{{ api_key }}" readonly aria-label="API key">
-      <button type="button" class="btn small" data-reveal aria-label="Show the key">{{ icon('eye') }}</button>
-      <button type="button" class="btn small" data-copy="#f-api" aria-label="Copy the key">{{ icon('copy') }}</button>
-      <button class="btn small" form="new-api-key">{{ icon('refresh') }} New key</button>
+      <input type="password" id="f-api" value="{{ api_key }}" readonly aria-label="{{ _("API key") }}">
+      <button type="button" class="btn small" data-reveal aria-label="{{ _("Show the key") }}">{{ icon('eye') }}</button>
+      <button type="button" class="btn small" data-copy="#f-api" aria-label="{{ _("Copy the key") }}">{{ icon('copy') }}</button>
+      <button class="btn small" form="new-api-key">{{ icon('refresh') }} {% trans %}New key{% endtrans %}</button>
     </div>{% endcall %}
-  {% call row('autobrr', 'autobrr webhook', 'In autobrr: your filter, External, Webhook.') %}
+  {% call row('autobrr', _('autobrr webhook'), _('In autobrr: your filter, External, Webhook.')) %}
     <div class="hook-grid">
-      <span>Unknown genre</span>
-      <div><select id="f-hook-unknown" data-hook-unknown aria-label="When the genre is not known yet">
-        <option value="wait" selected>Wait for the NFO (recommended)</option>
-        <option value="accept">Grab it anyway</option>
-        <option value="reject">Skip it</option>
+      <span>{% trans %}Unknown genre{% endtrans %}</span>
+      <div><select id="f-hook-unknown" data-hook-unknown aria-label="{{ _("When the genre is not known yet") }}">
+        <option value="wait" selected>{% trans %}Wait for the NFO (recommended){% endtrans %}</option>
+        <option value="accept">{% trans %}Grab it anyway{% endtrans %}</option>
+        <option value="reject">{% trans %}Skip it{% endtrans %}</option>
       </select></div>
       <span>URL</span>
-      <div class="copy-field"><input type="text" id="f-hook" value="{{ hook }}?apikey=••••••••&amp;unknown=wait" data-copy-value="{{ hook }}?apikey={{ api_key }}&amp;unknown=wait" data-origin readonly aria-label="Webhook URL">
-        <button type="button" class="btn small" data-copy="#f-hook" aria-label="Copy the URL with your key">{{ icon('copy') }}</button></div>
-      <span>Method</span><div><code>POST</code></div>
-      <span>Data</span>
-      <div class="copy-field"><input type="text" id="f-hook-body" value='{"release": "{{ '{{ .TorrentName }}' }}"}' readonly aria-label="Data (JSON)">
-        <button type="button" class="btn small" data-copy="#f-hook-body" aria-label="Copy the data">{{ icon('copy') }}</button></div>
-      <span>Status</span><div><code>200</code></div>
-      <span data-when="f-hook-unknown" data-is="wait">Retry</span>
+      <div class="copy-field"><input type="text" id="f-hook" value="{{ hook }}?apikey=••••••••&amp;unknown=wait" data-copy-value="{{ hook }}?apikey={{ api_key }}&amp;unknown=wait" data-origin readonly aria-label="{{ _("Webhook URL") }}">
+        <button type="button" class="btn small" data-copy="#f-hook" aria-label="{{ _("Copy the URL with your key") }}">{{ icon('copy') }}</button></div>
+      <span>{% trans %}Method{% endtrans %}</span><div><code>POST</code></div>
+      <span>{% trans %}Data{% endtrans %}</span>
+      <div class="copy-field"><input type="text" id="f-hook-body" value='{"release": "{{ '{{ .TorrentName }}' }}"}' readonly aria-label="{{ _("Data (JSON)") }}">
+        <button type="button" class="btn small" data-copy="#f-hook-body" aria-label="{{ _("Copy the data") }}">{{ icon('copy') }}</button></div>
+      <span>{% trans %}Status{% endtrans %}</span><div><code>200</code></div>
+      <span data-when="f-hook-unknown" data-is="wait">{% trans %}Retry{% endtrans %}</span>
       <div data-when="f-hook-unknown" data-is="wait" class="hook-retry">
-        <span>status <code>425</code></span><span>attempts <code>6</code></span><span>delay <code>20</code> seconds</span></div>
+        <span>{% trans %}status <code>425</code>{% endtrans %}</span><span>{% trans %}attempts <code>6</code>{% endtrans %}</span><span>{% trans %}delay <code>20</code> seconds{% endtrans %}</span></div>
     </div>{% endcall %}
 </fieldset>
-<form id="new-api-key" method="post" action="{{ base }}/settings/new-api-key" data-confirm="Create a new API key?" data-confirm-text="The old key stops working at once. Update autobrr and your other tools afterwards." data-confirm-ok="Create key" data-confirm-kind="warn"></form>
+<form id="new-api-key" method="post" action="{{ base }}/settings/new-api-key" data-confirm="{{ _("Create a new API key?") }}" data-confirm-text="{{ _("The old key stops working at once. Update autobrr and your other tools afterwards.") }}" data-confirm-ok="{{ _("Create key") }}" data-confirm-kind="warn"></form>
 {% endif %}
 </div>
-<aside class="info-panel" id="info-panel" aria-live="polite" aria-label="About this setting">
+<aside class="info-panel" id="info-panel" aria-live="polite" aria-label="{{ _("About this setting") }}">
   <div class="info-card">
-    <button type="button" class="icon-btn info-close" data-info-close aria-label="Close">{{ icon('x') }}</button>
+    <button type="button" class="icon-btn info-close" data-info-close aria-label="{{ _("Close") }}">{{ icon('x') }}</button>
     <div class="info-body" id="info-body">
       <div class="info-intro">
         <span class="info-icon">{{ icon('info') }}</span>
-        <h3>{{ current[1] }}</h3>
-        <p>{{ current[2] }}</p>
-        <p class="muted small">Click {{ icon('info') }} beside a setting to read more about it here.</p>
+        <h3>{{ current[1]|t }}</h3>
+        <p>{{ current[2]|t }}</p>
+        <p class="muted small">{% trans icon=icon('info') %}Click {{ icon }} beside a setting to read more about it here.{% endtrans %}</p>
       </div>
     </div>
   </div>

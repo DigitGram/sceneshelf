@@ -2,281 +2,288 @@
     A setting without an entry here has only its one-line hint. -#}
 {% macro more(key, base='', backup_dir='') -%}
 {%- if key == 'transfer_mode' -%}
-<p class="lead">How a finished download gets from the inbox into the library.</p>
+<p class="lead">{% trans %}How a finished download gets from the inbox into the library.{% endtrans %}</p>
 <dl class="opts">
-  <dt>Automatic</dt><dd>A hardlink when inbox and library are on the same volume: seeding goes on and no extra space is used. Otherwise the torrent client moves the torrent, or SceneShelf copies the folder.</dd>
-  <dt>Hardlink</dt><dd>Always a hardlink. Fails when the two folders are on different volumes.</dd>
-  <dt>Let the torrent client move it</dt><dd>The client moves the files and keeps seeding from the new place.</dd>
-  <dt>Move</dt><dd>The folder leaves the inbox. A torrent still seeding it stops finding its files.</dd>
-  <dt>Copy</dt><dd>The inbox keeps its copy, the library gets a second one.</dd>
+  <dt>{% trans %}Automatic{% endtrans %}</dt><dd>{% trans %}A hardlink when inbox and library are on the same volume: seeding goes on and no extra space is used. Otherwise the torrent client moves the torrent, or SceneShelf copies the folder.{% endtrans %}</dd>
+  <dt>{% trans %}Hardlink{% endtrans %}</dt><dd>{% trans %}Always a hardlink. Fails when the two folders are on different volumes.{% endtrans %}</dd>
+  <dt>{% trans %}Let the torrent client move it{% endtrans %}</dt><dd>{% trans %}The client moves the files and keeps seeding from the new place.{% endtrans %}</dd>
+  <dt>{% trans %}Move{% endtrans %}</dt><dd>{% trans %}The folder leaves the inbox. A torrent still seeding it stops finding its files.{% endtrans %}</dd>
+  <dt>{% trans %}Copy{% endtrans %}</dt><dd>{% trans %}The inbox keeps its copy, the library gets a second one.{% endtrans %}</dd>
 </dl>
-<div class="callout"><b>Hardlinks in Docker</b>Mount one common parent folder, such as <code>/data</code>, into the container. Two separate mounts count as two volumes, even on the same disk.</div>
+<div class="callout">{% trans %}<b>Hardlinks in Docker</b>Mount one common parent folder, such as <code>/data</code>, into the container. Two separate mounts count as two volumes, even on the same disk.{% endtrans %}</div>
 {%- elif key == 'sort_template' -%}
-<p class="lead">Where in the library a release goes, built from tokens.</p>
+<p class="lead">{% trans %}Where in the library a release goes, built from tokens.{% endtrans %}</p>
 <dl class="opts">
-  <dt><code>{year}</code> <code>{month}</code></dt><dd>The pre date.</dd>
-  <dt><code>{rel_year}</code> <code>{rel_month}</code></dt><dd>The official release date.</dd>
-  <dt><code>{genre}</code></dt><dd>One of the 192 ID3 genres.</dd>
-  <dt><code>{genre_full}</code></dt><dd>The genre exactly as the NFO states it.</dd>
+  <dt>{% trans %}<code>{year}</code> <code>{month}</code>{% endtrans %}</dt><dd>{% trans %}The pre date.{% endtrans %}</dd>
+  <dt>{% trans %}<code>{rel_year}</code> <code>{rel_month}</code>{% endtrans %}</dt><dd>{% trans %}The official release date.{% endtrans %}</dd>
+  <dt><code>{genre}</code></dt><dd>{% trans %}One of the 192 ID3 genres.{% endtrans %}</dd>
+  <dt><code>{genre_full}</code></dt><dd>{% trans %}The genre exactly as the NFO states it.{% endtrans %}</dd>
 </dl>
-<p>The <a href="{{ base }}/sorting">Sorting</a> page has every token and a live preview of your library.</p>
+<p>{% trans %}The <a href="{{ base }}/sorting">Sorting</a> page has every token and a live preview of your library.{% endtrans %}</p>
 {%- elif key == 'sort_unknown_genre' -%}
-<p class="lead">The folder name for <code>{genre}</code> while a release has no genre yet.</p>
+<p class="lead">{% trans %}The folder name for <code>{genre}</code> while a release has no genre yet.{% endtrans %}</p>
 <ul class="ticks">
-  <li><code>{genre}</code> is always one of the 192 ID3 genres: “Atmospheric Black Metal” becomes “Black Metal”.</li>
-  <li><code>{genre_full}</code> keeps the genre exactly as the NFO states it.</li>
+  <li>{% trans %}<code>{genre}</code> is always one of the 192 ID3 genres: “Atmospheric Black Metal” becomes “Black Metal”.{% endtrans %}</li>
+  <li>{% trans %}<code>{genre_full}</code> keeps the genre exactly as the NFO states it.{% endtrans %}</li>
 </ul>
-<p>Once a genre is known, the sorting preview offers to move the release.</p>
+<p>{% trans %}Once a genre is known, the sorting preview offers to move the release.{% endtrans %}</p>
 {%- elif key == 'genre_aliases' -%}
-<p class="lead">Your own spellings of a genre, mapped to the genre you want in folder names and filters.</p>
-<p>NFOs spell genres in many ways. SceneShelf already knows the common ones; add the rest here, one per line.</p>
-<div class="example-box"><code>BM = Black Metal</code><code>DnB = Drum &amp; Bass</code><code>Melodeath = Melodic Death Metal</code></div>
+<p class="lead">{% trans %}Your own spellings of a genre, mapped to the genre you want in folder names and filters.{% endtrans %}</p>
+<p>{% trans %}NFOs spell genres in many ways. SceneShelf already knows the common ones; add the rest here, one per line.{% endtrans %}</p>
+<div class="example-box">{% trans %}<code>BM = Black Metal</code><code>DnB = Drum &amp; Bass</code><code>Melodeath = Melodic Death Metal</code>{% endtrans %}</div>
 <ul class="ticks">
-  <li>Upper or lower case does not matter. The genre is always written the usual way, such as “Black Metal”.</li>
-  <li>Used for the genre of releases in your library, read from their NFO or tags.</li>
-  <li>Matches whole words, so <code>bm</code> does not change “Bmx”.</li>
-  <li>Takes effect for releases whose genre is read from now on.</li>
+  <li>{% trans %}Upper or lower case does not matter. The genre is always written the usual way, such as “Black Metal”.{% endtrans %}</li>
+  <li>{% trans %}Used for the genre of releases in your library, read from their NFO or tags.{% endtrans %}</li>
+  <li>{% trans %}Matches whole words, so <code>bm</code> does not change “Bmx”.{% endtrans %}</li>
+  <li>{% trans %}Takes effect for releases whose genre is read from now on.{% endtrans %}</li>
 </ul>
 {%- elif key == 'unknown_files' -%}
-<p class="lead">Files in a release folder that are not part of the release, such as <code>.url</code> or <code>.txt</code> files from a download.</p>
+<p class="lead">{% trans %}Files in a release folder that are not part of the release, such as <code>.url</code> or <code>.txt</code> files from a download.{% endtrans %}</p>
 <dl class="opts">
-  <dt>Only report them</dt><dd>The release page lists them. Nothing moves.</dd>
-  <dt>Move them to the trash folder</dt><dd>They leave the release folder, so it matches the scene release again.</dd>
+  <dt>{% trans %}Only report them{% endtrans %}</dt><dd>{% trans %}The release page lists them. Nothing moves.{% endtrans %}</dd>
+  <dt>{% trans %}Move them to the trash folder{% endtrans %}</dt><dd>{% trans %}They leave the release folder, so it matches the scene release again.{% endtrans %}</dd>
 </dl>
-<div class="callout ok"><b>Nothing is deleted</b>The trash folder is emptied by you, never by SceneShelf.</div>
+<div class="callout ok">{% trans %}<b>Nothing is deleted</b>The trash folder is emptied by you, never by SceneShelf.{% endtrans %}</div>
 {%- elif key == 'auto_repair' -%}
-<p class="lead">What happens when a check finds something SceneShelf can repair.</p>
+<p class="lead">{% trans %}What happens when a check finds something SceneShelf can repair.{% endtrans %}</p>
 <dl class="opts">
-  <dt>Off</dt><dd>Repairs wait for your OK on the dashboard and the release page.</dd>
-  <dt>On</dt><dd>Repairs run right after a check.</dd>
+  <dt>{% trans %}Off{% endtrans %}</dt><dd>{% trans %}Repairs wait for your OK on the dashboard and the release page.{% endtrans %}</dd>
+  <dt>{% trans %}On{% endtrans %}</dt><dd>{% trans %}Repairs run right after a check.{% endtrans %}</dd>
 </dl>
-<h4>What gets repaired</h4>
+<h4>{% trans %}What gets repaired{% endtrans %}</h4>
 <ul class="ticks">
-  <li>NFO, SFV, M3U and JPG files that are provably cut off or damaged</li>
-  <li>Changed MP3 tags, restored from the SRS, only when the result matches the original CRC exactly</li>
+  <li>{% trans %}NFO, SFV, M3U and JPG files that are provably cut off or damaged{% endtrans %}</li>
+  <li>{% trans %}Changed MP3 tags, restored from the SRS, only when the result matches the original CRC exactly{% endtrans %}</li>
 </ul>
-<h4>What stays as it is</h4>
-<ul class="dots"><li>Files that differ only cosmetically. This keeps a release identical to the copies others share.</li></ul>
-<div class="callout ok"><b>Nothing is lost</b>Every replaced file is backed up first, and the changed file goes to the trash folder.</div>
+<h4>{% trans %}What stays as it is{% endtrans %}</h4>
+<ul class="dots"><li>{% trans %}Files that differ only cosmetically. This keeps a release identical to the copies others share.{% endtrans %}</li></ul>
+<div class="callout ok">{% trans %}<b>Nothing is lost</b>Every replaced file is backed up first, and the changed file goes to the trash folder.{% endtrans %}</div>
 {%- elif key == 'jpeg_policy' -%}
-<p class="lead">Every cover is checked for damage, with or without srrdb. This setting only decides between two intact covers.</p>
-<h4>Found as damaged</h4>
+<p class="lead">{% trans %}Every cover is checked for damage, with or without srrdb. This setting only decides between two intact covers.{% endtrans %}</p>
+<h4>{% trans %}Found as damaged{% endtrans %}</h4>
 <ul class="ticks">
-  <li><b>Cut off</b>: the end of the file is missing</li>
-  <li><b>Zero-filled</b>: a torrent piece that never arrived</li>
-  <li><b>Grey at the bottom</b>: the picture data ends early, the rest shows as flat grey</li>
-  <li><b>Broken</b>: the picture cannot be read at all</li>
+  <li>{% trans %}<b>Cut off</b>: the end of the file is missing{% endtrans %}</li>
+  <li>{% trans %}<b>Zero-filled</b>: a torrent piece that never arrived{% endtrans %}</li>
+  <li>{% trans %}<b>Grey at the bottom</b>: the picture data ends early, the rest shows as flat grey{% endtrans %}</li>
+  <li>{% trans %}<b>Broken</b>: the picture cannot be read at all{% endtrans %}</li>
 </ul>
-<p>A damaged cover is replaced when srrdb's copy is intact. Without one, the release page shows the finding.</p>
-<h4>Two intact covers that differ</h4>
+<p>{% trans %}A damaged cover is replaced when srrdb's copy is intact. Without one, the release page shows the finding.{% endtrans %}</p>
+<h4>{% trans %}Two intact covers that differ{% endtrans %}</h4>
 <dl class="opts">
-  <dt>Keep the larger file</dt><dd>Usually the better picture.</dd>
-  <dt>Keep the local file</dt><dd>Your cover stays.</dd>
-  <dt>Take srrdb's file</dt><dd>The cover the release was pred with.</dd>
+  <dt>{% trans %}Keep the larger file{% endtrans %}</dt><dd>{% trans %}Usually the better picture.{% endtrans %}</dd>
+  <dt>{% trans %}Keep the local file{% endtrans %}</dt><dd>{% trans %}Your cover stays.{% endtrans %}</dd>
+  <dt>{% trans %}Take srrdb's file{% endtrans %}</dt><dd>{% trans %}The cover the release was pred with.{% endtrans %}</dd>
 </dl>
 {%- elif key == 'srr_store' -%}
-<p class="lead">An SRR from srrdb holds the small files of a release and the data to restore its MP3 tags.</p>
+<p class="lead">{% trans %}An SRR from srrdb holds the small files of a release and the data to restore its MP3 tags.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Downloaded only when a repair needs it, about 1 MB per release.</li>
-  <li>Kept, it saves the download the next time.</li>
+  <li>{% trans %}Downloaded only when a repair needs it, about 1 MB per release.{% endtrans %}</li>
+  <li>{% trans %}Kept, it saves the download the next time.{% endtrans %}</li>
 </ul>
 <dl class="opts">
-  <dt>In a folder of their own</dt><dd>All SRRs in one folder, set below.</dd>
-  <dt>Inside the release folder</dt><dd>Saved as <code>&lt;release&gt;.srr</code> next to the music, the way many collectors keep it. Releases still in the download folder are left alone.</dd>
-  <dt>Do not keep them</dt><dd>Downloaded again when needed.</dd>
+  <dt>{% trans %}In a folder of their own{% endtrans %}</dt><dd>{% trans %}All SRRs in one folder, set below.{% endtrans %}</dd>
+  <dt>{% trans %}Inside the release folder{% endtrans %}</dt><dd>{% trans %}Saved as <code>&lt;release&gt;.srr</code> next to the music, the way many collectors keep it. Releases still in the download folder are left alone.{% endtrans %}</dd>
+  <dt>{% trans %}Do not keep them{% endtrans %}</dt><dd>{% trans %}Downloaded again when needed.{% endtrans %}</dd>
 </dl>
 {%- elif key == 'srr_folder' -%}
-<p class="lead">Where the SRR files go when they are kept in a folder of their own.</p>
+<p class="lead">{% trans %}Where the SRR files go when they are kept in a folder of their own.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Empty: SceneShelf's config folder, <code>/config/srr</code>.</li>
-  <li>Or a folder of your own, such as <code>/data/srr</code>, outside the library and download folders.</li>
-  <li>SceneShelf's own SRRs always go here: they are not part of the scene release.</li>
-  <li>Files already saved stay where they are and are still found.</li>
+  <li>{% trans %}Empty: SceneShelf's config folder, <code>/config/srr</code>.{% endtrans %}</li>
+  <li>{% trans %}Or a folder of your own, such as <code>/data/srr</code>, outside the library and download folders.{% endtrans %}</li>
+  <li>{% trans %}SceneShelf's own SRRs always go here: they are not part of the scene release.{% endtrans %}</li>
+  <li>{% trans %}Files already saved stay where they are and are still found.{% endtrans %}</li>
 </ul>
-<div class="callout"><b>How many files?</b>One SRR per release that needed a repair, plus your own SRRs if you create them. Even 20,000 files in one folder are no problem for Linux or for Windows over the network; Explorer only takes a moment longer to list them.</div>
+<div class="callout">{% trans %}<b>How many files?</b>One SRR per release that needed a repair, plus your own SRRs if you create them. Even 20,000 files in one folder are no problem for Linux or for Windows over the network; Explorer only takes a moment longer to list them.{% endtrans %}</div>
 {%- elif key == 'srr_create_own' -%}
-<p class="lead">Your own SRR for a release that srrdb does not have, so SceneShelf can still repair it later.</p>
+<p class="lead">{% trans %}Your own SRR for a release that srrdb does not have, so SceneShelf can still repair it later.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Built like pyReScene: the small files plus one SRS per MP3 track with its tags.</li>
-  <li>About 1 MB per release, mostly the cover.</li>
-  <li>Only for releases that were verified complete.</li>
+  <li>{% trans %}Built like pyReScene: the small files plus one SRS per MP3 track with its tags.{% endtrans %}</li>
+  <li>{% trans %}About 1 MB per release, mostly the cover.{% endtrans %}</li>
+  <li>{% trans %}Only for releases that were verified complete.{% endtrans %}</li>
 </ul>
 {%- elif key == 'srr_own_for_srrdb' -%}
-<p class="lead">Your own SRR also for releases srrdb has.</p>
+<p class="lead">{% trans %}Your own SRR also for releases srrdb has.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Saves the srrdb download for a later repair.</li>
-  <li>Costs about 1 MB per release: some 10 GB for 10,000 releases.</li>
+  <li>{% trans %}Saves the srrdb download for a later repair.{% endtrans %}</li>
+  <li>{% trans %}Costs about 1 MB per release: some 10 GB for 10,000 releases.{% endtrans %}</li>
 </ul>
-<p>Off is right for most libraries.</p>
+<p>{% trans %}Off is right for most libraries.{% endtrans %}</p>
 {%- elif key == 'srrdb_daily_budget' -%}
-<p class="lead">How many SRR downloads SceneShelf may use per day.</p>
+<p class="lead">{% trans %}How many SRR downloads SceneShelf may use per day.{% endtrans %}</p>
 <dl class="opts">
-  <dt>0</dt><dd>Download until srrdb reports its daily limit, about 1,000 a day or 2,000 with an account, then go on the next day.</dd>
-  <dt>A number</dt><dd>Stop there, to keep some downloads for yourself.</dd>
+  <dt>0</dt><dd>{% trans %}Download until srrdb reports its daily limit, about 1,000 a day or 2,000 with an account, then go on the next day.{% endtrans %}</dd>
+  <dt>{% trans %}A number{% endtrans %}</dt><dd>{% trans %}Stop there, to keep some downloads for yourself.{% endtrans %}</dd>
 </dl>
-<p>Lookups never count, only downloads.</p>
+<p>{% trans %}Lookups never count, only downloads.{% endtrans %}</p>
 {%- elif key == 'srrdb_recheck' -%}
-<p class="lead">srrdb often gets covers, playlists or whole releases months after the pre.</p>
+<p class="lead">{% trans %}srrdb often gets covers, playlists or whole releases months after the pre.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Once a day SceneShelf looks up the releases whose last lookup is older than the time below.</li>
-  <li>A release is checked again when srrdb has something new.</li>
-  <li>Lookups are free; only repairs count against the daily limit.</li>
+  <li>{% trans %}Once a day SceneShelf looks up the releases whose last lookup is older than the time below.{% endtrans %}</li>
+  <li>{% trans %}A release is checked again when srrdb has something new.{% endtrans %}</li>
+  <li>{% trans %}Lookups are free; only repairs count against the daily limit.{% endtrans %}</li>
 </ul>
 {%- elif key == 'srrdb_uploads' -%}
-<p class="lead">Give back to srrdb: an upload button on intact releases.</p>
+<p class="lead">{% trans %}Give back to srrdb: an upload button on intact releases.{% endtrans %}</p>
 <ul class="ticks">
-  <li>For files srrdb lacks, or the whole SRR when srrdb does not know the release.</li>
-  <li>Needs an srrdb account.</li>
+  <li>{% trans %}For files srrdb lacks, or the whole SRR when srrdb does not know the release.{% endtrans %}</li>
+  <li>{% trans %}Needs an srrdb account.{% endtrans %}</li>
 </ul>
-<div class="callout ok"><b>Only on your click</b>Nothing is uploaded on its own, and never any music.</div>
+<div class="callout ok">{% trans %}<b>Only on your click</b>Nothing is uploaded on its own, and never any music.{% endtrans %}</div>
 {%- elif key == 'predatabase_key' -%}
-<p class="lead">predataba.se gives you an API key in return for a <a href="https://predataba.se" target="_blank" rel="noopener">donation</a>.</p>
-<h4>With a key SceneShelf fetches</h4>
+<p class="lead">{% trans %}predataba.se gives you an API key in return for a <a href="https://predataba.se" target="_blank" rel="noopener">donation</a>.{% endtrans %}</p>
+<h4>{% trans %}With a key SceneShelf fetches{% endtrans %}</h4>
 <ul class="ticks">
-  <li>New pres as they come in</li>
-  <li>Everything your watch rules cover, back to their start date</li>
-  <li>Genres from the NFOs</li>
+  <li>{% trans %}New pres as they come in{% endtrans %}</li>
+  <li>{% trans %}Everything your watch rules cover, back to their start date{% endtrans %}</li>
+  <li>{% trans %}Genres from the NFOs{% endtrans %}</li>
 </ul>
 {%- elif key == 'ngp_key' -%}
-<p class="lead">NGP.re is free with an <a href="https://ngp.re" target="_blank" rel="noopener">account</a>: create the key in your profile there.</p>
-<h4>With a key SceneShelf</h4>
+<p class="lead">{% trans %}NGP.re is free with an <a href="https://ngp.re" target="_blank" rel="noopener">account</a>: create the key in your profile there.{% endtrans %}</p>
+<h4>{% trans %}With a key SceneShelf{% endtrans %}</h4>
 <ul class="ticks">
-  <li>Follows new pres with their exact time, size and file count</li>
-  <li>Looks up the time of a release in your library</li>
+  <li>{% trans %}Follows new pres with their exact time, size and file count{% endtrans %}</li>
+  <li>{% trans %}Looks up the time of a release in your library{% endtrans %}</li>
 </ul>
-<div class="callout"><b>No older years</b>NGP.re asks not to read its whole database, so a first run reaches back 30 days at most. Older years come from a dump or m2v.ru.</div>
+<div class="callout">{% trans %}<b>No older years</b>NGP.re asks not to read its whole database, so a first run reaches back 30 days at most. Older years come from a dump or m2v.ru.{% endtrans %}</div>
 {%- elif key == 'm2v_enabled' -%}
-<p class="lead">m2v.ru is a free pre list with the NFO of each release.</p>
+<p class="lead">{% trans %}m2v.ru is a free pre list with the NFO of each release.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Keeps your PreDB current without a predataba.se key</li>
-  <li>Finds pres a dump lacks</li>
-  <li>Reads missing genres from the NFOs</li>
+  <li>{% trans %}Keeps your PreDB current without a predataba.se key{% endtrans %}</li>
+  <li>{% trans %}Finds pres a dump lacks{% endtrans %}</li>
+  <li>{% trans %}Reads missing genres from the NFOs{% endtrans %}</li>
 </ul>
-<div class="callout"><b>A day, not a time</b>m2v.ru shows the day of a pre, so these pres never sort a folder by their time. It is read slowly, one page every three seconds.</div>
+<div class="callout">{% trans %}<b>A day, not a time</b>m2v.ru shows the day of a pre, so these pres never sort a folder by their time. It is read slowly, one page every three seconds.{% endtrans %}</div>
 {%- elif key == 'nfodbru_enabled' -%}
-<p class="lead">nfodb.ru is a free NFO archive from 2001 to July 2022, with a genre for every MP3 release.</p>
+<p class="lead">{% trans %}nfodb.ru is a free NFO archive from 2001 to July 2022, with a genre for every MP3 release.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Without a predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks.</li>
-  <li>When you compare days up to July 2022 with m2v.ru, it reads the NFOs of MP3 releases at the same time. It has no FLAC.</li>
+  <li>{% trans %}Without a predataba.se key, your watch rules read the matching genres from it once, slowly, as the site asks.{% endtrans %}</li>
+  <li>{% trans %}When you compare days up to July 2022 with m2v.ru, it reads the NFOs of MP3 releases at the same time. It has no FLAC.{% endtrans %}</li>
 </ul>
-<div class="callout"><b>Dates</b>Its dates are the day an NFO was listed, so they never sort your library.</div>
+<div class="callout">{% trans %}<b>Dates</b>Its dates are the day an NFO was listed, so they never sort your library.{% endtrans %}</div>
 {%- elif key == 'genre_from_pre_field' -%}
-<p class="lead">Where genres come from when a release has no NFO.</p>
+<p class="lead">{% trans %}Where genres come from when a release has no NFO.{% endtrans %}</p>
 <dl class="opts">
-  <dt>Off</dt><dd>Genres come only from NFOs, so “Atmospheric Black Metal” stays exact.</dd>
-  <dt>On</dt><dd>Releases without an NFO get the pre list's own tags. These are loose (“Tribalhouse/Electroacoustic”) or only the main genre.</dd>
+  <dt>{% trans %}Off{% endtrans %}</dt><dd>{% trans %}Genres come only from NFOs, so “Atmospheric Black Metal” stays exact.{% endtrans %}</dd>
+  <dt>{% trans %}On{% endtrans %}</dt><dd>{% trans %}Releases without an NFO get the pre list's own tags. These are loose (“Tribalhouse/Electroacoustic”) or only the main genre.{% endtrans %}</dd>
 </dl>
-<p>An NFO genre always wins. Turning it on takes effect at the next import of <code>predb.sql</code>.</p>
+<p>{% trans %}An NFO genre always wins. Turning it on takes effect at the next import of <code>predb.sql</code>.{% endtrans %}</p>
 {%- elif key == 'predb_sources' -%}
-<p class="lead">Asked from left to right when a release needs a pre time.</p>
+<p class="lead">{% trans %}Asked from left to right when a release needs a pre time.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Drag to reorder, or use the arrow keys.</li>
-  <li>Click a source to switch it off.</li>
-  <li>predataba.se and NGP.re need a key; predb.net is free.</li>
+  <li>{% trans %}Drag to reorder, or use the arrow keys.{% endtrans %}</li>
+  <li>{% trans %}Click a source to switch it off.{% endtrans %}</li>
+  <li>{% trans %}predataba.se and NGP.re need a key; predb.net is free.{% endtrans %}</li>
 </ul>
-<p>While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.</p>
+<p>{% trans %}While predb.net is on, it also fills in NFO genres that predataba.se lacks, as some of its NFOs are cut short.{% endtrans %}</p>
 {%- elif key == 'torrent_client' -%}
-<p class="lead">SceneShelf asks your torrent client before it touches a release.</p>
+<p class="lead">{% trans %}SceneShelf asks your torrent client before it touches a release.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Moves seeding torrents across volumes</li>
-  <li>Never repairs files a torrent still seeds</li>
+  <li>{% trans %}Moves seeding torrents across volumes{% endtrans %}</li>
+  <li>{% trans %}Never repairs files a torrent still seeds{% endtrans %}</li>
 </ul>
-<h4>Supported clients</h4>
+<h4>{% trans %}Supported clients{% endtrans %}</h4>
 <dl class="opts">
-  <dt>qBittorrent, Transmission, Deluge</dt><dd>The client moves the data itself and goes on seeding from the new place. For Deluge, enter the address and password of its web interface.</dd>
-  <dt>rTorrent</dt><dd>Reached over XML-RPC, for example ruTorrent's <code>/RPC2</code>. rTorrent cannot move data on its own: SceneShelf stops the torrent, has rTorrent move the folder, and starts it again from the new place.</dd>
+  <dt>{% trans %}qBittorrent, Transmission, Deluge{% endtrans %}</dt><dd>{% trans %}The client moves the data itself and goes on seeding from the new place. For Deluge, enter the address and password of its web interface.{% endtrans %}</dd>
+  <dt>{% trans %}rTorrent{% endtrans %}</dt><dd>{% trans %}Reached over XML-RPC, for example ruTorrent's <code>/RPC2</code>. rTorrent cannot move data on its own: SceneShelf stops the torrent, has rTorrent move the folder, and starts it again from the new place.{% endtrans %}</dd>
 </dl>
-<div class="callout"><b>Same paths</b>The client must see the files under the same paths as SceneShelf.</div>
+<div class="callout">{% trans %}<b>Same paths</b>The client must see the files under the same paths as SceneShelf.{% endtrans %}</div>
 {%- elif key == 'api' -%}
-<p class="lead">The key other programs use to talk to SceneShelf, such as autobrr or your own scripts.</p>
+<p class="lead">{% trans %}The key other programs use to talk to SceneShelf, such as autobrr or your own scripts.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Send it as the header <code>X-Api-Key</code>, or as <code>?apikey=</code> in the address.</li>
-  <li>It is hidden on the page: the eye shows it, the copy button copies it. The autobrr URL has it built in.</li>
+  <li>{% trans %}Send it as the header <code>X-Api-Key</code>, or as <code>?apikey=</code> in the address.{% endtrans %}</li>
+  <li>{% trans %}It is hidden on the page: the eye shows it, the copy button copies it. The autobrr URL has it built in.{% endtrans %}</li>
 </ul>
-<div class="callout"><b>New key</b>The old key stops working at once. Update autobrr and your scripts afterwards.</div>
+<div class="callout">{% trans %}<b>New key</b>The old key stops working at once. Update autobrr and your scripts afterwards.{% endtrans %}</div>
 {%- elif key == 'autobrr' -%}
-<p class="lead">autobrr asks SceneShelf before it grabs a release, so you only get what you are missing.</p>
-<h4>SceneShelf says no (403) for</h4>
+<p class="lead">{% trans %}autobrr asks SceneShelf before it grabs a release, so you only get what you are missing.{% endtrans %}</p>
+<h4>{% trans %}SceneShelf says no (403) for{% endtrans %}</h4>
 <ul class="dots">
-  <li>Releases you already have</li>
-  <li>Other releases of an album you own, such as a second group's WEB release</li>
-  <li>Genres that match none of your watch rules</li>
+  <li>{% trans %}Releases you already have{% endtrans %}</li>
+  <li>{% trans %}Other releases of an album you own, such as a second group's WEB release{% endtrans %}</li>
+  <li>{% trans %}Genres that match none of your watch rules{% endtrans %}</li>
 </ul>
-<h4>Unknown genre</h4>
-<p>Trackers often announce a release seconds after the pre, before any pre database has its NFO. SceneShelf then does not know the genre yet.</p>
+<h4>{% trans %}Unknown genre{% endtrans %}</h4>
+<p>{% trans %}Trackers often announce a release seconds after the pre, before any pre database has its NFO. SceneShelf then does not know the genre yet.{% endtrans %}</p>
 <dl class="opts">
-  <dt>Wait for the NFO</dt><dd>SceneShelf answers 425, and autobrr asks again after the delay you set. Once the NFO is out, the release is grabbed or skipped by its genre. Still unknown after the last attempt, it is skipped.</dd>
-  <dt>Grab it anyway</dt><dd>Fast, but you also get releases of other genres.</dd>
-  <dt>Skip it</dt><dd>Only releases whose genre is already known pass. You miss most fresh ones.</dd>
+  <dt>{% trans %}Wait for the NFO{% endtrans %}</dt><dd>{% trans %}SceneShelf answers 425, and autobrr asks again after the delay you set. Once the NFO is out, the release is grabbed or skipped by its genre. Still unknown after the last attempt, it is skipped.{% endtrans %}</dd>
+  <dt>{% trans %}Grab it anyway{% endtrans %}</dt><dd>{% trans %}Fast, but you also get releases of other genres.{% endtrans %}</dd>
+  <dt>{% trans %}Skip it{% endtrans %}</dt><dd>{% trans %}Only releases whose genre is already known pass. You miss most fresh ones.{% endtrans %}</dd>
 </dl>
-<div class="callout"><b>Retry in autobrr</b>For waiting, set the webhook's retry fields: status <code>425</code>, attempts <code>6</code>, delay <code>20</code> seconds. Six tries with 20 seconds between them wait up to 100 seconds. More attempts wait longer.</div>
-<div class="callout"><b>Address</b>The URL uses the address you opened SceneShelf with. If autobrr runs in Docker next to it, the container name may be the right host, such as <code>http://sceneshelf:7979</code>.</div>
+<div class="callout">{% trans %}<b>Retry in autobrr</b>For waiting, set the webhook's retry fields: status <code>425</code>, attempts <code>6</code>, delay <code>20</code> seconds. Six tries with 20 seconds between them wait up to 100 seconds. More attempts wait longer.{% endtrans %}</div>
+<div class="callout">{% trans %}<b>Address</b>The URL uses the address you opened SceneShelf with. If autobrr runs in Docker next to it, the container name may be the right host, such as <code>http://sceneshelf:7979</code>.{% endtrans %}</div>
 {%- elif key == 'predb_live' -%}
-<p class="lead">Your PreDB stays about a minute behind the scene, without an IRC pre channel.</p>
+<p class="lead">{% trans %}Your PreDB stays about a minute behind the scene, without an IRC pre channel.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Every minute SceneShelf asks NGP.re and predataba.se for the pres since the last round.</li>
-  <li>With a predataba.se key it also reads the NFOs of fresh pres, so a genre is usually known a few minutes after the pre. An NFO that is not out yet is asked for again after 2, 5 and 15 minutes.</li>
-  <li>After a break, such as a router restart, the next round fetches what was missed. No gap stays.</li>
-  <li>It runs quietly in the background and does not fill the task list.</li>
+  <li>{% trans %}Every minute SceneShelf asks NGP.re and predataba.se for the pres since the last round.{% endtrans %}</li>
+  <li>{% trans %}With a predataba.se key it also reads the NFOs of fresh pres, so a genre is usually known a few minutes after the pre. An NFO that is not out yet is asked for again after 2, 5 and 15 minutes.{% endtrans %}</li>
+  <li>{% trans %}After a break, such as a router restart, the next round fetches what was missed. No gap stays.{% endtrans %}</li>
+  <li>{% trans %}It runs quietly in the background and does not fill the task list.{% endtrans %}</li>
 </ul>
-<h4>What it costs</h4>
+<h4>{% trans %}What it costs{% endtrans %}</h4>
 <ul class="dots">
-  <li>NGP.re: about 1,440 requests a day, well below its 10,000. Only the newest pres are read, never the whole database.</li>
-  <li>predataba.se: one request a minute per section, and up to 20 NFOs. It sets no rate limit.</li>
+  <li>{% trans %}NGP.re: about 1,440 requests a day, well below its 10,000. Only the newest pres are read, never the whole database.{% endtrans %}</li>
+  <li>{% trans %}predataba.se: one request a minute per section, and up to 20 NFOs. It sets no rate limit.{% endtrans %}</li>
 </ul>
-<div class="callout"><b>Without a predataba.se key</b>Genres come from NGP.re where it lists one, and otherwise from m2v.ru in the full sync.</div>
+<div class="callout">{% trans %}<b>Without a predataba.se key</b>Genres come from NGP.re where it lists one, and otherwise from m2v.ru in the full sync.{% endtrans %}</div>
 {%- elif key == 'slskd_api_key' -%}
-<p class="lead">Soulseek through <a href="https://github.com/slskd/slskd" target="_blank" rel="noopener">slskd</a>.</p>
+<p class="lead">{% trans %}Soulseek through <a href="https://github.com/slskd/slskd" target="_blank" rel="noopener">slskd</a>.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Set the key under <code>web.authentication.api_keys</code> in slskd's config.</li>
-  <li>Search results are shown for you to pick. Only a request downloads on its own, and only a folder that fits exactly.</li>
+  <li>{% trans %}Set the key under <code>web.authentication.api_keys</code> in slskd's config.{% endtrans %}</li>
+  <li>{% trans %}Search results are shown for you to pick. Only a request downloads on its own, and only a folder that fits exactly.{% endtrans %}</li>
 </ul>
-<div class="callout"><b>Nicotine+</b>It has no interface other programs can use, so SceneShelf cannot search with it. Add its download folder as an inbox folder instead: whatever you download there is checked and sorted in.</div>
+<div class="callout">{% trans %}<b>Nicotine+</b>It has no interface other programs can use, so SceneShelf cannot search with it. Add its download folder as an inbox folder instead: whatever you download there is checked and sorted in.{% endtrans %}</div>
 {%- elif key == 'backup_daily' -%}
-<p class="lead">One backup per weekday, so the last seven days are always there.</p>
-<h4>A backup holds</h4>
-<ul class="ticks"><li>Your settings and the login</li><li>The library state and findings</li><li>Rules, the wanted list and the history</li></ul>
-<p>The PreDB has a backup of its own. Backups are kept in <code>{{ backup_dir }}</code>.</p>
+<p class="lead">{% trans %}One backup per weekday, so the last seven days are always there.{% endtrans %}</p>
+<h4>{% trans %}A backup holds{% endtrans %}</h4>
+<ul class="ticks"><li>{% trans %}Your settings and the login{% endtrans %}</li><li>{% trans %}The library state and findings{% endtrans %}</li><li>{% trans %}Rules, the wanted list and the history{% endtrans %}</li></ul>
+<p>{% trans %}The PreDB has a backup of its own. Backups are kept in <code>{{ backup_dir }}</code>.{% endtrans %}</p>
 {%- elif key == 'backup_predb_weekly' -%}
-<p class="lead">The PreDB in one file: the pres with their genres, the nuke history, the file lists and where each sync stopped.</p>
+<p class="lead">{% trans %}The PreDB in one file: the pres with their genres, the nuke history, the file lists and where each sync stopped.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Written once a week, as it is large.</li>
-  <li>Only the last two are kept.</li>
+  <li>{% trans %}Written once a week, as it is large.{% endtrans %}</li>
+  <li>{% trans %}Only the last two are kept.{% endtrans %}</li>
 </ul>
-<div class="callout ok"><b>Worth it</b>Building a PreDB without a predataba.se key takes a long time. This backup keeps that work.</div>
+<div class="callout ok">{% trans %}<b>Worth it</b>Building a PreDB without a predataba.se key takes a long time. This backup keeps that work.{% endtrans %}</div>
 {%- elif key == 'discover' -%}
-<p class="lead">A page of new music for your genres.</p>
+<p class="lead">{% trans %}A page of new music for your genres.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Upcoming albums from MusicBrainz, looked up once a day</li>
-  <li>The newest pres from your PreDB</li>
-  <li>The Deezer charts for your genres</li>
+  <li>{% trans %}Upcoming albums from MusicBrainz, looked up once a day{% endtrans %}</li>
+  <li>{% trans %}The newest pres from your PreDB{% endtrans %}</li>
+  <li>{% trans %}The Deezer charts for your genres{% endtrans %}</li>
 </ul>
-<p>Covers come from the Cover Art Archive, Deezer and Apple's iTunes search, and are kept as small previews for 30 days.</p>
+<p>{% trans %}Covers come from the Cover Art Archive, Deezer and Apple's iTunes search, and are kept as small previews for 30 days.{% endtrans %}</p>
 {%- elif key == 'artist_info' -%}
-<p class="lead">A card with the band's photo, origin, genres, a short Wikipedia text and links such as Metal Archives, Bandcamp and Discogs.</p>
+<p class="lead">{% trans %}A card with the band's photo, origin, genres, a short Wikipedia text and links such as Metal Archives, Bandcamp and Discogs.{% endtrans %}</p>
 <ul class="ticks">
-  <li>From MusicBrainz, Wikipedia and Deezer, no account needed</li>
-  <li>Stored for 30 days</li>
+  <li>{% trans %}From MusicBrainz, Wikipedia and Deezer, no account needed{% endtrans %}</li>
+  <li>{% trans %}Stored for 30 days{% endtrans %}</li>
 </ul>
-<div class="callout ok"><b>Private</b>SceneShelf fetches the photos itself, so your browser never contacts these sites.</div>
-{%- elif key == 'theme_mode' -%}
-<p class="lead">Dark, light, or like the system of the device you use.</p>
+<div class="callout ok">{% trans %}<b>Private</b>SceneShelf fetches the photos itself, so your browser never contacts these sites.{% endtrans %}</div>
+{%- elif key == 'language' -%}
+<p class="lead">{% trans %}The language of every page and message.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Like the system switches along when your phone or computer changes to dark mode in the evening.</li>
-  <li>The choice shows at once. Save it to keep it.</li>
+  <li>{% trans %}Applies to everyone who uses this SceneShelf, and to the messages of background tasks.{% endtrans %}</li>
+  <li>{% trans %}Scene terms such as pre, nuke and SRR stay as they are, and so do genres and release names.{% endtrans %}</li>
+  <li>{% trans %}Messages already in the log and older check results keep their language. <i>Library → Check all</i> renews the check results.{% endtrans %}</li>
+</ul>
+{%- elif key == 'theme_mode' -%}
+<p class="lead">{% trans %}Dark, light, or like the system of the device you use.{% endtrans %}</p>
+<ul class="ticks">
+  <li>{% trans %}Like the system switches along when your phone or computer changes to dark mode in the evening.{% endtrans %}</li>
+  <li>{% trans %}The choice shows at once. Save it to keep it.{% endtrans %}</li>
 </ul>
 {%- elif key == 'theme_accent' -%}
-<p class="lead">The colour of buttons, the active page and switches.</p>
+<p class="lead">{% trans %}The colour of buttons, the active page and switches.{% endtrans %}</p>
 <ul class="ticks">
-  <li>The choice shows at once. Save it to keep it.</li>
-  <li>Green, yellow and red for healthy, needs attention and broken stay the same in every colour.</li>
+  <li>{% trans %}The choice shows at once. Save it to keep it.{% endtrans %}</li>
+  <li>{% trans %}Green, yellow and red for healthy, needs attention and broken stay the same in every colour.{% endtrans %}</li>
 </ul>
 {%- elif key == 'timezone' -%}
-<p class="lead">An IANA name such as <code>Europe/Berlin</code>.</p>
+<p class="lead">{% trans %}An IANA name such as <code>Europe/Berlin</code>.{% endtrans %}</p>
 <ul class="ticks">
-  <li>Used to show times</li>
-  <li>Decides the year and month in folder names: a pre at 00:30 on 1 January in Berlin was still 31 December in UTC.</li>
+  <li>{% trans %}Used to show times{% endtrans %}</li>
+  <li>{% trans %}Decides the year and month in folder names: a pre at 00:30 on 1 January in Berlin was still 31 December in UTC.{% endtrans %}</li>
 </ul>
-<p>Pre times are always stored in UTC.</p>
+<p>{% trans %}Pre times are always stored in UTC.{% endtrans %}</p>
 {%- endif -%}
 {%- endmacro %}

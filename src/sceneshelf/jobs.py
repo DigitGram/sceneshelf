@@ -11,6 +11,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .i18n import _
 from .db import Database
 from .sources.http import redact
 
@@ -74,8 +75,8 @@ class JobRunner:
         # ones it can safely run again (see SceneShelf.resume_jobs); the rows stay as a record.
         self.interrupted = [dict(r) for r in self.db.query(
             "SELECT id, kind, title, args, created_at FROM jobs WHERE state IN ('queued','running') ORDER BY id")]
-        self.db.execute("UPDATE jobs SET state='failed', message='interrupted by restart', finished_at=? "
-                        "WHERE state IN ('queued','running')", (int(time.time()),))
+        self.db.execute("UPDATE jobs SET state='failed', message=?, finished_at=? "
+                        "WHERE state IN ('queued','running')", (_("interrupted by restart"), int(time.time())))
 
     def start(self) -> None:
         for thread in self._threads:
@@ -119,14 +120,14 @@ class JobRunner:
         while True:
             job = jobs.get()
             if job.cancelled:
-                self._finish(job, "cancelled", "cancelled before start")
+                self._finish(job, "cancelled", _("cancelled before start"))
                 continue
             self.db.execute("UPDATE jobs SET state='running', started_at=? WHERE id=?", (int(time.time()), job.id))
             try:
-                message = job.func(job) or "done"
+                message = job.func(job) or _("done")
                 self._finish(job, "done", message)
             except Cancelled:
-                self._finish(job, "cancelled", "cancelled")
+                self._finish(job, "cancelled", _("cancelled"))
             except Exception as exc:  # report, keep the worker alive
                 log.error("job %s failed: %s\n%s", job.title, exc, traceback.format_exc())  # redacted by the log format
                 self._finish(job, "failed", f"{type(exc).__name__}: {exc}")

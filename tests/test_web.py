@@ -41,6 +41,19 @@ def test_page_renders(client, path):
     assert r.status_code == 200, r.text[:500]
 
 
+@pytest.mark.parametrize("path", [p for p in PAGES if "api/" not in p and "/export" not in p])
+def test_page_renders_in_german(client, path):
+    client.core.settings_store.save({"language": "de"})
+    try:
+        r = client.get(path)
+    finally:
+        client.core.settings_store.save({"language": "en"})
+    assert r.status_code == 200, r.text[:500]
+    assert "%(" not in r.text.split('id="texts"')[0]
+    if "<html" in r.text:
+        assert '<html lang="de"' in r.text and "Einstellungen" in r.text
+
+
 def test_missing_lists_the_gap(client):
     assert "Other-Missing_Album" in client.get("/missing/1/export.txt").text
     assert NAME not in client.get("/missing/1/export.txt").text

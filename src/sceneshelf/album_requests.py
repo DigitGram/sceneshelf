@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
 
+from .i18n import N_, _
 from .db import Database
 from .library.scanner import P2P_DIR
 from .predb import browse
@@ -36,7 +37,7 @@ from .sources.artistinfo import fold
 
 GRACE = 14 * 86400  # "the next album" also covers one that came out shortly before the request
 SEARCH_EVERY = 6 * 3600  # Soulseek and Usenet are asked at most this often per request
-SOURCES = {"both": "Scene or P2P", "scene": "Scene only", "p2p": "P2P only"}  # both: whichever comes first
+SOURCES = {"both": N_("Scene or P2P"), "scene": N_("Scene only"), "p2p": N_("P2P only")}  # both: whichever comes first
 FORMATS = ("MP3", "FLAC")
 OPEN = ("waiting", "scene-found", "scene-grabbed", "p2p-loading", "choose", "p2p", "inbox")
 
@@ -246,9 +247,10 @@ def exact_release_name(text: str) -> str:
     if not name:
         return ""
     if any(c.isspace() for c in name) or "/" in name or "\\" in name:
-        raise ValueError("a scene release name has no spaces or slashes, such as Mgla-Age_Of_Excuse-WEB-2019-GRP")
+        raise ValueError(_("a scene release name has no spaces or slashes, such as Mgla-Age_Of_Excuse-WEB-2019-GRP"))
     if not names.is_music_name(name):
-        raise ValueError(f"{name} does not look like a scene release name (artist, title, year and group)")
+        raise ValueError(_("%(name)s does not look like a scene release name (artist, title, year and group)",
+                           name=name))
     return name
 
 

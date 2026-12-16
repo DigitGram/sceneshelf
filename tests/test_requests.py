@@ -177,7 +177,7 @@ def test_the_next_album_comes_from_the_scene(tmp_path, release, monkeypatch):
     sent = []
     monkeypatch.setattr("sceneshelf.core.usenet.make_downloader", lambda s: object())
     monkeypatch.setattr("sceneshelf.core.usenet.make_indexers", lambda s: [object()])
-    monkeypatch.setattr(core, "grab_usenet", lambda name: sent.append(name) or "sent via test")
+    monkeypatch.setattr(core, "send_to_usenet", lambda name: sent.append(name) or "test")
     core.check_requests()
     req = reqs.load(core.db, rid)
     assert (req.state, req.scene_name, req.found_title) == \
@@ -241,7 +241,7 @@ def test_a_request_can_name_one_exact_release(tmp_path, release, monkeypatch):
     sent = []
     monkeypatch.setattr("sceneshelf.core.usenet.make_downloader", lambda s: object())
     monkeypatch.setattr("sceneshelf.core.usenet.make_indexers", lambda s: [object()])
-    monkeypatch.setattr(core, "grab_usenet", lambda name: sent.append(name) or "not found")
+    monkeypatch.setattr(core, "send_to_usenet", lambda name: sent.append(name))
     # Soulseek: only the folder of exactly that name with music and no locked files, with its NFO and SFV
     wanted = scene_folder()
     slskd = FakeSlskd([scene_folder(EXACT + "_INT", "a"), scene_folder(EXACT, "b", locked=True),

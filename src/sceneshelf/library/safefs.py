@@ -31,6 +31,8 @@ import zlib
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterable
 
+from ..i18n import _
+
 log = logging.getLogger(__name__)
 
 TRASH_DIR = ".sceneshelf-trash"
@@ -41,7 +43,7 @@ MAX_REPLACE_BYTES = 32 * 1024 * 1024
 
 def _remove_empty_upwards(folder: Path, allowed: Callable[[Path], bool], levels: int = 8) -> None:
     """The only rmdir in SceneShelf: it removes empty folders, going up while ``allowed`` says so."""
-    for _ in range(levels):
+    for _unused in range(levels):
         if not allowed(folder):
             return
         try:
@@ -63,7 +65,7 @@ def save_new_file(source, target: Path) -> int:
     Returns the number of bytes written.
     """
     if target.exists():
-        raise FileExistsError(f"{target.name} is already there")
+        raise FileExistsError(_("%(name)s is already there", name=target.name))
     part = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
     with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
         shutil.copyfileobj(source, handle, 1024 * 1024)
@@ -73,7 +75,7 @@ def save_new_file(source, target: Path) -> int:
     try:
         rename_noreplace(part, target)
     except FileExistsError:  # someone else was quicker: keep theirs, ours stays as the .part file
-        raise FileExistsError(f"{target.name} is already there") from None
+        raise FileExistsError(_("%(name)s is already there", name=target.name)) from None
     return size
 
 
@@ -94,7 +96,7 @@ def save_under_a_free_name(data: bytes, folder: Path, names: Iterable[str]) -> s
             return name
         except FileExistsError:
             continue
-    raise FileExistsError(f"no free name for {part.name}; it stays as it is")
+    raise FileExistsError(_("no free name for %(name)s; it stays as it is", name=part.name))
 
 
 def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
@@ -171,9 +173,10 @@ class SafeFS:
     def _require(self, path: Path, roots: list[Path], what: str) -> Path:
         root = self.root_of(path, roots)
         if root is None:
-            raise SafetyError(f"{what}: {path} is not inside {', '.join(map(str, roots)) or 'a configured folder'}")
+            raise SafetyError(_("%(what)s: %(path)s is not inside %(roots)s",
+                                what=_(what), path=path, roots=', '.join(map(str, roots)) or _("a configured folder")))
         if TRASH_DIR in _real(path).relative_to(root).parts:
-            raise SafetyError(f"{what}: {path} is inside the trash folder")
+            raise SafetyError(_("%(what)s: %(path)s is inside the trash folder", what=_(what), path=path))
         return root
 
     @property
@@ -186,20 +189,21 @@ class SafeFS:
         self._require(src, self.everywhere, "move")
         self._require(dst, self.everywhere, "move")
         if not os.path.lexists(src):
-            raise SafetyError(f"move: {src} does not exist")
+            raise SafetyError(_("move: %(src)s does not exist", src=src))
         if os.path.lexists(dst):
-            raise SafetyError(f"move: {dst} already exists")
+            raise SafetyError(_("move: %(dst)s already exists", dst=dst))
         real_src, real_dst = _real(src), _real(dst)
         if real_src in real_dst.parents or real_dst in real_src.parents:
-            raise SafetyError(f"move: {src} and {dst} contain each other")
+            raise SafetyError(_("move: %(src)s and %(dst)s contain each other", src=src, dst=dst))
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
             rename_noreplace(src, dst)
         except FileExistsError as exc:
-            raise SafetyError(f"move: {dst} already exists") from exc
+            raise SafetyError(_("move: %(dst)s already exists", dst=dst)) from exc
         except OSError as exc:
             if exc.errno == errno.EXDEV:
-                raise SafetyError(f"move: {src} and {dst} are on different volumes; SceneShelf only renames") from exc
+                raise SafetyError(_("move: %(src)s and %(dst)s are on different volumes; SceneShelf only renames",
+                                    src=src, dst=dst)) from exc
             raise
 
     def to_trash(self, path: Path) -> Path:
@@ -213,7 +217,8 @@ class SafeFS:
             rename_noreplace(path, target)
         except OSError as exc:
             if exc.errno == errno.EXDEV:
-                raise SafetyError(f"trash: {path} is on another volume than {root}; left in place") from exc
+                raise SafetyError(_("trash: %(path)s is on another volume than %(root)s; left in place",
+                                    path=path, root=root)) from exc
             raise
         log.info("moved to trash: %s -> %s", path, target)
         return target
@@ -222,18 +227,19 @@ class SafeFS:
         """Put something back from the trash folder (undo). Never overwrites."""
         root = self.root_of(trashed, self.everywhere)
         if root is None or TRASH_DIR not in _real(trashed).relative_to(root).parts:
-            raise SafetyError(f"untrash: {trashed} is not in a trash folder")
+            raise SafetyError(_("untrash: %(trashed)s is not in a trash folder", trashed=trashed))
         self._require(dst, self.everywhere, "untrash")
         if os.path.lexists(dst):
-            raise SafetyError(f"untrash: {dst} already exists")
+            raise SafetyError(_("untrash: %(dst)s already exists", dst=dst))
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
             rename_noreplace(trashed, dst)
         except FileExistsError as exc:
-            raise SafetyError(f"untrash: {dst} already exists") from exc
+            raise SafetyError(_("untrash: %(dst)s already exists", dst=dst)) from exc
         except OSError as exc:
             if exc.errno == errno.EXDEV:
-                raise SafetyError(f"untrash: {trashed} and {dst} are on different volumes") from exc
+                raise SafetyError(_("untrash: %(trashed)s and %(dst)s are on different volumes",
+                                    trashed=trashed, dst=dst)) from exc
             raise
         # The folders the item sat in inside the trash are empty now.
         trash = root / TRASH_DIR
@@ -254,7 +260,7 @@ class SafeFS:
     def _stage(self, dst: Path, what: str) -> Path:
         self._require(dst, self.library, what)
         if os.path.lexists(dst):
-            raise SafetyError(f"{what}: {dst} already exists")
+            raise SafetyError(_("%(what)s: %(dst)s already exists", what=_(what), dst=dst))
         stage = self.staging(dst)
         if os.path.lexists(stage):
             self.to_trash(stage)  # left over from a crash: links or copies of a source that still exists
@@ -315,27 +321,29 @@ class SafeFS:
         """
         target = folder / relname
         if not folder.is_dir():  # moved or gone since the check: never create a release folder anew
-            raise SafetyError(f"replace: {folder} is not there any more")
+            raise SafetyError(_("replace: %(folder)s is not there any more", folder=folder))
         if _real(folder) not in _real(target).parents:
-            raise SafetyError(f"replace: {relname!r} points outside {folder}")
+            raise SafetyError(_("replace: %(relname)s points outside %(folder)s",
+                                relname=repr(relname), folder=folder))
         self._require(target, self.library, "replace")
         if os.path.splitext(relname)[1].lower() in AUDIO_EXTS:
-            raise SafetyError(f"replace: {relname} is audio; SceneShelf never replaces audio")
+            raise SafetyError(_("replace: %(relname)s is audio; SceneShelf never replaces audio", relname=relname))
         if len(data) > MAX_REPLACE_BYTES:
-            raise SafetyError(f"replace: {relname} is too large for a repair")
+            raise SafetyError(_("replace: %(relname)s is too large for a repair", relname=relname))
         backup = None
         if os.path.lexists(target):
             if not target.is_file() or target.is_symlink():
-                raise SafetyError(f"replace: {target} is not a plain file")
+                raise SafetyError(_("replace: %(target)s is not a plain file", target=target))
             if target.stat().st_size > MAX_REPLACE_BYTES:
-                raise SafetyError(f"replace: {target} is too large for a repair")
+                raise SafetyError(_("replace: %(target)s is too large for a repair", target=target))
             # Two releases with the same folder name, repaired in the same second, get their own backups.
             stamp = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}-{uuid.uuid4().hex[:6]}"
             backup = backup_dir / folder.name / stamp / relname
             backup.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(target, backup)
             if backup.stat().st_size != target.stat().st_size:
-                raise SafetyError(f"replace: the backup of {target} is incomplete; nothing changed")
+                raise SafetyError(_("replace: the backup of %(target)s is incomplete; nothing changed",
+                                    target=target))
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:6]}.sceneshelf-tmp")
         with open(tmp, "xb") as handle:
@@ -353,10 +361,11 @@ class SafeFS:
         """
         target = folder / relname
         if _real(folder) not in _real(target).parents:
-            raise SafetyError(f"restore: {relname!r} points outside {folder}")
+            raise SafetyError(_("restore: %(relname)s points outside %(folder)s",
+                                relname=repr(relname), folder=folder))
         self._require(target, self.library, "restore")
         if not target.is_file() or target.is_symlink():
-            raise SafetyError(f"restore: {target} is not a plain file")
+            raise SafetyError(_("restore: %(target)s is not a plain file", target=target))
         tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:6]}.sceneshelf-tmp")
         written, crc = 0, 0
         try:
@@ -373,7 +382,8 @@ class SafeFS:
             raise
         if written != size or (crc & 0xFFFFFFFF) != (crc32 & 0xFFFFFFFF):
             self.to_trash(tmp)
-            raise SafetyError(f"restore: the rebuilt {relname} does not match the SRS; nothing changed")
+            raise SafetyError(_("restore: the rebuilt %(relname)s does not match the SRS; nothing changed",
+                                relname=relname))
         old = self.to_trash(target)
         try:
             self.rename(tmp, target)

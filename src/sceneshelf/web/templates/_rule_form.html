@@ -2,25 +2,25 @@
 <form class="rule-form" method="post" action="{{ base }}/rules">
   <input type="hidden" name="rule_id" value="{{ rule.id if rule else 0 }}">
   <div class="fields three">
-    <label class="field"><span>Name</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>
-    <div class="field genre"><span>Genre</span>{{ genre_field(rule.genre if rule else '', 'Black Metal, Doom Metal', required=True) }}<small>One or several, separated by commas. A release needs only one of them.</small></div>
-    <label class="field"><span>Matching</span><select name="match_mode">
-      {% for key, label in [('contains', 'contains all words (Raw Black Metal, Black/Death Metal)'), ('exact', 'exact genre only'), ('regex', 'regular expression')] %}
+    <label class="field"><span>{% trans %}Name{% endtrans %}</span><input type="text" name="name" required value="{{ rule.name if rule else '' }}" placeholder="Black Metal MP3"></label>
+    <div class="field genre"><span>{% trans %}Genre{% endtrans %}</span>{{ genre_field(rule.genre if rule else '', 'Black Metal, Doom Metal', required=True) }}<small>{% trans %}One or several, separated by commas. A release needs only one of them.{% endtrans %}</small></div>
+    <label class="field"><span>{% trans %}Matching{% endtrans %}</span><select name="match_mode">
+      {% for key, label in [('contains', _('contains all words (Raw Black Metal, Black/Death Metal)')), ('exact', _('exact genre only')), ('regex', _('regular expression'))] %}
       <option value="{{ key }}" {{ 'selected' if rule and rule.match_mode == key }}>{{ label }}</option>{% endfor %}
     </select></label>
-    <label class="field"><span>Sections</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>Comma-separated, e.g. MP3,FLAC.<br>MP3 includes MP3-WEB, MP3-VINYL and so on.</small></label>
-    <div class="field range"><span>From – to</span><div class="range-inputs">
-      <input type="date" name="date_from" aria-label="From" value="{{ rule.date_from or '' if rule else '' }}"><span class="dash" aria-hidden="true">–</span>
-      <input type="date" name="date_to" aria-label="To" value="{{ rule.date_to or '' if rule else '' }}"></div></div>
+    <label class="field"><span>{% trans %}Sections{% endtrans %}</span><input type="text" name="sections" value="{{ rule.sections|join(',') if rule else 'MP3' }}"><small>{% trans %}Comma-separated, e.g. MP3,FLAC.<br>MP3 includes MP3-WEB, MP3-VINYL and so on.{% endtrans %}</small></label>
+    <div class="field range"><span>{% trans %}From – to{% endtrans %}</span><div class="range-inputs">
+      <input type="date" name="date_from" aria-label="{{ _("From") }}" value="{{ rule.date_from or '' if rule else '' }}"><span class="dash" aria-hidden="true">–</span>
+      <input type="date" name="date_to" aria-label="{{ _("To") }}" value="{{ rule.date_to or '' if rule else '' }}"></div></div>
   </div>
-  <label class="field"><span>Exclude</span><input type="text" name="exclude" value="{{ rule.exclude|join(', ') if rule else '' }}" placeholder="_vinyl-, -bootleg-, re:-(DE|FR)-">
-    <small>Comma-separated parts of release names; prefix with <code>re:</code> for a regular expression.</small></label>
-  <label class="check"><input type="checkbox" name="skip_dupes" value="1" {{ 'checked' if not rule or rule.skip_dupes }}><span>Count other releases of an owned album as owned<small>Mgla-Age_Of_Excuse-WEB-2019-A counts when you have …-2019-B.</small></span></label>
-  <label class="check"><input type="checkbox" name="include_nuked" value="1" {{ 'checked' if rule and rule.include_nuked }}><span>Include nuked releases</span></label>
-  <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if not rule or rule.enabled }}><span>Active</span></label>
-  <label class="field"><span>Fetch missing releases automatically</span><select name="auto_grab">
-    <option value="off" {{ 'selected' if not rule or rule.auto_grab == 'off' }}>No, only list them</option>
-    <option value="usenet" {{ 'selected' if rule and rule.auto_grab == 'usenet' }}>Yes, via Usenet (exact name matches only)</option>
-  </select><small>Soulseek results are offered for manual choice only.</small></label>
-  <button class="btn primary">{{ icon('check') }} Save rule</button>
+  <label class="field"><span>{% trans %}Exclude{% endtrans %}</span><input type="text" name="exclude" value="{{ rule.exclude|join(', ') if rule else '' }}" placeholder="_vinyl-, -bootleg-, re:-(DE|FR)-">
+    <small>{% trans %}Comma-separated parts of release names; prefix with <code>re:</code> for a regular expression.{% endtrans %}</small></label>
+  <label class="check"><input type="checkbox" name="skip_dupes" value="1" {{ 'checked' if not rule or rule.skip_dupes }}><span>{% trans %}Count other releases of an owned album as owned{% endtrans %}<small>{% trans %}Mgla-Age_Of_Excuse-WEB-2019-A counts when you have …-2019-B.{% endtrans %}</small></span></label>
+  <label class="check"><input type="checkbox" name="include_nuked" value="1" {{ 'checked' if rule and rule.include_nuked }}><span>{% trans %}Include nuked releases{% endtrans %}</span></label>
+  <label class="check"><input type="checkbox" name="enabled" value="1" {{ 'checked' if not rule or rule.enabled }}><span>{% trans %}Active{% endtrans %}</span></label>
+  <label class="field"><span>{% trans %}Fetch missing releases automatically{% endtrans %}</span><select name="auto_grab">
+    <option value="off" {{ 'selected' if not rule or rule.auto_grab == 'off' }}>{% trans %}No, only list them{% endtrans %}</option>
+    <option value="usenet" {{ 'selected' if rule and rule.auto_grab == 'usenet' }}>{% trans %}Yes, via Usenet (exact name matches only){% endtrans %}</option>
+  </select><small>{% trans %}Soulseek results are offered for manual choice only.{% endtrans %}</small></label>
+  <button class="btn primary">{{ icon('check') }} {% trans %}Save rule{% endtrans %}</button>
 </form>

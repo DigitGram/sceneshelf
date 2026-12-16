@@ -23,6 +23,7 @@ from typing import Callable
 
 import httpx
 
+from ..i18n import _
 from ..db import Database
 from ..scene import genres, names
 from . import http
@@ -99,7 +100,7 @@ class Discover:
 
     # -- coming soon ------------------------------------------------------------
     def upcoming(self) -> list[Item]:
-        _, payload = self._cached("upcoming", 10**9)
+        _unused, payload = self._cached("upcoming", 10**9)
         return [Item(**p) for p in payload or []]
 
     def upcoming_age(self) -> int | None:
@@ -147,7 +148,7 @@ class Discover:
             if progress:
                 progress(len(found), len(found) + 100 * len(windows))
         if failed and not done:
-            raise RuntimeError("MusicBrainz did not answer; trying again tomorrow")
+            raise RuntimeError(_("MusicBrainz did not answer; trying again tomorrow"))
         self._save(found, merge=fetched_before if failed else None)
         self.skipped = failed
         return len(found)
