@@ -607,7 +607,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.post("/sorting/undo/{batch}")
     def sorting_undo(request: Request, batch: str):
-        problems = core.undo(batch)
+        try:
+            problems = core.undo(batch)
+        except SafetyError as exc:  # a sort or import is moving files
+            flash(request, str(exc), "error")
+            return RedirectResponse("/sorting", status_code=303)
         flash(request, "Undone." if not problems else "Undone with problems: " + "; ".join(problems[:5]),
               "ok" if not problems else "error")
         return RedirectResponse("/sorting", status_code=303)

@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import threading
+from contextlib import contextmanager
 import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -50,6 +51,10 @@ from .sources.srrdb import Srrdb, SrrdbUnavailable
 log = logging.getLogger(__name__)
 
 
+class FilesBusy(SafetyError):
+    """Another task is moving files; try again when it is done."""
+
+
 class SceneShelf:
     def __init__(self, env: Env | None = None):
         self.env = env or Env()
@@ -66,11 +71,27 @@ class SceneShelf:
         self.jobs = JobRunner(self.db)
         self.pre = PreStore(self.db)
         self._inbox_lock = threading.Lock()
+        # Held by everything that moves files (sorting, imports, repairs, undo, trash, P2P), so
+        # two of them never work on the same folders at once, whichever lane or page starts them.
+        self._files = threading.RLock()
         self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
         self._cover_queue: list[tuple[str, str]] = []
 
     # -- plumbing ----------------------------------------------------------------
+    PAGE_WAIT = 10.0  # seconds a click on a page waits for a running sort or import
+
+    @contextmanager
+    def moving_files(self, wait: float = -1):
+        """Hold the file lock; a page waits ``wait`` seconds at most and then says what is busy."""
+        if not self._files.acquire(timeout=wait):
+            raise FilesBusy("SceneShelf is moving files right now (a sort, import or repair). "
+                              "Try again when it is done.")
+        try:
+            yield
+        finally:
+            self._files.release()
+
     @property
     def settings(self) -> Settings:
         return self.settings_store.get()
@@ -324,45 +345,50 @@ class SceneShelf:
 
         repaired: list[str] = []
         in_inbox = repair.is_inside(folder, s.inbox_paths)
-        auto = s.auto_repair if apply_repairs is None else apply_repairs
-        if auto and result.to_repair and not in_inbox:
-            if self._still_seeding(folder):
-                for finding in result.to_repair:
-                    finding.action = "review"
-                    finding.detail += " (deferred: the torrent client still seeds this folder)"
-            else:
-                batch = organize.new_batch()
-                fs = self.fs()
-                for finding in result.to_repair:
-                    try:
-                        if finding.action == "retag":
-                            repair.restore_tags(self.db, fs, folder, finding.filename, finding.data, batch)
-                        else:
-                            repair.replace_file(self.db, fs, folder, finding.filename, finding.data,
-                                                self.env.backup_dir, batch)
-                    except (OSError, SafetyError, srs.SrsError) as exc:
+        with self.moving_files():
+            # The check ran without the lock: a sort, undo or trash may have moved the folder meanwhile.
+            now = self.db.one("SELECT path FROM releases WHERE id=?", (release_id,))
+            if now is None or now["path"] != row["path"] or not folder.is_dir():
+                return None
+            auto = s.auto_repair if apply_repairs is None else apply_repairs
+            if auto and result.to_repair and not in_inbox:
+                if self._still_seeding(folder):
+                    for finding in result.to_repair:
                         finding.action = "review"
-                        finding.detail += f" (not repaired: {exc})"
-                        self.event("warn", "health", f"{finding.filename}: {exc}", row["name"])
-                        continue
-                    finding.action = "keep"
-                    finding.kind = f"repaired:{finding.kind}"
-                    repaired.append(finding.filename)
-                if repaired:
-                    self.event("info", "health", f"repaired {', '.join(repaired)}", row["name"])
-        if s.unknown_files == "backup" and not in_inbox:
-            for finding in result.findings:
-                if finding.kind == "unknown_file":
-                    if Path(finding.filename).suffix.lower() in self.KEEP_UNKNOWN:
-                        # An SFV or file list that misses a track, or names it differently, must not
-                        # cost a track: audio stays where it is, whatever the reference says.
-                        finding.detail = "not in the reference; audio stays where it is, check it yourself"
-                        continue
-                    try:
-                        repair.move_aside(self.fs(), folder, finding.filename)
-                        finding.detail = "moved to the trash folder"
-                    except (OSError, SafetyError) as exc:
-                        finding.detail = f"left in place: {exc}"
+                        finding.detail += " (deferred: the torrent client still seeds this folder)"
+                else:
+                    batch = organize.new_batch()
+                    fs = self.fs()
+                    for finding in result.to_repair:
+                        try:
+                            if finding.action == "retag":
+                                repair.restore_tags(self.db, fs, folder, finding.filename, finding.data, batch)
+                            else:
+                                repair.replace_file(self.db, fs, folder, finding.filename, finding.data,
+                                                    self.env.backup_dir, batch)
+                        except (OSError, SafetyError, srs.SrsError) as exc:
+                            finding.action = "review"
+                            finding.detail += f" (not repaired: {exc})"
+                            self.event("warn", "health", f"{finding.filename}: {exc}", row["name"])
+                            continue
+                        finding.action = "keep"
+                        finding.kind = f"repaired:{finding.kind}"
+                        repaired.append(finding.filename)
+                    if repaired:
+                        self.event("info", "health", f"repaired {', '.join(repaired)}", row["name"])
+            if s.unknown_files == "backup" and not in_inbox:
+                for finding in result.findings:
+                    if finding.kind == "unknown_file":
+                        if Path(finding.filename).suffix.lower() in self.KEEP_UNKNOWN:
+                            # An SFV or file list that misses a track, or names it differently, must not
+                            # cost a track: audio stays where it is, whatever the reference says.
+                            finding.detail = "not in the reference; audio stays where it is, check it yourself"
+                            continue
+                        try:
+                            repair.move_aside(self.fs(), folder, finding.filename)
+                            finding.detail = "moved to the trash folder"
+                        except (OSError, SafetyError) as exc:
+                            finding.detail = f"left in place: {exc}"
 
         status = result.status
         if repaired and status == "attention" and not any(
@@ -525,33 +551,34 @@ class SceneShelf:
         return plans
 
     def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False) -> str:
-        if not self.library_available():
-            self.event("error", "sort", "library folder missing or empty (share not mounted?); nothing was moved")
-            return "nothing moved: the library folder is missing or empty"
-        mover = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir)
-        batch = organize.new_batch()
-        ops: dict[str, int] = {}
-        failed = 0
-        moves = [p for p in plans if p.changes]
-        for index, plan in enumerate(moves):
-            if job:
-                job.progress(index / max(1, len(moves)), plan.name)
-            # Inside the library a plain rename is right, unless a torrent client seeds the folder.
-            mode = self.settings.transfer_mode if from_inbox else "auto"
-            try:
-                op = mover.transfer(plan, mode, batch, from_inbox)
-                self._after_transfer(plan, op)
-                ops[op] = ops.get(op, 0) + 1
-            except Exception as exc:
-                failed += 1
-                self.event("error", "sort", f"{plan.name}: {exc}", plan.name)
-        self.state_set("last_batch", batch)
-        verbs = {"hardlink": "hardlinked", "copy": "copied", "move": "moved", "client": "moved by the torrent client"}
-        summary = ", ".join(f"{n} {verbs.get(op, op)}" for op, n in ops.items()) or "nothing to do"
-        if failed:
-            summary += f", {failed} failed"
-        self.event("error" if failed else "info", "sort", f"batch {batch}: {summary}")
-        return f"{summary} (batch {batch})"
+        with self.moving_files():
+            if not self.library_available():
+                self.event("error", "sort", "library folder missing or empty (share not mounted?); nothing was moved")
+                return "nothing moved: the library folder is missing or empty"
+            mover = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir)
+            batch = organize.new_batch()
+            ops: dict[str, int] = {}
+            failed = 0
+            moves = [p for p in plans if p.changes]
+            for index, plan in enumerate(moves):
+                if job:
+                    job.progress(index / max(1, len(moves)), plan.name)
+                # Inside the library a plain rename is right, unless a torrent client seeds the folder.
+                mode = self.settings.transfer_mode if from_inbox else "auto"
+                try:
+                    op = mover.transfer(plan, mode, batch, from_inbox)
+                    self._after_transfer(plan, op)
+                    ops[op] = ops.get(op, 0) + 1
+                except Exception as exc:
+                    failed += 1
+                    self.event("error", "sort", f"{plan.name}: {exc}", plan.name)
+            self.state_set("last_batch", batch)
+            verbs = {"hardlink": "hardlinked", "copy": "copied", "move": "moved", "client": "moved by the torrent client"}
+            summary = ", ".join(f"{n} {verbs.get(op, op)}" for op, n in ops.items()) or "nothing to do"
+            if failed:
+                summary += f", {failed} failed"
+            self.event("error" if failed else "info", "sort", f"batch {batch}: {summary}")
+            return f"{summary} (batch {batch})"
 
     def _carry_crc_cache(self, src: Path, dst: Path, copy: bool) -> None:
         """Keep the CRCs of a moved or linked release: otherwise the next check reads every track again."""
@@ -616,24 +643,25 @@ class SceneShelf:
 
     def trash_copy(self, release_id: int) -> str:
         """Move one copy of a release that is in the library more than once to the trash folder (undo: Sorting)."""
-        row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
-        if row is None or row["location"] != "library":
-            raise ValueError("no such release in the library")
-        others = [Path(r["path"]) for r in self.other_copies(release_id)]
-        if not any(p.is_dir() for p in others):
-            raise SafetyError("this is the only copy in the library; SceneShelf keeps it")
-        folder = Path(row["path"])
-        if self._still_seeding(folder):
-            raise SafetyError("the torrent client still seeds this copy; remove the torrent first")
-        batch = organize.new_batch()
-        target = self.fs().to_trash(folder)
-        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
-                        (batch, "trash", str(folder), str(target), None, int(time.time())))
-        self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
-        self.fs().remove_empty_dirs(folder.parent)
-        self.event("info", "library", f"duplicate moved to the trash folder: {folder} (undo: batch {batch})",
-                   row["name"])
-        return batch
+        with self.moving_files(self.PAGE_WAIT):
+            row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
+            if row is None or row["location"] != "library":
+                raise ValueError("no such release in the library")
+            others = [Path(r["path"]) for r in self.other_copies(release_id)]
+            if not any(p.is_dir() for p in others):
+                raise SafetyError("this is the only copy in the library; SceneShelf keeps it")
+            folder = Path(row["path"])
+            if self._still_seeding(folder):
+                raise SafetyError("the torrent client still seeds this copy; remove the torrent first")
+            batch = organize.new_batch()
+            target = self.fs().to_trash(folder)
+            self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                            (batch, "trash", str(folder), str(target), None, int(time.time())))
+            self.db.execute("DELETE FROM releases WHERE id=?", (release_id,))
+            self.fs().remove_empty_dirs(folder.parent)
+            self.event("info", "library", f"duplicate moved to the trash folder: {folder} (undo: batch {batch})",
+                       row["name"])
+            return batch
 
     FOREIGN = "SELECT f.id, f.filename, r.id release_id, r.name, r.path FROM findings f JOIN releases r ON r.id=f.release_id " \
               "WHERE f.kind='foreign_folder' AND f.resolved=0 AND r.location='library'"
@@ -651,38 +679,40 @@ class SceneShelf:
 
         Undo: Sorting → History. Only a direct sub-folder that is still foreign is moved.
         """
-        row = self.db.one(self.FOREIGN + " AND f.id=?", (finding_id,))
-        if row is None:
-            raise ValueError("no such folder in the library")
-        folder = Path(row["path"])
-        name = row["filename"].rstrip("/")
-        target = folder / name
-        if "/" in name or name in ("", ".", "..") or target.is_symlink() or not target.is_dir():
-            raise SafetyError(f"{target} is not a folder inside the release")
-        if name not in scanner.foreign_dirs(folder):
-            raise SafetyError(f"{name} looks like a part of the release; SceneShelf leaves it")
-        batch = batch or organize.new_batch()
-        trashed = self.fs().to_trash(target)
-        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
-                        (batch, "trash", str(target), str(trashed), None, int(time.time())))
-        self.db.execute("DELETE FROM findings WHERE id=?", (finding_id,))
-        files, size = scanner.measure(folder)
-        self.db.execute("UPDATE releases SET files=?, size=? WHERE id=?", (files, size, row["release_id"]))
-        self.event("info", "library", f"moved {name}/ to the trash folder (undo: batch {batch})", row["name"])
-        return batch
+        with self.moving_files(self.PAGE_WAIT):
+            row = self.db.one(self.FOREIGN + " AND f.id=?", (finding_id,))
+            if row is None:
+                raise ValueError("no such folder in the library")
+            folder = Path(row["path"])
+            name = row["filename"].rstrip("/")
+            target = folder / name
+            if "/" in name or name in ("", ".", "..") or target.is_symlink() or not target.is_dir():
+                raise SafetyError(f"{target} is not a folder inside the release")
+            if name not in scanner.foreign_dirs(folder):
+                raise SafetyError(f"{name} looks like a part of the release; SceneShelf leaves it")
+            batch = batch or organize.new_batch()
+            trashed = self.fs().to_trash(target)
+            self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                            (batch, "trash", str(target), str(trashed), None, int(time.time())))
+            self.db.execute("DELETE FROM findings WHERE id=?", (finding_id,))
+            files, size = scanner.measure(folder)
+            self.db.execute("UPDATE releases SET files=?, size=? WHERE id=?", (files, size, row["release_id"]))
+            self.event("info", "library", f"moved {name}/ to the trash folder (undo: batch {batch})", row["name"])
+            return batch
 
     def trash_all_foreign(self, job: Job) -> str:
         rows = self.foreign_folders()
         batch, moved, problems = organize.new_batch(), 0, 0
-        for i, row in enumerate(rows):
-            job.raise_if_cancelled()
-            job.progress(i / max(1, len(rows)), f"{row['name']}/{row['filename']}")
-            try:
-                self.trash_foreign(row["id"], batch)
-                moved += 1
-            except (ValueError, SafetyError, OSError) as exc:
-                problems += 1
-                self.event("warn", "library", f"{row['filename']} left in place: {exc}", row["name"])
+        with self.moving_files():  # once for the whole run, not ten seconds per folder
+            for i, row in enumerate(rows):
+                job.raise_if_cancelled()
+                job.progress(i / max(1, len(rows)), f"{row['name']}/{row['filename']}")
+                try:
+                    self.trash_foreign(row["id"], batch)
+                    moved += 1
+                except (ValueError, SafetyError, OSError) as exc:
+                    problems += 1
+                    self.event("warn", "library", f"{row['filename']} left in place: {exc}", row["name"])
         return f"{moved} folder{'s' if moved != 1 else ''} moved to the trash folder" + \
             (f", {problems} left in place (see Activity)" if problems else "") + f"; undo: batch {batch}"
 
@@ -810,7 +840,8 @@ class SceneShelf:
         return message
 
     def undo(self, batch: str) -> list[str]:
-        problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
+        with self.moving_files(self.PAGE_WAIT):
+            problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
         self.scan()
         self.event("info", "sort", f"undo {batch}: {len(problems)} problem{'s' if len(problems) != 1 else ''}")
         return problems
@@ -1010,6 +1041,8 @@ class SceneShelf:
                 job.progress(index / max(1, len(open_)), f"{req.artist} - {req.album or 'next album'}")
             try:
                 done += self._check_request(req, network) == "done"
+            except FilesBusy:  # a sort or import is moving files: the next round tries again
+                reqs.update(self.db, req.id, note="waits until SceneShelf has finished moving files")
             except Exception as exc:  # one request must never stop the others
                 log.exception("request %s", req.id)
                 reqs.update(self.db, req.id, note=http.redact(f"error: {exc}"))
@@ -1144,42 +1177,44 @@ class SceneShelf:
         return self._import_p2p(req, folder, label)
 
     def _import_p2p(self, req: reqs.AlbumRequest, folder: Path, label: str) -> str:
-        if not self.library_available():
-            reqs.update(self.db, req.id, note="downloaded; the library folder is missing, so it waits in the inbox")
-            return req.state
-        year = int(req.released[:4]) if req.released else self.local_time(req.created_at).year
-        dst = reqs.p2p_target(Path(self.settings.library_paths[0]), req.artist, req.album, year)
-        mode = self.settings.transfer_mode if self.settings.transfer_mode != "client" else "auto"
-        mover = organize.Mover(self.db, self.fs(), None, self.env.backup_dir)
-        batch = organize.new_batch()
-        op = mover.transfer(organize.Plan(None, dst.name, folder, dst), mode, batch, from_inbox=True)
-        files, size = scanner.measure(dst)
-        now = int(time.time())
-        self.db.execute(
-            "INSERT INTO releases(name, path, location, artist, title, year, files, size, status, status_detail, "
-            "origin, checked_at, seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
-            "origin='p2p', status='p2p'", (dst.name, str(dst), "library", req.artist, req.album, year, files, size,
-                                          "p2p", "P2P copy from Soulseek", "p2p", now, now))
-        if op == "move":
-            self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
-        else:
-            self.db.execute("UPDATE releases SET status='imported', status_detail='P2P copy in the library' "
-                            "WHERE path=?", (str(folder),))
-        finished = req.source == "p2p" or not req.keep_scene or not req.wants_scene
-        note = f"P2P copy in the library: {dst}" + ("" if finished else
-                                                    "; it goes to the trash folder when the scene release arrives")
-        reqs.update(self.db, req.id, state="done" if finished else "p2p", p2p_path=str(dst), note=note)
-        self.event("info", "requests", note, label)
-        return "done" if finished else "p2p"
+        with self.moving_files(self.PAGE_WAIT):
+            if not self.library_available():
+                reqs.update(self.db, req.id, note="downloaded; the library folder is missing, so it waits in the inbox")
+                return req.state
+            year = int(req.released[:4]) if req.released else self.local_time(req.created_at).year
+            dst = reqs.p2p_target(Path(self.settings.library_paths[0]), req.artist, req.album, year)
+            mode = self.settings.transfer_mode if self.settings.transfer_mode != "client" else "auto"
+            mover = organize.Mover(self.db, self.fs(), None, self.env.backup_dir)
+            batch = organize.new_batch()
+            op = mover.transfer(organize.Plan(None, dst.name, folder, dst), mode, batch, from_inbox=True)
+            files, size = scanner.measure(dst)
+            now = int(time.time())
+            self.db.execute(
+                "INSERT INTO releases(name, path, location, artist, title, year, files, size, status, status_detail, "
+                "origin, checked_at, seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
+                "origin='p2p', status='p2p'", (dst.name, str(dst), "library", req.artist, req.album, year, files, size,
+                                              "p2p", "P2P copy from Soulseek", "p2p", now, now))
+            if op == "move":
+                self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
+            else:
+                self.db.execute("UPDATE releases SET status='imported', status_detail='P2P copy in the library' "
+                                "WHERE path=?", (str(folder),))
+            finished = req.source == "p2p" or not req.keep_scene or not req.wants_scene
+            note = f"P2P copy in the library: {dst}" + ("" if finished else
+                                                        "; it goes to the trash folder when the scene release arrives")
+            reqs.update(self.db, req.id, state="done" if finished else "p2p", p2p_path=str(dst), note=note)
+            self.event("info", "requests", note, label)
+            return "done" if finished else "p2p"
 
     def _trash_p2p_copy(self, folder: Path) -> str:
-        batch = organize.new_batch()
-        trashed = self.fs().to_trash(folder)
-        self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
-                        (batch, "trash", str(folder), str(trashed), None, int(time.time())))
-        self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
-        self.fs().remove_empty_dirs(folder.parent)
-        return batch
+        with self.moving_files(self.PAGE_WAIT):
+            batch = organize.new_batch()
+            trashed = self.fs().to_trash(folder)
+            self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                            (batch, "trash", str(folder), str(trashed), None, int(time.time())))
+            self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
+            self.fs().remove_empty_dirs(folder.parent)
+            return batch
 
     def _itunes_album(self, req: reqs.AlbumRequest) -> dict | None:
         """Title, track count and release date from Apple's iTunes search (no key; small labels publish there)."""

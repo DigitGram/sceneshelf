@@ -1481,3 +1481,65 @@ def test_a_client_move_counts_only_once_the_client_is_done(db, tmp_path, release
         assert "did not start moving" in str(exc)
     else:
         raise AssertionError("a client that does not move must be reported")
+
+
+def test_a_click_waits_for_a_running_sort_instead_of_moving_files_beside_it(tmp_path, monkeypatch):
+    import threading
+    import pytest
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.library.safefs import SafetyError
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    monkeypatch.setattr(core, "PAGE_WAIT", 0.2)
+    holding, release = threading.Event(), threading.Event()
+
+    def sort():
+        with core.moving_files():
+            holding.set()
+            release.wait(5)
+    worker = threading.Thread(target=sort)
+    worker.start()
+    holding.wait(5)
+    try:
+        with pytest.raises(SafetyError, match="moving files right now"):
+            core.undo("nothing")
+    finally:
+        release.set()
+        worker.join()
+    assert core.undo("nothing") == []  # free again
+
+
+def test_a_repair_never_recreates_a_folder_moved_away_meanwhile(tmp_path):
+    import pytest
+    from sceneshelf.library.safefs import SafetyError
+    music = tmp_path / "music"
+    music.mkdir()
+    fs = SafeFS([str(music)], [])
+    with pytest.raises(SafetyError, match="not there any more"):
+        fs.replace_small_file(music / "Gone-Album-WEB-2026-GRP", "00-gone.nfo", b"nfo", tmp_path / "backups")
+    assert list(music.iterdir()) == []
+
+
+def test_a_check_whose_folder_moves_meanwhile_repairs_nothing(tmp_path, release):
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"library_paths": [str(release.parent)], "auto_repair": True})
+    core.scan()
+    (row,) = core.db.query("SELECT id FROM releases")
+    real = core.checker
+
+    class Moving:
+        def __init__(self):
+            self.inner = real()
+
+        def check(self, folder):
+            result = self.inner.check(folder)
+            folder.rename(folder.parent / "Moved")  # an undo or a sort, between the check and the repair
+            return result
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+    core.checker = Moving
+    assert core.check_release(row["id"]) is None
+    assert not release.exists() and (release.parent / "Moved").is_dir()

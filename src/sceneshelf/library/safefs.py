@@ -307,6 +307,8 @@ class SafeFS:
         The new file gets its own inode, so a seeding hardlinked copy stays as it is.
         """
         target = folder / relname
+        if not folder.is_dir():  # moved or gone since the check: never create a release folder anew
+            raise SafetyError(f"replace: {folder} is not there any more")
         if _real(folder) not in _real(target).parents:
             raise SafetyError(f"replace: {relname!r} points outside {folder}")
         self._require(target, self.library, "replace")
