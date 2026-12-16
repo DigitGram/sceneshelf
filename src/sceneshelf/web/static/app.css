@@ -35,7 +35,7 @@ body {
 }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-code, .mono { font-family: var(--mono); font-size: 13.5px; }
+code, .mono { font-family: var(--mono); font-size: 13.5px; overflow-wrap: break-word; }
 
 /* sidebar */
 .side {
@@ -133,7 +133,12 @@ legend { padding: 0 6px; font-weight: 650; }
 .secret-state { font-size: 13px; color: var(--ok); }
 
 /* tables */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }  /* relative: its hidden labels scroll with it, not with the page */
+.findings td.name { min-width: 190px; }
+.finding-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.finding-actions:not(:has(form)) { display: none; }
+.finding-actions .btn { font-family: Inter, system-ui, sans-serif; }
+.finding-detail { margin-top: 3px; font: 13px/1.5 Inter, system-ui, sans-serif; color: var(--muted); }
 table.data { width: 100%; border-collapse: collapse; }
 table.data th { text-align: left; color: var(--muted); font-weight: 550; font-size: 13px; text-transform: uppercase; letter-spacing: .4px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.data td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -396,10 +401,10 @@ table.tracks tr.bad td { background: color-mix(in srgb, var(--bad) 7%, transpare
 .track-problem svg { width: 13px; height: 13px; }
 table.data tr.resolved { opacity: .5; }
 .check-line { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
-.redownload { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+div.redownload { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border-radius: 10px;
   background: color-mix(in srgb, var(--bad) 8%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); }
-.redownload > svg { color: var(--bad); flex: none; }
-.redownload > div { flex: 1; display: grid; gap: 2px; }
+.redownload > svg { width: 22px; height: 22px; color: var(--bad); flex: none; }
+.redownload > div { flex: 1 1 200px; display: grid; gap: 2px; }
 
 /* release page: band */
 .band-body { display: flex; gap: 18px; align-items: flex-start; }
@@ -713,6 +718,7 @@ html[data-light] { .chip.genre { color: color-mix(in srgb, var(--accent-2) 80%, 
   .side a.nav { flex: none; padding: 7px 11px; font-size: 14px; gap: 7px; }
   .side a.nav svg { width: 17px; height: 17px; }
   .side .jobs, .userbox { display: none; }
+  main { overflow-x: clip; }
   .topbar { position: static; }
   .topbar .search-box { flex: 1 1 auto; }
   .top h1 { font-size: 24px; }
@@ -723,7 +729,7 @@ html[data-light] { .chip.genre { color: color-mix(in srgb, var(--accent-2) 80%, 
   .shelf-head .hint { flex-basis: 100%; order: 3; }
   .shelf-nav { display: none; }
   .cover-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 12px; }
-  .stabs { flex-wrap: nowrap; overflow-x: auto; }
+  .stabs { flex-wrap: nowrap; overflow-x: auto; position: relative; }
   .stabs a { flex: none; }
   .fields.three { grid-template-columns: 1fr; }
 }
@@ -807,6 +813,7 @@ table.requests td:first-child { min-width: 190px; }
 /* Settings: the form, and beside it a panel that explains the setting you ask about. */
 .settings-layout { display: grid; grid-template-columns: minmax(0, 820px) minmax(280px, 360px); gap: 26px; align-items: start; }
 .settings-main { min-width: 0; }
+.settings-main fieldset { min-width: 0; }  /* a fieldset is else never narrower than its widest table */
 .form-label { display: flex; align-items: center; gap: 6px; }
 .info-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 0;
   background: none; color: var(--muted); cursor: pointer; transition: color .15s, background .15s; }
@@ -863,7 +870,7 @@ table.requests td:first-child { min-width: 190px; }
 .secret-badge small { display: block; color: var(--muted); font-size: 12px; }
 
 /* A date range: From and To always side by side. */
-.range { display: grid; gap: 4px; min-width: 0; grid-column: span 2; }
+.range { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; grid-column: span 2; }
 .filter-grid .range > span { font-size: 12.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
 .field.range { margin-bottom: 12px; align-content: start; }
 .field.range > span { font-weight: 550; font-size: 14.5px; }
@@ -904,6 +911,7 @@ html[data-adv] .adv-toggle .adv-off, html:not([data-adv]) .adv-toggle .adv-on { 
 /* Watch rule form: next to a rule it has half the width, so its fields go by the card, not the window. */
 .rule-form { margin-top: 10px; container-type: inline-size; }
 .rule-edit { margin-left: auto; }
+.rule-edit form + form { margin-top: 10px; }
 .rule-edit[open] { flex: 1 0 100%; }
 @container (max-width: 640px) {
   .rule-form .fields.three { grid-template-columns: 1fr; gap: 0; }

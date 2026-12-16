@@ -133,16 +133,15 @@
       <h2>{{ icon('shield') }} {% trans %}Health check{% endtrans %} <span class="hint">{% if r.checked_at %}{% trans checked_at=r.checked_at|ago %}checked {{ checked_at }}{% endtrans %}{% else %}{% trans %}not checked yet{% endtrans %}{% endif %}</span></h2>
       <p class="check-line">{{ status_pill(r.status) }} <span>{{ r.status_detail or (_('Not checked yet.') if not r.checked_at else '') }}</span></p>
       {% if findings %}
-      <table class="data">
-        <thead><tr><th>{% trans %}File{% endtrans %}</th><th>{% trans %}What{% endtrans %}</th><th>{% trans %}Action{% endtrans %}</th><th>{% trans %}Details{% endtrans %}</th><th></th></tr></thead>
+      <table class="data findings">
+        <thead><tr><th>{% trans %}File{% endtrans %}</th><th>{% trans %}What{% endtrans %}</th><th>{% trans %}Action{% endtrans %}</th></tr></thead>
         <tbody>
         {% for f in findings %}
         <tr {% if f.resolved %}class="resolved"{% endif %}>
-          <td class="name">{{ f.filename|wrap }}</td>
+          <td class="name">{{ f.filename|wrap }}{% if f.detail %}<div class="finding-detail">{{ f.detail }}</div>{% endif %}
+            <div class="finding-actions">{% if not f.resolved and f.kind == 'foreign_folder' and r.location == 'library' %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/trash" data-confirm="{{ _("Move %(filename)s to the trash folder?", filename=f.filename) }}" data-confirm-text="{{ _("The folder goes, with everything in it, to the trash folder of the library. The release stays as it is. Sorting → History can put it back.") }}" data-confirm-ok="{{ _("Move to trash") }}"><button class="btn small" data-tip="{{ _("Move this folder with everything in it to the trash folder") }}">{{ icon('trash') }} {% trans %}To trash{% endtrans %}</button></form> {% endif %}{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="{{ _("Hide this finding; the file stays as it is") }}">{{ icon('check') }} {% trans %}Accept as is{% endtrans %}</button></form>{% endif %}</div></td>
           <td class="nowrap">{{ chip(f.kind, 'info') }}</td>
           <td class="nowrap">{{ chip(f.action) }}{% if f.upload_candidate %} <span class="chip grabbed" data-tip="{{ _("srrdb does not have this file yet") }}">{% trans %}for srrdb{% endtrans %}</span>{% endif %}</td>
-          <td class="small">{{ f.detail }}</td>
-          <td class="nowrap">{% if not f.resolved and f.kind == 'foreign_folder' and r.location == 'library' %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/trash" data-confirm="{{ _("Move %(filename)s to the trash folder?", filename=f.filename) }}" data-confirm-text="{{ _("The folder goes, with everything in it, to the trash folder of the library. The release stays as it is. Sorting → History can put it back.") }}" data-confirm-ok="{{ _("Move to trash") }}"><button class="btn small" data-tip="{{ _("Move this folder with everything in it to the trash folder") }}">{{ icon('trash') }} {% trans %}To trash{% endtrans %}</button></form> {% endif %}{% if not f.resolved and f.action in ('review', 'info') %}<form class="inline" method="post" action="{{ base }}/finding/{{ f.id }}/resolve"><button class="btn small" data-tip="{{ _("Hide this finding; the file stays as it is") }}">{{ icon('check') }} {% trans %}Accept as is{% endtrans %}</button></form>{% endif %}</td>
         </tr>
         {% endfor %}
         </tbody>

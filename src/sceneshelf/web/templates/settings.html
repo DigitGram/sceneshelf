@@ -287,7 +287,7 @@
     </form>
   </div>
   {% if backups %}
-  <table class="data">
+  <div class="table-wrap"><table class="data">
     <thead><tr><th>{% trans %}Backup{% endtrans %}</th><th>{% trans %}Made{% endtrans %}</th><th class="right">{% trans %}Releases{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for b in backups %}
@@ -303,7 +303,7 @@
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="empty">{% trans %}No backups yet.{% endtrans %}</p>{% endif %}
   <p class="small muted">{% trans %}A backup contains your API keys and the login, so keep downloaded copies private. SRR files are not in it: back up the whole <code>/config</code> folder for those.{% endtrans %}</p>
 </fieldset>
@@ -317,7 +317,7 @@
     </form>
   </div>
   {% if predb_backups %}
-  <table class="data">
+  <div class="table-wrap"><table class="data">
     <thead><tr><th>{% trans %}Backup{% endtrans %}</th><th>{% trans %}Made{% endtrans %}</th><th class="right">{% trans %}Pres{% endtrans %}</th><th class="right">{% trans %}Size{% endtrans %}</th><th></th></tr></thead>
     <tbody>
     {% for b in predb_backups %}
@@ -333,7 +333,7 @@
     </tr>
     {% endfor %}
     </tbody>
-  </table>
+  </table></div>
   {% else %}<p class="empty">{% trans %}No PreDB backups yet.{% endtrans %}</p>{% endif %}
   <p class="small muted">{% trans %}A restore adds what your PreDB lacks and never removes anything. Uploaded backups stay in the backup folder; delete them there when you no longer need them.{% endtrans %}</p>
 </fieldset>
