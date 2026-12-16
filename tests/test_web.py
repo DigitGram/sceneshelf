@@ -1,4 +1,6 @@
 """Smoke test: every page renders with real data behind it."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -995,3 +997,28 @@ def test_the_about_page_shows_version_counts_and_folders(client, release, monkey
     assert str(release.parent) in page and "free of" in page
     assert 'href="/settings/about"' in client.get("/library").text  # the name and version at the bottom left
     assert "data-adv-toggle" not in page  # nothing to hide on this page
+
+
+def test_stored_genres_are_repaired_once_and_listed_once(client):
+    core = client.core
+    stored = ["House\\n Label", "Gt; Rap", "Dancehall", "Amp;lt; & Gt",
+              "Tech House", "Tech House", "Tech-House", "Techhouse"]
+    for index, genre in enumerate(stored):
+        core.db.execute("INSERT INTO pre(name, section, pretime, genre, genre_source, source, nfo_tried) "
+                        "VALUES(?, 'MP3', 1686225600, ?, 'nfo', 't', 1)", (f"Artist-Album_{index}-WEB-2023-GRP", genre))
+    core.db.execute("UPDATE releases SET genre='Rap', genre_exact='Ú Rap', genre_source='nfo'")
+    core.repair_genres()
+    rows = core.db.query("SELECT genre, genre_source, nfo_tried FROM pre WHERE name LIKE 'Artist-%' ORDER BY name")
+    assert [r["genre"] for r in rows] == ["House", "Rap", "Dance Hall", None,
+                                          "Tech House", "Tech House", "Tech-House", "Techhouse"]
+    assert (rows[3]["genre_source"], rows[3]["nfo_tried"]) == (None, 0)  # nothing left of it: its NFO is read again
+    assert tuple(core.db.one("SELECT genre, genre_exact FROM releases")) == ("Rap", "Rap")
+    assert core.repair_genres().startswith("0 ")
+    assert core.state_get("cleanup.genre_spellings")
+    core.ensure_genres_repaired()
+    assert not core.jobs.busy("genre-repair")
+
+    choices = client.get("/predb").text.split('<datalist id="genre-list">')[1].split("</datalist>")[0]
+    assert re.findall('value="([^"]+)"', choices) == ["Black Metal", "Dance Hall", "House", "Rap", "Tech House"]
+    found = re.sub(r"<[^>]+>", "", client.get("/predb", params={"genre": "Tech House"}).text)
+    assert all(f"Album_{index}-WEB" in found for index in (4, 5, 6, 7)) and "Album_0-WEB" not in found

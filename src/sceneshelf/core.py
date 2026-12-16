@@ -1454,6 +1454,46 @@ class SceneShelf:
                     conn.execute(f"UPDATE {table} SET genre=? WHERE genre=?", (new or None, old))
         self.state_set("cleanup.genre_entities", True)
 
+    def ensure_genres_repaired(self) -> None:
+        """Once, in the background: clean the stored genres the way NFOs are read now."""
+        if not self.state_get("cleanup.genre_spellings") and not self.jobs.busy("genre-repair"):
+            self.jobs.submit("genre-repair", "Clean up genre spellings", self.repair_genres)
+
+    def repair_genres(self, job: Job | None = None) -> str:
+        """Run every stored genre through ``genres.normalize`` again: genres read from broken NFO copies
+        ("House\\n Label", "Gt; Rap", "Ú House") come out clean, and spellings of one genre become one.
+
+        Each distinct genre is one short write, so the pages stay usable. Where nothing is left
+        of a genre, the pre forgets it and its NFO may be read again. Music files are not touched.
+        """
+        aliases, changed = self.settings.genre_aliases, 0
+        for table, column in (("pre", "genre"), ("releases", "genre_exact")):
+            values = [row[0] for row in self.db.query(
+                f"SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL")]
+            for index, old in enumerate(values):
+                if job and index % 50 == 0:
+                    job.raise_if_cancelled()
+                    job.progress(index / max(1, len(values)) * (0.95 if table == "pre" else 1),
+                                 f"{changed:,} pres and releases with a cleaner genre")
+                new = genres.normalize(old, aliases)
+                if new == old:
+                    continue
+                if not genres.is_plausible(new[:60]):  # a long list is no reason to forget it
+                    new = None
+                with self.db.tx() as conn:
+                    if new is None and table == "releases":
+                        cursor = conn.execute("UPDATE releases SET genre=NULL, genre_exact=NULL, genre_source=NULL "
+                                              "WHERE genre_exact=?", (old,))
+                    elif new is None:
+                        cursor = conn.execute("UPDATE pre SET genre=NULL, genre_source=NULL, nfo_tried=0 WHERE genre=?",
+                                              (old,))
+                    else:
+                        cursor = conn.execute(f"UPDATE {table} SET {column}=? WHERE {column}=?", (new, old))
+                    changed += cursor.rowcount
+        self.sync_main_genres()
+        self.state_set("cleanup.genre_spellings", True)
+        return f"{changed:,} pres and releases with a cleaner genre"
+
     def retry_nfo_genres(self) -> None:
         """Once: read the NFO genres again that predataba.se alone could not give, now that more sources follow it."""
         if self.state_get("cleanup.retry_nfo_genres"):

@@ -38,6 +38,7 @@ def main() -> None:
     core.apply_genre_policy()
     core.resume_jobs()
     core.ensure_search_index()
+    core.ensure_genres_repaired()
     scheduler = Scheduler(core)
     scheduler.start()
     app = create_app(core, scheduler)
