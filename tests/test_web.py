@@ -521,7 +521,7 @@ def test_saving_an_upload_never_overwrites(tmp_path):
 def test_requests_can_be_added_and_removed(client):
     assert "No open requests" in client.get("/requests").text
     r = client.post("/requests", data={"artist": "Mgła", "title": "", "source": "both", "format": "MP3",
-                                       "keep_scene": "1"}, headers={"referer": "/discover"}, follow_redirects=False)
+                                       "keep_scene": "1"}, headers={"referer": "http://testserver/discover"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("/discover")  # back where you pressed it
     page = client.get("/requests").text
     assert "Mgła" in page and "the next album" in page and "scene replaces P2P" in page
@@ -533,7 +533,7 @@ def test_requests_can_be_added_and_removed(client):
 
 
 def test_parts_loaded_into_a_page_leave_its_message(client):
-    client.post("/requests", data={"artist": "Mgła"}, headers={"referer": "/discover"}, follow_redirects=False)
+    client.post("/requests", data={"artist": "Mgła"}, headers={"referer": "http://testserver/discover"}, follow_redirects=False)
     rid = client.core.db.scalar("SELECT id FROM releases")
     client.get(f"/release/{rid}/nfo")  # a part, as a page loads it after itself
     assert "Request added" in client.get("/requests").text
@@ -675,6 +675,32 @@ def test_no_login_from_the_lan_only_for_clients_it_can_be_sure_of(client):
     outside = TestClient(create_app(client.core), client=("93.184.216.34", 50000))
     assert outside.get("/library", follow_redirects=False).status_code == 303
 
+
+def test_forms_from_other_sites_are_refused(client):
+    data = {"has_discover": "1"}
+    r = client.post("/settings", data=data, headers={"Origin": "http://evil.example"}, follow_redirects=False)
+    assert r.status_code == 403 and "another site" in r.text
+    assert client.post("/settings", data=data, headers={"Origin": "null"}, follow_redirects=False).status_code == 403
+    assert client.post("/settings", data=data, headers={"Referer": "http://evil.example/x"}, follow_redirects=False).status_code == 403
+    assert client.post("/settings", data=data, headers={"Origin": "http://testserver"}, follow_redirects=False).status_code == 303
+    # behind a proxy that hands the page's host on as X-Forwarded-Host
+    assert client.post("/settings", data=data, headers={"Origin": "https://shelf.lan", "X-Forwarded-Host": "shelf.lan"},
+                       follow_redirects=False).status_code == 303
+    # autobrr with the API key is no browser form
+    key = client.core.settings.api_key
+    r = client.post(f"/api/v1/autobrr/check?apikey={key}", json={"release": NAME}, headers={"Origin": "http://autobrr.lan"})
+    assert "another site" not in r.text
+    # the first-run setup cannot be sent from another site either
+    assert client.post("/setup", data={"username": "a", "password": "password-123"},
+                       headers={"Origin": "http://evil.example"}).status_code == 403
+
+
+def test_redirects_stay_on_this_server(client):
+    client.cookies.clear()
+    r = client.post("/login", data={"username": "u", "password": "password-123", "next": "//evil.example/x"}, follow_redirects=False)
+    assert r.headers["location"] == "/"
+    r = client.post("/login", data={"username": "u", "password": "password-123", "next": "/library?x=1"}, follow_redirects=False)
+    assert r.headers["location"] == "/library?x=1"
 
 def test_autobrr_waits_for_the_genre(client, monkeypatch):
     core = client.core

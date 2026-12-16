@@ -16,7 +16,7 @@ import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from markupsafe import Markup, escape
@@ -48,6 +48,43 @@ HERE = Path(__file__).parent
 PAGE_SIZE = 100
 PUBLIC_PATHS = ("/login", "/setup", "/static/", "/api/v1/health")
 FORWARD_HEADERS = ("x-forwarded-for", "x-real-ip", "forwarded")
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+def same_site_request(request: Request) -> bool:
+    """A form sent from SceneShelf's own pages, not from another site the browser has open (CSRF).
+
+    Browsers send Origin with every cross-site POST. Behind a reverse proxy the page's host may
+    arrive as X-Forwarded-Host instead of Host.
+    """
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if origin is None:
+        return True  # not from a browser page (curl, scripts)
+    page = urlsplit(origin)
+    if not page.hostname:
+        return False  # "null": a sandboxed or privacy-stripped page
+    default = {"http": 80, "https": 443}.get(page.scheme)
+    page_host = (page.hostname, page.port or default)
+    if _host_port(request.headers.get("host", ""), default) == page_host:
+        return True
+    # A proxy that rewrites Host hands the page's own on in X-Forwarded-Host or Forwarded: host=.
+    forwarded = [h.strip() for h in request.headers.get("x-forwarded-host", "").split(",")]
+    forwarded += re.findall(r'(?i)host="?([^;,"\s]+)', request.headers.get("forwarded", ""))
+    return any(h and _host_port(h, default)[0] == page.hostname for h in forwarded)
+
+
+def _host_port(value: str, default: int | None) -> tuple[str | None, int | None]:
+    parts = urlsplit(f"//{value.strip()}")
+    try:
+        port = parts.port
+    except ValueError:
+        return None, None
+    return parts.hostname, port or default
+
+
+def local_target(target: str | None, default: str = "/") -> str:
+    """Only a path on this server: never //other.site or a full address (open redirect)."""
+    return target if target and target.startswith("/") and not target.startswith(("//", "/\\")) else default
 
 
 
@@ -185,7 +222,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         request.session["flash"] = {"message": message, "kind": kind}
 
     def back(request: Request, default: str = "/") -> RedirectResponse:
-        target = request.headers.get("referer") or default
+        referer = request.headers.get("referer")
+        target = default
+        if referer and same_site_request(request):
+            parts = urlsplit(referer)
+            target = local_target(parts.path + (f"?{parts.query}" if parts.query else ""), default)
         return RedirectResponse(target, status_code=303)
 
     def local_without_login(request: Request) -> bool:
@@ -205,11 +246,15 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     async def guard(request: Request, call_next):
         path = request.url.path
         s = core.settings
+        key = request.headers.get("x-api-key") or request.query_params.get("apikey")
+        key_ok = bool(key and s.api_key and hmac.compare_digest(key.encode(), s.api_key.encode()))
+        if request.method not in SAFE_METHODS and not key_ok and not same_site_request(request):
+            return PlainTextResponse("Refused: this form was sent from another site. Behind a reverse proxy, "
+                                     "pass the Host header on to SceneShelf.", status_code=403)
         if path.startswith(PUBLIC_PATHS):
             return await call_next(request)
-        key = request.headers.get("x-api-key") or request.query_params.get("apikey")
         if path.startswith("/api/"):
-            if key and hmac.compare_digest(key, s.api_key):
+            if key_ok:
                 return await call_next(request)
             if request.session.get("user"):
                 return await call_next(request)
@@ -251,7 +296,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         s = core.settings
         if username == s.auth_username and auth.verify_password(password, s.auth_password_hash):
             request.session["user"] = username
-            return RedirectResponse(next if next.startswith("/") else "/", status_code=303)
+            return RedirectResponse(local_target(next), status_code=303)
         time.sleep(1)
         flash(request, "Wrong username or password.", "error")
         return RedirectResponse("/login", status_code=303)
