@@ -217,8 +217,33 @@ def test_genres_from_broken_nfo_copies_come_out_clean(stored, clean):
     assert genres.normalize(clean) == clean  # a second cleaning changes nothing
 
 
+@pytest.mark.parametrize("stored,clean", [
+    ("A Capella", "A Cappella"), ("Top40", "Top 40"), ("Dancehall", "Dance Hall"), ("Newage", "New Age"),
+    ("Chill Out", "Chillout"), ("Jpop", "J-Pop"), ("LO-FI", "Lo-Fi"), ("Folk Rock", "Folk-Rock"),
+    ("Reggae,full Album", "Reggae, Full Album"), ("Psy-Trance", "Psy-Trance"),
+])
+def test_one_genre_has_one_spelling(stored, clean):
+    assert genres.normalize(stored) == clean
+    assert genres.normalize(clean) == clean  # a second cleaning changes nothing
+
+
 def test_nfo_copies_with_escaped_line_breaks_and_entities():
     assert nfo.extract_genre(r"Artist: X\r\n  Genre......: Alternative\r\n  Label......: Foo").genre == "Alternative"
     assert nfo.extract_genre("  Genre : &amp;gt; Rap").genre == "Rap"
     assert nfo.extract_genre("  Genre: Trance ]|[ Encode:........ Team").genre == "Trance"
     assert not genres.is_plausible(genres.normalize("Amp;lt; & Gt"))  # nothing left of it
+
+
+@pytest.mark.parametrize("genre,rule", [
+    ("Reggae/Dancehall", "Dancehall"), ("Reggae/Dancehall", "Dance Hall"), ("Raw Dancehall", "Dance Hall"),
+    ("Downtempo, Chill Out", "Chill Out"), ("Rock/Jpop", "Jpop"),
+    ("Psy-Trance", "Trance"), ("Ambient/Synth-Pop", "Pop"), ("Kraut-Rock", "Rock"),
+])
+def test_rules_find_a_genre_in_every_spelling(genre, rule):
+    assert genres.matches(genre, rule)
+    assert genres.matches(genres.normalize(genre), rule)
+
+
+def test_exact_rules_ignore_hyphens_and_spaces():
+    assert genres.matches("Psytrance", "Psy-Trance", "exact")
+    assert not genres.matches("Psy-Trance", "Trance", "exact")

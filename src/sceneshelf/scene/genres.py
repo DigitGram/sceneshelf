@@ -30,6 +30,7 @@ ALIASES = {
     "hiphop": "hip-hop",
     "hip hop": "hip-hop",
     "rnb": "r&b",
+    "r'n'b": "r&b",
     "r & b": "r&b",
     "r and b": "r&b",
     "drum n bass": "drum & bass",
@@ -37,6 +38,9 @@ ALIASES = {
     "drum'n'bass": "drum & bass",
     "drumnbass": "drum & bass",
     "dnb": "drum & bass",
+    "a capella": "a cappella",
+    "acapella": "a cappella",
+    "acappella": "a cappella",
 }
 UPPER_WORDS = {"ebm", "idm", "uk", "us", "nwobhm", "dj", "r&b", "aor", "nsbm", "rac", "edm", "lo-fi"}
 SMALL_WORDS = {"and", "n", "of", "the", "in"}
@@ -85,6 +89,8 @@ _CP437_SIGNS = set("αΓπΣστΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈∙√�
 
 
 def _title(word: str) -> str:
+    if word.endswith(","):
+        return _title(word[:-1]) + ","
     if word in UPPER_WORDS:
         return word.upper()
     if word in SMALL_WORDS:
@@ -118,13 +124,18 @@ def _repair(raw: str) -> str:
 
 
 def normalize(raw: str, aliases: dict[str, str] | None = None) -> str:
-    """Clean an NFO genre into a canonical display form, e.g. ``"Black/Death Metal"``."""
+    """Clean an NFO genre into a canonical display form, e.g. ``"Black/Death Metal"``.
+
+    Spellings of a genre on the ID3 list take the list's spelling ("Dancehall" -> "Dance Hall",
+    "Top40" -> "Top 40"), so one genre does not show up twice.
+    """
     text = _repair(raw)
     text = re.sub(r"^[^\w(]+|[^\w)!+]+$", "", text.strip())
     text = text.strip().strip(".:;,|*~=_-").strip()
     text = re.sub(r"\s*\((?:id3|id3v\d)[^)]*\)\s*", " ", text, flags=re.I)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"\s*/\s*", "/", text)
+    text = re.sub(r"\s*,\s*", ", ", text)
     text = re.sub(r"\s*&\s*", " & ", text)
     lowered = text.lower()
     table = {**ALIASES, **{k.lower(): v.lower() for k, v in (aliases or {}).items()}}
@@ -137,7 +148,24 @@ def normalize(raw: str, aliases: dict[str, str] | None = None) -> str:
     result = " ".join(words).strip()
     if words:
         result = result[:1].upper() + result[1:]
-    return result
+    if (known := _list_spelling(result)) != result:
+        return known
+    # Several genres in one: each part on its own ("Reggae/Dancehall" -> "Reggae/Dance Hall").
+    return "".join(_list_spelling(part) for part in re.split(r"(/|, | \| )", result))
+
+
+def _list_spelling(genre: str) -> str:
+    """The ID3 list's spelling of a genre, unless that glues a genre of its own into one word:
+    "Psy-Trance" stays, or a rule for "Trance" would no longer find it."""
+    known = _CANONICAL.get(spelling_key(genre), genre)
+    words = tokens(genre)
+    glued = words - tokens(known) if len(words) > len(tokens(known)) else set()
+    return genre if any(word in _CANONICAL for word in glued) else known
+
+
+def spelling_key(genre: str) -> str:
+    """A genre without case, spaces, hyphens and dots: "Top 40", "TOP40" and "top-40" are one."""
+    return re.sub(r"[\s.\-_]", "", genre.lower())
 
 
 def primary(genre: str) -> str:
@@ -171,6 +199,17 @@ def tokens(value: str) -> set[str]:
     return {t for t in re.split(r"[^a-z0-9&]+", value.lower()) if t}
 
 
+def word_sets(pattern: str) -> list[set[str]]:
+    """The words a genre must have for a "contains" rule, once per spelling: "Dancehall" also finds
+    "Raw Dance Hall", and "Dance Hall" also finds "Raw Dancehall"."""
+    clean = normalize(pattern)
+    sets = []
+    for words in (tokens(clean), tokens(pattern), tokens(spelling_key(clean))):
+        if words and words not in sets:
+            sets.append(words)
+    return sets
+
+
 def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
     """Does ``genre`` satisfy a watch-rule ``pattern``?
 
@@ -182,13 +221,14 @@ def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
     if not genre:
         return False
     if mode == "exact":
-        return normalize(genre).lower() == normalize(pattern).lower()
+        return spelling_key(normalize(genre)) == spelling_key(normalize(pattern))
     if mode == "regex":
         try:
             return re.search(pattern, genre, flags=re.I) is not None
         except re.error:
             return False
-    return tokens(normalize(pattern)) <= tokens(normalize(genre))
+    words = tokens(normalize(genre))
+    return any(wanted <= words for wanted in word_sets(pattern))
 
 
 def folder_safe(genre: str, slash: str = "-") -> str:
@@ -217,6 +257,9 @@ _ID3_SPELLINGS = {
     "newage": "New Age", "top40": "Top 40", "chill out": "Chillout", "chill-out": "Chillout",
     "jumpstyle": "Electronic", "makina": "Electronic", "nu skool": "Breakbeat", "nuskool": "Breakbeat", "euro techno": "Euro-Techno", "big beat": "Big Beat", "nu breakz": "Nu-Breakz",
 }
+# The spelling each genre of the ID3 list keeps; a few read better the way people write them.
+_CANONICAL = {spelling_key(g): g for g in ID3_GENRES} | {
+    "jpop": "J-Pop", "kpop": "K-Pop", "cpop": "C-Pop", "britpop": "Britpop", "lofi": "Lo-Fi"}
 _PATTERNS = sorted({**_ID3_BY_LOWER, **_ID3_SPELLINGS}.items(), key=lambda kv: -len(kv[0]))
 _FAMILY_TO_ID3 = {"Jazz & Blues": "Jazz", "Soul & Funk": "Soul", "Folk & Country": "Folk", "World": "World Music"}
 

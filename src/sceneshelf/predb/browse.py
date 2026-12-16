@@ -138,8 +138,10 @@ def _where(db: Database, f: Filters, tz: ZoneInfo, with_genre: bool = True) -> t
         if f.no_genre:
             clauses.append("(p.genre IS NULL OR p.genre_source = 'search')")
         elif f.genres:
-            clauses.append("(" + " OR ".join("p.genre LIKE ?" for _ in f.genres) + ")")
-            params += [f"%{g}%" for g in f.genres]
+            # "Tech House" also finds "Tech-House" and "Techhouse": the genre lists show them as one.
+            spellings = {s for g in f.genres for s in (g, *(sep.join(re.split(r"[\s-]+", g)) for sep in (" ", "-", "")))}
+            clauses.append("(" + " OR ".join("p.genre LIKE ?" for _ in spellings) + ")")
+            params += [f"%{s}%" for s in sorted(spellings)]
     if f.section:
         clauses.append("(p.section = ? OR p.section LIKE ?)")
         params += [f.section.upper(), f.section.upper() + "-%"]

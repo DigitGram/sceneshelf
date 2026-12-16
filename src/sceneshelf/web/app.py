@@ -948,24 +948,20 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return facets_cache
         sections = [r["section"] for r in core.db.query(
             "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section HAVING n >= 100")]
-        common = core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
-                               "ORDER BY n DESC LIMIT 400")
-        own = [r["genre"] for r in core.db.query("SELECT DISTINCT genre FROM releases WHERE genre IS NOT NULL")]
-        by_name = sorted({*(r["genre"] for r in common), *own}, key=str.casefold)
+        # One entry per genre: "Tech House", "Tech-House" and "Techhouse" are one, in the most common spelling.
+        common: dict[str, list] = {}  # spelling key -> [spelling, count]
+        for r in core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
+                               "ORDER BY n DESC LIMIT 600"):
+            entry = common.setdefault(genres.spelling_key(r["genre"]), [r["genre"], 0])
+            entry[1] += r["n"]
+        ranked = sorted(common.items(), key=lambda item: -item[1][1])[:400]
+        own = {genres.spelling_key(r["genre"]): r["genre"] for r in core.db.query(
+            "SELECT DISTINCT genre FROM releases WHERE genre IS NOT NULL")}
         facets_cache.update(
             at=time.time(),
             sections=sorted(sections, key=str.casefold),
-            genres=by_name,  # for the type-ahead lists
-            popular=sorted((r["genre"] for r in common[:14]), key=str.casefold))  # quick chips
-        return facets_cache
-
-        facets_cache.update(
-            at=time.time(),
-            sections=[r["section"] for r in core.db.query(
-                "SELECT section, COUNT(*) n FROM pre WHERE section IS NOT NULL GROUP BY section "
-                "HAVING n >= 100 ORDER BY n DESC")],
-            genres=core.db.query("SELECT genre, COUNT(*) n FROM pre WHERE genre IS NOT NULL GROUP BY genre "
-                                 "ORDER BY n DESC LIMIT 40"))
+            genres=sorted({**own, **{key: entry[0] for key, entry in ranked}}.values(), key=str.casefold),
+            popular=sorted((entry[0] for _, entry in ranked[:14]), key=str.casefold))  # quick chips
         return facets_cache
 
     @app.get("/predb", response_class=HTMLResponse)

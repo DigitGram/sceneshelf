@@ -97,9 +97,11 @@ def find_missing(db: Database, rule: Rule) -> MissingReport:
     genre_clause = ""
     genre_params: list = []
     if rule.match_mode == "contains":
-        words = sorted(genres.tokens(genres.normalize(rule.genre)))
-        genre_clause = "".join(" AND genre LIKE ?" for _ in words)
-        genre_params = [f"%{w}%" for w in words]
+        spellings = [sorted(words) for words in genres.word_sets(rule.genre)]
+        if spellings:
+            genre_clause = " AND (" + " OR ".join(
+                "(" + " AND ".join("genre LIKE ?" for _ in words) + ")" for words in spellings) + ")"
+            genre_params = [f"%{w}%" for words in spellings for w in words]
     rows = db.query(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
                     f"{genre_clause} ORDER BY pretime", params + genre_params)
 

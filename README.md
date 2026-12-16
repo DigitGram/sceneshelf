@@ -153,7 +153,7 @@ A watch rule describes what you collect: a genre, sections, and a date range. Sc
 - the list of missing releases, as text or CSV export,
 - buttons to search Usenet (through your indexers) or Soulseek.
 
-Genre matching is word-based: the rule “Black Metal” also finds “Atmospheric Black Metal” and “Black/Death Metal”. A release you already own in another version (another group, WEB instead of CD) counts as owned. Rules can grab missing releases from Usenet on their own, within a daily limit you set. The download lands in your inbox folder, and SceneShelf checks it and sorts it into the library.
+Genre matching is word-based: the rule “Black Metal” also finds “Atmospheric Black Metal” and “Black/Death Metal”. Spelling does not matter: “Dancehall” and “Dance Hall” are the same genre. A release you already own in another version (another group, WEB instead of CD) counts as owned. Rules can grab missing releases from Usenet on their own, within a daily limit you set. The download lands in your inbox folder, and SceneShelf checks it and sorts it into the library.
 
 **Indexers.** Any Newznab indexer works (**Settings → Indexers**). If you use **NZBHydra2** or **Prowlarr**, add just that one: it searches all your indexers at once. Only releases whose name matches exactly are grabbed.
 
