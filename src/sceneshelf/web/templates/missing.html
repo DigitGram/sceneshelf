@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon %}
-{% block title %}Missing releases{% endblock %}
-{% block heading %}Missing releases{% endblock %}
+{% block title %}Watch rules – Wanted{% endblock %}
+{% block heading %}Wanted{% endblock %}
 {% block actions %}
 <form class="inline" method="post" action="{{ base }}/actions/missing"><button class="btn">{{ icon('refresh') }} Refresh wanted list</button></form>
 {% endblock %}
 {% block content %}
+{% include "_page_tabs.html" %}
 <div class="grid two" style="margin-bottom:14px">
   {% for report in reports %}
   {% set pct = (report.coverage * 100)|round(1) %}

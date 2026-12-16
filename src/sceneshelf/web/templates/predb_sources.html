@@ -7,7 +7,7 @@
 <form class="inline" method="post" action="{{ base }}/actions/predb-sync"><button class="btn" {{ 'disabled' if not settings.predatabase_key }}>{{ icon('refresh') }} Sync predataba.se now</button></form>
 {% endblock %}
 {% block content %}
-{% include "_predb_tabs.html" %}
+{% include "_page_tabs.html" %}
 {% include "_donate.html" %}
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">

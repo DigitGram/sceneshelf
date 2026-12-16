@@ -8,6 +8,7 @@
 <form class="inline" method="post" action="{{ base }}/actions/check-all" data-confirm="Check every release?" data-confirm-text="On a large library this takes a while. CRC results are cached, so later checks are quick." data-confirm-ok="Check all"><button class="btn">{{ icon('shield') }} Check all</button></form>
 {% endblock %}
 {% block content %}
+{% include "_page_tabs.html" %}
 {% set all = counts.values()|sum %}
 <div class="tabs">
   <a href="?q={{ q|urlquote }}" class="{{ 'on' if not status }}">All<span class="n">{{ all }}</span></a>

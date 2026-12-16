@@ -25,11 +25,13 @@
     <img src="{{ base }}/static/logo.svg" alt="" width="26" height="26">
     <div>SceneShelf<small>music scene library</small></div>
   </div>
-  {% set links = [('dashboard','/','Dashboard'),('discover','/discover','Discover'),('library','/library','Library'),('inbox','/inbox','Inbox'),
-                  ('sorting','/sorting','Sorting'),('missing','/missing','Missing'),('requests','/requests','Requests'),('predb','/predb','PreDB'),
-                  ('activity','/activity','Activity'),('settings','/settings','Settings')] %}
-  {% for key, href, label in links %}
-  <a class="nav {% if nav == key or (key == 'library' and nav == 'release') or (key == 'missing' and nav in ('rule','soulseek')) or (key == 'settings' and nav == 'settings_section') or (key == 'predb' and nav == 'predb_sources') %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>
+  {# One entry per area; pages of an area are tabs under its heading (see _page_tabs.html). #}
+  {% set links = [('dashboard','/','Dashboard', ()),('discover','/discover','Discover', ()),
+                  ('library','/library','Library', ('release','inbox','sorting')),
+                  ('missing','/missing','Wanted', ('rule','soulseek','requests')),('predb','/predb','PreDB', ('predb_sources',)),
+                  ('activity','/activity','Activity', ()),('settings','/settings','Settings', ('settings_section',))] %}
+  {% for key, href, label, also in links %}
+  <a class="nav {% if nav == key or nav in also %}active{% endif %}" href="{{ base }}{{ href }}">{{ icon(key) }} {{ label }}</a>
   {% endfor %}
   <div class="jobs" id="jobs" aria-live="polite" aria-label="Running tasks">
     {% for job in running_jobs %}

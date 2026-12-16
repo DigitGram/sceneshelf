@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Requests{% endblock %}
-{% block heading %}Requests{% endblock %}
+{% block title %}Requests – Wanted{% endblock %}
+{% block heading %}Wanted{% endblock %}
 {% block sub %}Albums you want, fetched as soon as they show up{% endblock %}
 {% block actions %}
 {% if open %}<form class="inline" method="post" action="{{ base }}/actions/requests"><button class="btn">{{ icon('refresh') }} Look now</button></form>{% endif %}
 {% endblock %}
 {% block content %}
+{% include "_page_tabs.html" %}
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">
     <h2>{{ icon('plus') }} New request</h2>

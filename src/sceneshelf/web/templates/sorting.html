@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon %}
-{% block title %}Sorting{% endblock %}
-{% block heading %}Sorting{% endblock %}
+{% block title %}Sorting – Library{% endblock %}
+{% block heading %}Library{% endblock %}
 {% block sub %}into {{ settings.library_paths[0] if settings.library_paths else '–' }}{% endblock %}
 {% block content %}
+{% include "_page_tabs.html" %}
 {% set token_help = {'release': 'The release name, e.g. Artist-Album-WEB-2016-GRP', 'artist': 'Artist from the release name', 'title': 'Album title from the release name', 'group': 'Release group', 'source': 'Source, e.g. WEB or CD', 'initial': 'First letter of the artist', 'genre': 'Main genre, one of the 192 ID3 genres', 'genre_full': 'The genre exactly as the NFO states it', 'family': 'Broad family such as Metal or Electronic', 'year': 'Year', 'month': 'Month', 'day': 'Day', 'date': 'YYYY-MM-DD', 'rel_year': 'Year', 'rel_month': 'Month', 'rel_day': 'Day', 'rel_date': 'YYYY-MM-DD'} %}
 {% set token_groups = [('Release name', ['release', 'artist', 'title', 'group', 'source', 'initial']), ('Genre', ['genre', 'genre_full', 'family']), ('Pre date', ['year', 'month', 'day', 'date']), ('Official release date (NFO or tags)', ['rel_year', 'rel_month', 'rel_day', 'rel_date'])] %}
 {% set grouped = token_groups|map(attribute=1)|sum(start=[]) %}

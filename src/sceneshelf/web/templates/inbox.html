@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip, icon %}
-{% block title %}Inbox{% endblock %}
-{% block heading %}Inbox{% endblock %}
+{% block title %}Inbox – Library{% endblock %}
+{% block heading %}Library{% endblock %}
 {% block sub %}{{ settings.inbox_paths|join(', ') }}{% endblock %}
 {% block actions %}
 <form class="inline" method="post" action="{{ base }}/actions/inbox"><button class="btn primary">{{ icon('inbox') }} Import now</button></form>
 {% endblock %}
 {% block content %}
+{% include "_page_tabs.html" %}
 <div class="card" style="margin-bottom:14px">
   <p class="small" style="margin:0">
     {% if settings.inbox_watch %}<span class="chip ok">watching</span> New folders are imported once they have been quiet for {{ settings.inbox_settle_seconds }} s{% if settings.inbox_require_complete %} and their audio files check out{% endif %}.

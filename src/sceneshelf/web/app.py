@@ -221,6 +221,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return mode, s.theme_accent if s.theme_accent in dict(THEME_ACCENTS) else "violet"
     templates.env.globals.update(appearance=appearance)
 
+    def nav_counts() -> dict:
+        marks = ",".join("?" * len(album_requests.OPEN))
+        return {"inbox": core.db.scalar("SELECT COUNT(*) FROM releases WHERE location='inbox' AND status!='imported'") or 0,
+                "requests": core.db.scalar(f"SELECT COUNT(*) FROM requests WHERE state IN ({marks})", album_requests.OPEN) or 0}
+    templates.env.globals.update(nav_counts=nav_counts)
+
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         # A part loaded into a page (an NFO, a shelf) leaves the message to the page around it.
         partial = name.startswith("_")
