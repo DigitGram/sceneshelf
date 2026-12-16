@@ -1509,6 +1509,39 @@ def test_a_click_waits_for_a_running_sort_instead_of_moving_files_beside_it(tmp_
     assert core.undo("nothing") == []  # free again
 
 
+def test_a_scene_name_that_arrives_after_its_bare_twin_still_takes_it_in(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live)-WEB-2026-GRP", "Artist-Title_Live-WEB-2026-GRP"
+    store.upsert([(bare, "MP3", "GRP", 1797000001, 70, 9, 0, None, "Pop", "ngp:5")], "ngp", "search", twins=False)
+    merged, top = store.merge_twins()
+    assert merged == 0
+    store.upsert([(scene, "MP3", "GRP", 1797000000, None, None, 0, None, None, None)], "olddump", twins=False)
+    merged, top = store.merge_twins(top)  # only the new rows are looked at, the bare one is older
+    assert merged == 1
+    row = db.one("SELECT * FROM pre")
+    assert (row["name"], row["size"], row["genre"]) == (scene, 70, "Pop")
+
+
+def test_a_merged_twin_keeps_the_way_to_its_file_list(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live)-WEB-2026-GRP", "Artist-Title_Live-WEB-2026-GRP"
+    store.upsert([(scene, "MP3", "GRP", 1797000000, None, None, 0, None, None, None)], "ngp", "search", twins=False)
+    store.upsert([(bare, "MP3", "GRP", 1797000001, None, None, 0, None, None, "dump:77")], "olddump", twins=False)
+    store.merge_twins()
+    assert db.one("SELECT name, ext_id FROM pre")[:] == (scene, "dump:77")
+
+
+def test_a_bracketed_pre_with_a_guessed_time_takes_in_no_precise_one(db):
+    from sceneshelf.predb.store import PreStore
+    store = PreStore(db)
+    scene, bare = "Artist-Title_(Live)-WEB-2026-GRP", "Artist-Title_Live-WEB-2026-GRP"
+    store.upsert([(bare, "MP3", "GRP", 1797000001, None, None, 0, None, None, None)], "ngp", "search", twins=False)
+    store.upsert([(scene, "MP3", "GRP", 1797000000, None, None, 0, None, None, None)], "m2v", twins=False)
+    assert store.merge_twins()[0] == 0 and db.scalar("SELECT COUNT(*) FROM pre") == 2
+
+
 def test_a_repair_never_recreates_a_folder_moved_away_meanwhile(tmp_path):
     import pytest
     from sceneshelf.library.safefs import SafetyError

@@ -852,8 +852,10 @@ class SceneShelf:
     def restore_predb_backup(self, path: Path, job: Job | None = None) -> str:
         """Add a PreDB backup's pres, nukes and file lists to the PreDB; nothing is removed."""
         schema = int(self.db.scalar("PRAGMA user_version"))
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
         gained = backups.merge_predb(self.db, path, schema, job.progress if job else None)
-        self.pre.fix_times()  # an older backup brings uncorrected times back
+        self.pre.fix_times()  # an older backup brings uncorrected times back; first, or twins seem hours apart
+        self.merge_pre_twins(top)  # the backup's rows came in without the twin check
         if gained.get("pre_file"):
             self.state_set("files.releases", int(self.db.scalar(
                 "SELECT COUNT(*) FROM (SELECT DISTINCT predb_id FROM pre_file)") or 0))
@@ -1284,8 +1286,7 @@ class SceneShelf:
             self.event("info", "predb", f"continuing the import of {path.name} where it stopped")
         read, added = self.pre.import_old_pres(path, sections, lambda f, m: job.progress(f, m), start, save)
         done()
-        with self.db.tx():
-            self.pre.merge_twins()  # an older list may name pres without their brackets
+        self.merge_pre_twins(0)  # an older list may name pres without their brackets
         message = f"{path.name}: {read:,} music pres read, {added:,} of them were missing and are added"
         self.event("info", "predb", message)
         return message
@@ -1450,16 +1451,28 @@ class SceneShelf:
                        f"{len(changed):,} releases in the library. Check the sorting preview for releases "
                        "that now belong in another folder.")
 
-    def merge_pre_twins(self) -> None:
+    TWIN_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
+
+    def merge_pre_twins(self, since: int | None = None) -> int:
         """Merge pres a pre list named without their brackets into the pre under the scene's name.
-        New pres are matched as they come in; this catches the ones from before, once."""
-        since = int(self.state_get("cleanup.pre_twins_to") or 0)
-        with self.db.tx():
-            merged, top = self.pre.merge_twins(since)
-        self.state_set("cleanup.pre_twins_to", top)
+        New pres are matched as they come in; this catches the ones from before, once, and the ones
+        a bulk import or a PreDB backup brought in (``since``: the highest id before them)."""
+        cursor = int(self.state_get("cleanup.pre_twins_to") or 0)
+        start = cursor if since is None else since
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
+        merged = 0
+        while start < top:
+            end = min(start + self.TWIN_CHUNK, top)
+            with self.db.tx():
+                merged += self.pre.merge_twins(start, end)[0]
+            start = end
+            if end > cursor:
+                cursor = end
+                self.state_set("cleanup.pre_twins_to", cursor)
         if merged:
             self.event("info", "predb", f"Merged {merged:,} pres that a pre list named without their brackets "
                                         "into the pre under the scene's own name.")
+        return merged
 
     def sync_main_genres(self) -> None:
         """Derive every release's main genre (ID3 list) from its exact genre, also after the list or its rules change."""

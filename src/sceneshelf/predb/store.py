@@ -84,6 +84,8 @@ def api_ext_id(ext_id: str | None) -> str | None:
     """predataba.se's API id ('<id>:<hash>'), not a dump row or another site's id."""
     return ext_id if ext_id and ext_id.split(":", 1)[0].isdigit() else None
 Progress = Callable[[float, str], None]
+# Sources that copy the scene's own names: a name without brackets from them is the real one.
+SCENE_NAMED = ("dump", "predatabase", "m2v", "daylist", "nfodbru")
 
 
 @dataclass(slots=True)
@@ -171,34 +173,53 @@ class PreStore:
         """The pre without brackets gives what the other lacks (size, files, genre, nuke) and goes."""
         conn = self.db.connect()
         bare = conn.execute("SELECT * FROM pre WHERE id=?", (bare_id,)).fetchone()
-        keep = conn.execute("SELECT name FROM pre WHERE id=?", (keep_id,)).fetchone()
+        keep = conn.execute("SELECT name, ext_id FROM pre WHERE id=?", (keep_id,)).fetchone()
+        # predataba.se's id leads to the file list and the nuke history: keep it, whichever row had it.
+        ext_id = keep[1]
+        if bare["ext_id"] and (ext_id is None or (self.predb_id(ext_id) is None and self.predb_id(bare["ext_id"]))):
+            ext_id = bare["ext_id"]
         conn.execute(
             "UPDATE pre SET size=COALESCE(size, ?), files=COALESCE(files, ?), nuked=MAX(nuked, ?), "
             "reason=COALESCE(reason, ?), genre_source=CASE WHEN genre IS NULL THEN ? ELSE genre_source END, "
-            "genre=COALESCE(genre, ?) WHERE id=?",
+            "genre=COALESCE(genre, ?), ext_id=? WHERE id=?",
             (bare["size"], bare["files"], bare["nuked"], bare["reason"], bare["genre_source"], bare["genre"],
-             keep_id))
+             ext_id, keep_id))
         conn.execute("DELETE FROM pre WHERE id=?", (bare_id,))
         self._move_wanted(bare["name"], keep[0])
 
-    def merge_twins(self, since_id: int = 0) -> tuple[int, int]:
+    def merge_twins(self, since_id: int = 0, until_id: int | None = None) -> tuple[int, int]:
         """Merge pres that lost their brackets into the pre under the scene's own name.
 
-        Looks at pres without brackets from id ``since_id`` on (sources that copy the scene's names,
-        the dumps and predataba.se, are left out). The pre without brackets gives what the other
-        lacks (size, files, genre) and goes. Returns (merged, highest id looked at).
+        Looks at the pres from id ``since_id`` on: one without brackets that has a twin with them,
+        and one with brackets whose twin without them came earlier (sources that copy the scene's
+        names, the dumps and predataba.se, never count as the one without). The pre without
+        brackets gives what the other lacks (size, files, genre) and goes.
+        ``until_id`` ends the stretch, so a large one can go in several short transactions.
+        Returns (merged, highest id looked at).
         """
         conn = self.db.connect()
-        rows = conn.execute(
-            "SELECT * FROM pre WHERE id > ? AND pretime > 0 AND source NOT IN ('dump', 'predatabase', "
-            "'m2v', 'daylist', 'nfodbru') AND name NOT LIKE '%(%' AND name NOT LIKE '%[%'", (since_id,)).fetchall()
         top = max(since_id, conn.execute("SELECT MAX(id) FROM pre").fetchone()[0] or 0)
+        if until_id is not None:
+            top = min(top, until_id)
         merged = 0
+        rows = conn.execute(
+            f"SELECT * FROM pre WHERE id > ? AND id <= ? AND pretime > 0 AND source NOT IN {SCENE_NAMED} "
+            "AND name NOT LIKE '%(%' AND name NOT LIKE '%[%'", (since_id, top)).fetchall()
         for bare in rows:
             twin = self._twin(bare["name"], bare["pretime"])
             if twin is None or not _BRACKETS.search(twin[1]):
                 continue
             self._absorb(bare["id"], twin[0])
+            merged += 1
+        rows = conn.execute("SELECT id, name, pretime, source FROM pre WHERE id > ? AND id <= ? AND pretime > 0 "
+                            "AND (name LIKE '%(%' OR name LIKE '%[%')", (since_id, top)).fetchall()
+        for keep in rows:
+            if keep["source"] in APPROXIMATE:  # its time is a guess: it must not take in a precise pre
+                continue
+            twin = self._twin(keep["name"], keep["pretime"])
+            if twin is None or _BRACKETS.search(twin[1]) or twin[2] in SCENE_NAMED:
+                continue
+            self._absorb(twin[0], keep["id"])
             merged += 1
         return merged, top
 
