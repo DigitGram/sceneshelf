@@ -34,7 +34,7 @@ from .predb.store import CORRECTED, PreResolver, PreStore, api_ext_id, better_el
 from .scene import genres, srs
 from .scene import names as names_mod
 from .scene import nfo as nfo_mod
-from .settings import Env, Settings, SettingsStore
+from .settings import Env, Settings, SettingsStore, folder_problem
 from .sources import nfodbru
 from .sources import http
 from .sources.nfodbru import NfodbRu
@@ -769,14 +769,38 @@ class SceneShelf:
         schema = int(self.db.scalar("PRAGMA user_version"))
         info, conn = backups.open_backup(data, schema)
         try:
+            theirs = backups.backup_settings(conn)
+            library, inbox, srr = theirs.get("library_paths") or [], theirs.get("inbox_paths") or [], \
+                theirs.get("srr_folder") or ""
+            if not (isinstance(library, list) and isinstance(inbox, list) and isinstance(srr, str)
+                    and all(isinstance(p, str) for p in library + inbox)):
+                raise backups.BackupError("the folder settings in this backup cannot be read")
+            problem = folder_problem(library, inbox, self.env.config_dir, srr, need_library=False)
+            if problem:
+                raise backups.BackupError(f"the folders in this backup are not safe to use: {problem}")
             busy = [k for k in self.jobs.running() if k not in BULK_KINDS]
             if busy:
                 raise backups.BackupError(f"wait until these tasks are done: {', '.join(busy)}")
-            before = self.create_backup("before-restore")
-            restored = backups.restore(self.db, conn)
+            epoch = self.settings.auth_epoch
+            try:
+                with self.moving_files(self.PAGE_WAIT):
+                    before = self.create_backup("before-restore")
+                    restored = backups.restore(self.db, conn)
+            except FilesBusy as exc:
+                raise backups.BackupError(str(exc).rstrip(".")) from exc
         finally:
             conn.close()
         self.settings_store.reload()  # the restored settings apply at once
+        # Logins a password change ended stay ended, whatever the backup's state was.
+        self.settings_store.save({"auth_epoch": max(epoch, self.settings.auth_epoch) + 1})
+        # The library's pre times come back as they were in the backup: corrected or not, as its
+        # state says, so the time fix runs again on exactly what it had not fixed then.
+        fixed_from = theirs["_state"].get("cleanup.fix_dump_times")
+        if fixed_from is None:
+            self.db.execute("DELETE FROM settings WHERE key='_state.cleanup.fix_dump_times'")
+        else:
+            self.state_set("cleanup.fix_dump_times", fixed_from)
+        self.fix_dump_times()
         when = self.local_time(info["created"]).strftime("%Y-%m-%d %H:%M")
         saved = before.split(":")[0]
         self.event("info", "backup", f"restored the backup from {when}: {restored.get('releases', 0):,} releases; "

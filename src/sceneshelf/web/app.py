@@ -43,7 +43,7 @@ from ..sources.http import redact
 from ..sources import artistinfo
 from ..sources import discover as disc
 from ..sources import dumps as dump_files
-from ..settings import FIELD_TYPES, SECRET_FIELDS
+from ..settings import FIELD_TYPES, SECRET_FIELDS, folder_problem
 from . import auth
 
 HERE = Path(__file__).parent
@@ -1261,6 +1261,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, core.restore_backup(data))
         except backups.BackupError as exc:
             flash(request, f"Nothing restored: {exc}.", "error")
+        else:
+            log_in(request, core.settings.auth_username)  # the restore ended every login but this one
         return back(request)
 
     @app.post("/backups/{name}/restore")
@@ -1276,7 +1278,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if len(data) > backups.MAX_UPLOAD:
             flash(request, "Nothing restored: the file is far too large for a SceneShelf backup.", "error")
             return back(request)
-        return restore(request, data)
+        return await run_in_threadpool(restore, request, data)  # it may wait for a sort: not on the event loop
 
     # -- PreDB backups ---------------------------------------------------------------------
     PREDB_UPLOAD_MAX = 16 * 1024 ** 3
@@ -1560,40 +1562,3 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return Response(status_code=204)
 
     return app
-
-
-def folder_problem(library: list[str], inbox: list[str], config_dir: Path, srr_folder: str = "") -> str | None:
-    """Folder settings that could make SceneShelf touch the wrong files."""
-    def real(path: str) -> Path:
-        return Path(os.path.realpath(path))
-
-    if not library:
-        return "Set at least one library folder."
-    config = real(str(config_dir))
-    for path in library + inbox:
-        if not path.startswith("/"):
-            return f"{path}: use the full path inside the container, e.g. /data/music."
-        if real(path) == Path("/"):
-            return "The whole disk (/) cannot be a library or download folder."
-        if real(path) == config or config in real(path).parents or real(path) in config.parents:
-            return f"{path} overlaps SceneShelf's own config folder."
-    for a in library:
-        for b in inbox:
-            ra, rb = real(a), real(b)
-            if ra == rb or ra in rb.parents or rb in ra.parents:
-                return f"The library ({a}) and the download folder ({b}) must not contain each other."
-    for i, a in enumerate(library):
-        for b in library[i + 1:]:
-            ra, rb = real(a), real(b)
-            if ra == rb or ra in rb.parents or rb in ra.parents:
-                return f"The library folders {a} and {b} contain each other."
-    if srr_folder.strip():
-        folder = srr_folder.strip()
-        if not folder.startswith("/"):
-            return f"{folder}: use the full path inside the container, e.g. /data/srr."
-        if real(folder) == Path("/"):
-            return "The whole disk (/) cannot be the SRR folder."
-        for path in library + inbox:
-            if real(path) == real(folder) or real(path) in real(folder).parents or real(folder) in real(path).parents:
-                return f"The SRR folder must not be inside or around {path}: a scan would take it for releases."
-    return None

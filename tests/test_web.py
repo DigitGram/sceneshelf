@@ -829,6 +829,42 @@ def test_sceneshelf_works_behind_a_proxy_at_a_path(tmp_path, release):
     assert c.get(f"/shelf/api/v1/status?apikey={core.settings.api_key}").status_code == 200
 
 
+def test_a_restore_keeps_the_journal_redoes_the_time_fix_and_refuses_unsafe_folders(client, release):
+    import io
+    from sceneshelf.predb import timefix
+    core = client.core
+    core.settings_store.save({"library_paths": [str(release.parent)]})
+    when = (timefix.FIRST + timefix.LAST) // 2
+    core.db.execute("UPDATE releases SET pretime=?, pretime_source='predatabase'", (when,))
+    core.db.execute("DELETE FROM settings WHERE key='_state.cleanup.fix_dump_times'")  # a backup from before the fix
+    core.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES('old','move','/a','/b',NULL,1)")
+    core.create_backup()
+    (name,) = [b["name"] for b in core.backups()]
+    data = (core.env.db_backup_dir / name).read_bytes()
+    core.fix_dump_times()
+    fixed = core.db.scalar("SELECT pretime FROM releases")
+    assert fixed != when
+    core.db.execute("DELETE FROM journal")  # undone since
+
+    r = client.post("/backups/upload", files={"file": ("b.zip", data, "application/zip")}, follow_redirects=True)
+    assert "Restored the backup" in r.text
+    assert core.db.scalar("SELECT COUNT(*) FROM journal") == 0  # nothing to undo twice
+    assert core.db.scalar("SELECT pretime FROM releases") == fixed  # corrected again, exactly once
+
+    # a backup whose folders overlap the config folder is refused
+    good = core.settings.library_paths
+    core.settings_store.save({"library_paths": [str(core.env.config_dir)]})  # only possible by hand
+    known = {b["name"] for b in core.backups()}
+    core.create_backup()
+    (bad,) = [b["name"] for b in core.backups() if b["name"] not in known]
+    core.settings_store.save({"library_paths": good})
+    out = io.BytesIO((core.env.db_backup_dir / bad).read_bytes())
+    r = client.post("/backups/upload", files={"file": ("bad.zip", out.getvalue(), "application/zip")},
+                    follow_redirects=True)
+    assert "not safe to use" in r.text
+    assert core.settings.library_paths == [str(release.parent)]
+
+
 def test_a_real_server_believes_only_its_trusted_proxy(client, tmp_path):
     import socket
     import threading
@@ -865,6 +901,34 @@ def test_a_real_server_believes_only_its_trusted_proxy(client, tmp_path):
     finally:
         server.should_exit = True
         thread.join(5)
+
+
+def test_a_restore_waits_for_a_sort_and_keeps_ended_logins_ended(client):
+    import threading
+    core = client.core
+    core.create_backup()
+    (name,) = [b["name"] for b in core.backups()]
+    core.PAGE_WAIT = 0.2
+    holding, done = threading.Event(), threading.Event()
+
+    def sort():
+        with core.moving_files():
+            holding.set()
+            done.wait(5)
+    worker = threading.Thread(target=sort)
+    worker.start()
+    holding.wait(5)
+    try:
+        r = client.post(f"/backups/{name}/restore", follow_redirects=True)
+        assert r.status_code == 200 and "Nothing restored" in r.text and "moving files" in r.text
+    finally:
+        done.set()
+        worker.join()
+    before = core.settings.auth_epoch
+    r = client.post(f"/backups/{name}/restore", follow_redirects=True)
+    assert "Restored the backup" in r.text
+    assert core.settings.auth_epoch > before  # a stolen cookie from before the backup stays useless
+    assert client.get("/library", follow_redirects=False).status_code == 200  # this browser stays in
 
 
 def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):

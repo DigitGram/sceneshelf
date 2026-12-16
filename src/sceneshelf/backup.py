@@ -30,7 +30,9 @@ DB_NAME = "sceneshelf.db"
 MANIFEST = "manifest.json"
 MAX_UPLOAD = 512 * 1024 * 1024  # a backup without the PreDB stays far below this
 # Not backed up: the PreDB (re-imported), caches that refill themselves, and running jobs.
-SKIPPED = {"discover_cache", "discover_cover", "jobs"}
+# The journal stays as it is: it records what really happened on disk since, and a restored one
+# would offer to undo runs that were undone already.
+SKIPPED = {"discover_cache", "discover_cover", "jobs", "journal"}
 STATE_PREFIX = "_state."  # sync cursors, last runs, the session secret: they belong to this install
 
 
@@ -120,6 +122,21 @@ def open_backup(data: bytes, current_schema: int) -> tuple[dict, sqlite3.Connect
         conn.close()
         raise BackupError(f"the database in the backup cannot be read: {exc}") from exc
     return info, conn
+
+
+def backup_settings(backup: sqlite3.Connection) -> dict:
+    """The settings stored in a backup, and its install state under the key ``_state``."""
+    out: dict = {"_state": {}}
+    for key, value in backup.execute("SELECT key, value FROM settings"):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            continue
+        if key.startswith(STATE_PREFIX):
+            out["_state"][key[len(STATE_PREFIX):]] = value
+        else:
+            out[key] = value
+    return out
 
 
 def restore(db: Database, backup: sqlite3.Connection) -> dict[str, int]:

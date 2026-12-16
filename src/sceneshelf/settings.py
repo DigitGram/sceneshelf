@@ -201,3 +201,41 @@ class SettingsStore:
         for key in SECRET_FIELDS:
             data[key] = bool(data[key])
         return data
+
+
+def folder_problem(library: list[str], inbox: list[str], config_dir: Path, srr_folder: str = "",
+                   need_library: bool = True) -> str | None:
+    """Folder settings that could make SceneShelf touch the wrong files."""
+    def real(path: str) -> Path:
+        return Path(os.path.realpath(path))
+
+    if not library and need_library:
+        return "Set at least one library folder."
+    config = real(str(config_dir))
+    for path in library + inbox:
+        if not path.startswith("/"):
+            return f"{path}: use the full path inside the container, e.g. /data/music."
+        if real(path) == Path("/"):
+            return "The whole disk (/) cannot be a library or download folder."
+        if real(path) == config or config in real(path).parents or real(path) in config.parents:
+            return f"{path} overlaps SceneShelf's own config folder."
+    for a in library:
+        for b in inbox:
+            ra, rb = real(a), real(b)
+            if ra == rb or ra in rb.parents or rb in ra.parents:
+                return f"The library ({a}) and the download folder ({b}) must not contain each other."
+    for i, a in enumerate(library):
+        for b in library[i + 1:]:
+            ra, rb = real(a), real(b)
+            if ra == rb or ra in rb.parents or rb in ra.parents:
+                return f"The library folders {a} and {b} contain each other."
+    if srr_folder.strip():
+        folder = srr_folder.strip()
+        if not folder.startswith("/"):
+            return f"{folder}: use the full path inside the container, e.g. /data/srr."
+        if real(folder) == Path("/"):
+            return "The whole disk (/) cannot be the SRR folder."
+        for path in library + inbox:
+            if real(path) == real(folder) or real(path) in real(folder).parents or real(folder) in real(path).parents:
+                return f"The SRR folder must not be inside or around {path}: a scan would take it for releases."
+    return None
