@@ -232,7 +232,7 @@ Everything is set in the web interface and stored in `config/sceneshelf.db`. Env
 | `UMASK` | `002` | Permission mask for new files and folders. |
 | `SCENESHELF_PORT` | `7979` | Port of the web interface. |
 | `SCENESHELF_BASE_URL` | | Path prefix behind a reverse proxy, e.g. `/sceneshelf`. |
-| `SCENESHELF_TRUSTED_PROXIES` | | IP addresses of your reverse proxies, comma-separated (`*` is ignored). Only their `X-Forwarded-For` is believed; without it, a request through a proxy never counts as local for **No login from the local network**. |
+| `SCENESHELF_TRUSTED_PROXIES` | | IP addresses or ranges (`172.18.0.0/16`) of your reverse proxies, comma-separated (`*` is ignored). Only their `X-Forwarded-For` is believed; without it, a request through a proxy never counts as local for **No login from the local network**. Neither does a request from the proxy itself that has no `X-Forwarded-For`. |
 | `SCENESHELF_FORCE_POLLING` | | `1` to watch the inbox by polling. |
 | `SCENESHELF_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 

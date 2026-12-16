@@ -808,6 +808,44 @@ def test_uploads_are_limited_while_they_arrive_and_zip_bombs_refused(client, tmp
         raise AssertionError("an oversized member must be refused")
 
 
+def test_a_real_server_believes_only_its_trusted_proxy(client, tmp_path):
+    import socket
+    import threading
+    import time as _time
+    import httpx
+    import uvicorn
+    from dataclasses import replace
+    from sceneshelf.__main__ import server_options
+    from sceneshelf.web.app import create_app
+    core = client.core
+    core.settings_store.save({"auth_disabled_for_local": True})
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    core.env = replace(core.env, host="127.0.0.1", port=port, trusted_proxies="127.0.0.1")
+    server = uvicorn.Server(uvicorn.Config(create_app(core), **server_options(core.env)))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        while not server.started:
+            _time.sleep(0.02)
+        url = f"http://127.0.0.1:{port}/library"
+        get = lambda **headers: httpx.get(url, headers=headers, follow_redirects=False).status_code
+        assert get(**{"X-Forwarded-For": "192.168.1.20"}) == 200  # a LAN client behind the trusted proxy
+        assert get(**{"X-Forwarded-For": "93.184.216.34"}) == 303  # someone from outside
+        assert get() == 303  # the proxy sent no X-Forwarded-For: who is behind it is unknown
+        r = httpx.post(f"http://127.0.0.1:{port}/login", data={"username": "u", "password": "password-123"},
+                       headers={"X-Forwarded-For": "93.184.216.34", "X-Forwarded-Proto": "https",
+                                "Origin": f"https://127.0.0.1:{port}"}, follow_redirects=False)
+        assert r.status_code == 303 and "secure" in r.headers["set-cookie"].lower()
+        r = httpx.post(f"http://127.0.0.1:{port}/login", data={"username": "u", "password": "password-123"},
+                       headers={"Origin": f"http://127.0.0.1:{port}"}, follow_redirects=False)
+        assert "secure" not in r.headers["set-cookie"].lower()  # plain HTTP on the LAN keeps working
+    finally:
+        server.should_exit = True
+        thread.join(5)
+
+
 def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):
     from sceneshelf.library.safefs import save_under_a_free_name
     folder = client.core.env.db_backup_dir

@@ -6,6 +6,7 @@ import asyncio
 import calendar
 import hashlib
 import hmac
+import ipaddress
 import json
 import math
 import os
@@ -81,6 +82,23 @@ def _host_port(value: str, default: int | None) -> tuple[str | None, int | None]
     except ValueError:
         return None, None
     return parts.hostname, port or default
+
+
+def from_trusted_proxy(host: str, trusted: str) -> bool:
+    """The address is one of SCENESHELF_TRUSTED_PROXIES: an address or a range such as 172.18.0.0/16."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    for entry in (p.strip() for p in trusted.split(",") if p.strip()):
+        try:
+            if address in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 class SecureCookie:
@@ -330,6 +348,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if not core.settings.auth_disabled_for_local or not request.client:
             return False
         if not core.env.trusted_proxies and any(h in request.headers for h in FORWARD_HEADERS):
+            return False
+        if from_trusted_proxy(request.client.host, core.env.trusted_proxies):
+            # The address is still the proxy's own: it sent no X-Forwarded-For, so who is behind it is unknown.
             return False
         return auth.is_local(request.client.host)
 
