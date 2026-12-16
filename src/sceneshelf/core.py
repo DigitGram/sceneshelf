@@ -25,7 +25,7 @@ from . import backup as backups
 from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
 from .library.health import CheckResult, HealthChecker
-from .library.safefs import SafeFS, SafetyError, replace_own_file
+from .library.safefs import SafeFS, SafetyError, replace_own_file, save_under_a_free_name
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from .predb import timefix
@@ -56,6 +56,11 @@ class SceneShelf:
         self.env.config_dir.mkdir(parents=True, exist_ok=True)
         for folder in (self.env.srr_dir, self.env.backup_dir, self.env.export_dir, self.env.db_backup_dir):
             folder.mkdir(parents=True, exist_ok=True)
+        # The database and its backups hold API keys, passwords and the login: for SceneShelf's user only.
+        try:
+            self.env.db_backup_dir.chmod(0o700)
+        except OSError:
+            pass
         self.db = Database(self.env.db_path)
         self.settings_store = SettingsStore(self.db)
         self.jobs = JobRunner(self.db)
@@ -698,7 +703,12 @@ class SceneShelf:
         created = self.local_time(info["created"])
         name = (f"sceneshelf-daily-{created.strftime('%a').lower()}.zip" if kind == "daily"
                 else f"sceneshelf-{kind}-{created.strftime('%Y%m%d-%H%M%S')}.zip")
-        (self.env.db_backup_dir / name).write_bytes(data)
+        if kind == "daily":  # one per weekday: last week's is replaced, but only by a complete file
+            replace_own_file(self.env.db_backup_dir / name, lambda handle: handle.write(data))
+        else:  # two in the same second keep both
+            stem = name.removesuffix(".zip")
+            name = save_under_a_free_name(data, self.env.db_backup_dir,
+                                          [name, *(f"{stem}-{n}.zip" for n in range(2, 100))])
         releases = info["tables"].get("releases", 0)
         self.event("info", "backup", f"backup {name} written: {releases:,} releases, {len(data) / 1e6:.1f} MB")
         return f"{name}: {releases:,} releases, {len(data) / 1e6:.1f} MB"

@@ -29,7 +29,7 @@ import time
 import uuid
 import zlib
 from pathlib import Path
-from typing import BinaryIO, Callable
+from typing import BinaryIO, Callable, Iterable
 
 log = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def save_new_file(source, target: Path) -> int:
     if target.exists():
         raise FileExistsError(f"{target.name} is already there")
     part = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
-    with open(part, "xb") as handle:
+    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
         shutil.copyfileobj(source, handle, 1024 * 1024)
         handle.flush()
         os.fsync(handle.fileno())
@@ -77,6 +77,26 @@ def save_new_file(source, target: Path) -> int:
     return size
 
 
+def save_under_a_free_name(data: bytes, folder: Path, names: Iterable[str]) -> str:
+    """Write one of SceneShelf's own files in /config (a backup) under the first of ``names`` that is free.
+
+    The data goes into a temporary file of its own first, and the kernel decides which name is free,
+    so two backups made at the same moment never mix or replace each other. Returns the name used.
+    """
+    part = folder / f".{uuid.uuid4().hex}.part"
+    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    for name in names:
+        try:
+            rename_noreplace(part, folder / name)
+            return name
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free name for {part.name}; it stays as it is")
+
+
 def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
     """Write one of SceneShelf's own files in /config (a PreDB backup slot) in full, then swap it in.
 
@@ -84,10 +104,12 @@ def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
     ``write`` fills ``<target>.part``; the old file stays untouched until the new one
     is complete and synced, so a failed or stopped backup never costs the last good one.
     The fixed ``.part`` name means a failed attempt leaves one stale file, not one per try.
+    Backups hold API keys and the login, so only SceneShelf's own user may read them (0600).
     Returns the size of the new file.
     """
     part = target.with_name(target.name + ".part")
-    with open(part, "wb") as handle:
+    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as handle:
+        os.fchmod(handle.fileno(), 0o600)  # a stale .part may be older and wider
         write(handle)
         handle.flush()
         os.fsync(handle.fileno())

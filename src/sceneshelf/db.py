@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -221,6 +222,12 @@ class Database:
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA foreign_keys=ON")
             self._local.conn = conn
+            # Keys, passwords and the login are in here: readable by SceneShelf's user only.
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    os.chmod(f"{self.path}{suffix}", 0o600)
+                except OSError:
+                    pass
         return conn
 
     @contextmanager

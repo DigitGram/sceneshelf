@@ -478,3 +478,18 @@ def test_a_crash_while_hardlinking_leaves_no_half_release(tmp_path):
     assert not stage.exists() and list((lib / TRASH_DIR).rglob("01-half.mp3"))
     for p in src.iterdir():  # every source file is linked into the release, nothing was copied or lost
         assert p.stat().st_ino == (dst / p.name).stat().st_ino
+
+
+def test_secrets_are_for_sceneshelfs_user_only(tmp_path):
+    import stat
+    from sceneshelf.core import SceneShelf
+    from sceneshelf.settings import Env
+    core = SceneShelf(Env(config_dir=tmp_path / "config"))
+    core.settings_store.save({"api_key": "k" * 32})
+    mode = lambda p: stat.S_IMODE(p.stat().st_mode)
+    assert mode(core.env.db_path) == 0o600 and mode(core.env.db_backup_dir) == 0o700
+    core.create_backup()
+    (backup,) = core.env.db_backup_dir.glob("sceneshelf-manual-*.zip")
+    assert mode(backup) == 0o600 and not list(core.env.db_backup_dir.glob("*.part"))
+
+

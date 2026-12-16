@@ -768,3 +768,12 @@ def test_same_site_check_and_redaction_cover_proxies_and_other_key_shapes(client
         assert "SECRET" not in redact(secret), secret
     record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed for https://i/api?apikey=SECRET6", None, None)
     assert "SECRET6" not in RedactingFormatter("%(message)s").format(record)
+def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):
+    from sceneshelf.library.safefs import save_under_a_free_name
+    folder = client.core.env.db_backup_dir
+    names = ["b.zip", "b-2.zip", "b-3.zip"]
+    assert save_under_a_free_name(b"one", folder, names) == "b.zip"
+    assert save_under_a_free_name(b"two", folder, names) == "b-2.zip"
+    assert (folder / "b.zip").read_bytes() == b"one" and not list(folder.glob(".*.part"))
+
+
