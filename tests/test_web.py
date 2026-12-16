@@ -1014,7 +1014,7 @@ def test_stored_genres_are_repaired_once_and_listed_once(client):
     assert (rows[3]["genre_source"], rows[3]["nfo_tried"]) == (None, 0)  # nothing left of it: its NFO is read again
     assert tuple(core.db.one("SELECT genre, genre_exact FROM releases")) == ("Rap", "Rap")
     assert core.repair_genres().startswith("0 ")
-    assert core.state_get("cleanup.genre_spellings")
+    assert core.state_get("cleanup.genre_spellings_2")
     core.ensure_genres_repaired()
     assert not core.jobs.busy("genre-repair")
 

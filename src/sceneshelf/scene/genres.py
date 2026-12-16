@@ -41,6 +41,9 @@ ALIASES = {
     "a capella": "a cappella",
     "acapella": "a cappella",
     "acappella": "a cappella",
+    "progessive": "progressive",
+    "psychadelic": "psychedelic",
+    "trash metal": "thrash metal",
 }
 UPPER_WORDS = {"ebm", "idm", "uk", "us", "nwobhm", "dj", "r&b", "aor", "nsbm", "rac", "edm", "lo-fi"}
 SMALL_WORDS = {"and", "n", "of", "the", "in"}
@@ -119,6 +122,7 @@ def _repair(raw: str) -> str:
     text = re.sub(rf"^\s*(?:[{art}]+[\s|\[\]{{}}]+)+", "", text)
     text = re.sub(rf"^\s*[{re.escape(_ART_NEVER_A_START)}]+(?=[A-Za-z])", "", text)
     text = re.sub(r"^[\s|\[\]{}]*(?:\w{1,2}\s*\.{3,}:?)?[\s|\[\]{}]*", "", text)  # "N......: Techno", "[Rock]"
+    text = re.sub(r"^\s*oo\s+(?=\w)", "", text, flags=re.I)  # a frame of "oOo" around the line
     # What follows a genre on the same line: "Trance ]|[ Encode:........ Team".
     return re.split(r"\s*[\[\]{}]|\.{3,}|\s+(?:\S{1,4}\s+)?encode\b", text, flags=re.I)[0]
 

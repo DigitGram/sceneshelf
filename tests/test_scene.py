@@ -253,3 +253,11 @@ def test_genre_families():
     assert genres.family("Noise") == "Noise" and genres.family("Oi") == "Punk"  # "noise" has an "oi" in it
     assert genres.family("Graphics") == "Other" and genres.family("Rap") == "Hip-Hop"
     assert genres.family("Dance Hall") == "Reggae" and genres.family("Dance") == "Electronic"
+
+
+@pytest.mark.parametrize("stored,clean", [
+    ("Progessive Rock", "Progressive Rock"), ("Trash Metal", "Thrash Metal"), ("Psychadelic", "Psychedelic"),
+    ("Oo Drum & Bass", "Drum & Bass"), ("Oi", "Oi"),
+])
+def test_common_genre_typos(stored, clean):
+    assert genres.normalize(stored) == clean

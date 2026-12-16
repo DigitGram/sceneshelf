@@ -1456,7 +1456,7 @@ class SceneShelf:
 
     def ensure_genres_repaired(self) -> None:
         """Once, in the background: clean the stored genres the way NFOs are read now."""
-        if not self.state_get("cleanup.genre_spellings") and not self.jobs.busy("genre-repair"):
+        if not self.state_get("cleanup.genre_spellings_2") and not self.jobs.busy("genre-repair"):
             self.jobs.submit("genre-repair", "Clean up genre spellings", self.repair_genres)
 
     def repair_genres(self, job: Job | None = None) -> str:
@@ -1491,7 +1491,7 @@ class SceneShelf:
                         cursor = conn.execute(f"UPDATE {table} SET {column}=? WHERE {column}=?", (new, old))
                     changed += cursor.rowcount
         self.sync_main_genres()
-        self.state_set("cleanup.genre_spellings", True)
+        self.state_set("cleanup.genre_spellings_2", True)
         return f"{changed:,} pres and releases with a cleaner genre"
 
     def retry_nfo_genres(self) -> None:
