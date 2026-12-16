@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from urllib.parse import urlsplit
@@ -56,3 +57,17 @@ class PacedClient(httpx.Client):
 def client(**kwargs) -> httpx.Client:
     headers = {"User-Agent": USER_AGENT, **kwargs.pop("headers", {})}
     return PacedClient(headers=headers, timeout=kwargs.pop("timeout", 30.0), follow_redirects=True, **kwargs)
+
+
+# Keys in addresses, such as an indexer's ?apikey= or an NZB link's &r=. An error such as httpx's
+# "Client error '401' for url ..." carries them, and they must not reach events, logs or backups.
+_SECRET_PARAM = re.compile(r"(?i)((?:[?&;]|%26|%3F)(?:apikey|api_key|api-key|token|key|password|pass|passkey|r)"
+                           r"(?:=|%3D))[^&\s'\"<>%]+")
+_USERINFO = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/@\s'\"<>]+@")  # http://user:password@host
+_PATH_LOGIN = re.compile(r"(?i)(://[^/\s'\"<>]+/)[^/:@\s'\"<>]+:[^/@\s'\"<>]+(/(?:json|xml)rpc)")  # NZBGet's /user:pass/jsonrpc
+
+
+def redact(text: str) -> str:
+    text = _USERINFO.sub(r"\1•••@", text)
+    text = _PATH_LOGIN.sub(r"\1•••\2", text)
+    return _SECRET_PARAM.sub(r"\1•••", text)

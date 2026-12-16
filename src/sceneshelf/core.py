@@ -35,6 +35,7 @@ from .scene import names as names_mod
 from .scene import nfo as nfo_mod
 from .settings import Env, Settings, SettingsStore
 from .sources import nfodbru
+from .sources import http
 from .sources.nfodbru import NfodbRu
 from .sources.m2v import M2v
 from .sources.ngp import Ngp, NgpError
@@ -70,6 +71,7 @@ class SceneShelf:
         return self.settings_store.get()
 
     def event(self, level: str, area: str, message: str, release: str | None = None) -> None:
+        message = http.redact(message)
         self.db.execute("INSERT INTO events(ts, level, area, message, release) VALUES(?,?,?,?,?)",
                         (int(time.time()), level, area, message[:500], release))
         getattr(log, "warning" if level == "warn" else level if level in ("info", "error") else "info")(
@@ -414,7 +416,7 @@ class SceneShelf:
                 self.check_release(row["id"])
             except Exception as exc:
                 self.db.execute("UPDATE releases SET status='error', status_detail=? WHERE id=?",
-                                (str(exc)[:300], row["id"]))
+                                (http.redact(str(exc))[:300], row["id"]))
                 self.event("error", "health", f"check failed: {exc}", row["name"])
         return f"checked {len(rows)} releases"
 
@@ -988,7 +990,7 @@ class SceneShelf:
                 done += self._check_request(req, network) == "done"
             except Exception as exc:  # one request must never stop the others
                 log.exception("request %s", req.id)
-                reqs.update(self.db, req.id, note=f"error: {exc}")
+                reqs.update(self.db, req.id, note=http.redact(f"error: {exc}"))
                 self.event("error", "requests", f"{req.artist} - {req.album or 'next album'}: {exc}")
         return f"{len(open_)} open request{'s' if len(open_) != 1 else ''} looked at, {done} done"
 

@@ -722,3 +722,33 @@ def test_autobrr_waits_for_the_genre(client, monkeypatch):
     other = "Other_Band-Schlager-WEB-2026-GRP"
     core.pre.upsert([(other, "MP3", "GRP", 1797400000, None, None, 0, None, "Pop", None)], "ngp", "search")
     assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 403
+
+
+def test_keys_in_addresses_never_reach_messages(client):
+    from sceneshelf.sources.http import redact
+    url = "https://indexer.example/api?t=search&q=x&apikey=SECRET1&cat=3000"
+    assert redact(f"Client error '401 Unauthorized' for url '{url}'") == \
+        "Client error '401 Unauthorized' for url 'https://indexer.example/api?t=search&q=x&apikey=•••&cat=3000'"
+    assert "SECRET2" not in redact("https://nzb.example/getnzb/1.nzb?i=7&r=SECRET2")
+    assert redact("the release Key=Value-WEB-2023 is fine") == "the release Key=Value-WEB-2023 is fine"
+    client.core.event("error", "usenet", f"search failed: {url}")
+    assert "SECRET1" not in client.get("/activity").text
+    assert "SECRET1" not in client.core.db.scalar("SELECT group_concat(message) FROM events")
+
+
+def test_same_site_check_and_redaction_cover_proxies_and_other_key_shapes(client):
+    from sceneshelf.__main__ import RedactingFormatter
+    from sceneshelf.sources.http import redact
+    import logging
+    data = {"has_discover": "1"}
+    ok = lambda headers: client.post("/settings", data=data, headers=headers, follow_redirects=False).status_code == 303
+    assert ok({"Origin": "https://testserver", "Host": "testserver:443"})  # a default port on one side only
+    assert ok({"Origin": "https://shelf.lan:8443", "Host": "sceneshelf:7979", "X-Forwarded-Host": "shelf.lan"})
+    assert ok({"Origin": "https://shelf.lan", "Host": "sceneshelf:7979", "Forwarded": 'for=10.0.0.2;host="shelf.lan";proto=https'})
+    assert not ok({"Origin": "https://evil.example", "Host": "sceneshelf:7979", "X-Forwarded-Host": "shelf.lan"})
+    assert client.get("/api/v1/health?apikey=%C3%BC").status_code == 200  # a key that is no ASCII is no 500
+    for secret in ["http://user:SECRET3@rtorrent/RPC2", "http://nzbget:6789/admin:SECRET4/jsonrpc",
+                   "https://x/getnzb?id=1%26apikey%3DSECRET5%26t=get"]:
+        assert "SECRET" not in redact(secret), secret
+    record = logging.LogRecord("x", logging.ERROR, __file__, 1, "failed for https://i/api?apikey=SECRET6", None, None)
+    assert "SECRET6" not in RedactingFormatter("%(message)s").format(record)

@@ -11,12 +11,21 @@ from . import __version__
 from .core import SceneShelf
 from .scheduler import Scheduler
 from .settings import Env
+from .sources.http import redact
 from .web.app import create_app
 
 
+class RedactingFormatter(logging.Formatter):
+    """Log lines without the keys some addresses carry (an error names the URL it failed on)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
+
+
 def main() -> None:
-    logging.basicConfig(level=os.environ.get("SCENESHELF_LOG_LEVEL", "INFO").upper(),
-                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    logging.basicConfig(level=os.environ.get("SCENESHELF_LOG_LEVEL", "INFO").upper())
+    for handler in logging.getLogger().handlers:
+        handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
     env = Env()
     core = SceneShelf(env)
     core.jobs.start()
@@ -36,7 +45,8 @@ def main() -> None:
                                      env.config_dir)
     # Forwarded headers only from the proxies named in SCENESHELF_TRUSTED_PROXIES: anyone else could
     # claim to be 127.0.0.1 and pass "No login from the local network".
-    uvicorn.run(app, host=env.host, port=env.port, root_path=env.base_url, log_level="warning",
+    # log_config=None: uvicorn's loggers write through the redacting root handler above.
+    uvicorn.run(app, host=env.host, port=env.port, root_path=env.base_url, log_level="warning", log_config=None,
                 proxy_headers=bool(env.trusted_proxies), forwarded_allow_ips=env.trusted_proxies or None)
 
 

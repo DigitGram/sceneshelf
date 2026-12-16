@@ -38,6 +38,7 @@ from ..predb import browse
 from ..predb.missing import export_csv, export_text
 from ..predb.store import uncertain_hours, uncertain_reason
 from ..scene import genres, names
+from ..sources.http import redact
 from ..sources import artistinfo
 from ..sources import discover as disc
 from ..sources import dumps as dump_files
@@ -219,7 +220,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                                                           "username": core.settings.auth_username, **ctx})
 
     def flash(request: Request, message: str, kind: str = "ok") -> None:
-        request.session["flash"] = {"message": message, "kind": kind}
+        request.session["flash"] = {"message": redact(message), "kind": kind}
 
     def back(request: Request, default: str = "/") -> RedirectResponse:
         referer = request.headers.get("referer")

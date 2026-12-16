@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .db import Database
+from .sources.http import redact
 
 log = logging.getLogger(__name__)
 
@@ -127,12 +128,12 @@ class JobRunner:
             except Cancelled:
                 self._finish(job, "cancelled", "cancelled")
             except Exception as exc:  # report, keep the worker alive
-                log.error("job %s failed: %s\n%s", job.title, exc, traceback.format_exc())
+                log.error("job %s failed: %s\n%s", job.title, exc, traceback.format_exc())  # redacted by the log format
                 self._finish(job, "failed", f"{type(exc).__name__}: {exc}")
 
     def _finish(self, job: Job, state: str, message: str) -> None:
         self.db.execute("UPDATE jobs SET state=?, message=?, progress=CASE WHEN ?='done' THEN 1 ELSE progress END, "
-                        "finished_at=? WHERE id=?", (state, message[:300], state, int(time.time()), job.id))
+                        "finished_at=? WHERE id=?", (state, redact(message)[:300], state, int(time.time()), job.id))
         with self._lock:
             for key, active in list(self._active.items()):
                 if active is job:
