@@ -787,6 +787,27 @@ def test_a_new_password_needs_the_current_one_and_ends_other_logins(client):
     assert client.core.settings.auth_epoch == 1  # never set from a form
 
 
+def test_uploads_are_limited_while_they_arrive_and_zip_bombs_refused(client, tmp_path):
+    import io
+    import zipfile
+    from sceneshelf import backup as backups
+
+    def chunks():  # no Content-Length: the body comes in pieces
+        for _ in range(20):
+            yield b"x" * (1024 * 1024)
+    r = client.post("/settings", content=chunks(), headers={"Content-Type": "application/x-www-form-urlencoded"})
+    assert r.status_code == 413
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(backups.MANIFEST, b" " * (20 * 1024 ** 2))  # 20 MB of spaces pack into a few KB
+    try:
+        backups.manifest(bomb.getvalue())
+    except backups.BackupError as exc:
+        assert "unpack" in str(exc)
+    else:
+        raise AssertionError("an oversized member must be refused")
+
+
 def test_two_backups_at_the_same_moment_keep_both(client, monkeypatch):
     from sceneshelf.library.safefs import save_under_a_free_name
     folder = client.core.env.db_backup_dir

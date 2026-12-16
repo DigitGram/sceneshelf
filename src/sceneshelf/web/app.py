@@ -83,6 +83,49 @@ def _host_port(value: str, default: int | None) -> tuple[str | None, int | None]
     return parts.hostname, port or default
 
 
+class BodyLimit:
+    """Refuse a request body above its route's limit while it arrives (413).
+
+    Content-Length cannot be trusted: a chunked upload has none, and Starlette spools every
+    upload to disk, so without this a client could fill the config disk.
+    """
+
+    def __init__(self, app, limits: dict[str, int], default: int = 16 * 1024 ** 2):
+        self.app, self.limits, self.default = app, limits, default
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in SAFE_METHODS:
+            return await self.app(scope, receive, send)
+        path, root = scope["path"], scope.get("root_path", "")
+        if root and path.startswith(root):
+            path = path[len(root):] or "/"
+        limit = self.limits.get(path, self.default)
+        seen, refused = 0, False
+
+        async def checked():
+            nonlocal seen, refused
+            if refused:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    refused = True
+                    await PlainTextResponse("This upload is too large.", status_code=413)(scope, receive, send)
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded(message):
+            if not refused:
+                await send(message)
+
+        try:
+            await self.app(scope, checked, guarded)
+        except Exception:
+            if not refused:
+                raise
+
+
 def local_target(target: str | None, default: str = "/") -> str:
     """Only a path on this server: never //other.site or a full address (open redirect)."""
     return target if target and target.startswith("/") and not target.startswith(("//", "/\\")) else default
@@ -293,6 +336,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="sceneshelf", same_site="lax",
                        max_age=30 * 86400)
+    slack = 64 * 1024  # the form around the file
+    app.add_middleware(BodyLimit, limits={"/predb/upload": 1024 ** 3 + slack, "/backups/upload": backups.MAX_UPLOAD + slack,
+                                          "/predb-backups/upload": 16 * 1024 ** 3 + slack})
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
     @app.get("/setup", response_class=HTMLResponse)

@@ -34,6 +34,21 @@ SKIPPED = {"discover_cache", "discover_cover", "jobs"}
 STATE_PREFIX = "_state."  # sync cursors, last runs, the session secret: they belong to this install
 
 
+# Largest unpacked size SceneShelf reads from a backup into memory: a small ZIP could unpack to
+# far more than the machine has (a "zip bomb"). The sizes are known before anything is unpacked.
+# The database without the PreDB stays far below 1 GB, even for a large library; it is read into memory.
+UNPACKED_MAX = {MANIFEST: 16 * 1024 ** 2, DB_NAME: 1024 ** 3}
+PART_MAX = 512 * 1024 ** 2  # one PreDB part of 20,000 rows is a few MB
+
+
+def read_member(zf: zipfile.ZipFile, name: str, limit: int | None = None) -> bytes:
+    """A file from a backup ZIP, refused when it would unpack to more than ``limit`` bytes."""
+    size = zf.getinfo(name).file_size
+    if size > (limit or UNPACKED_MAX.get(name, PART_MAX)):
+        raise BackupError(f"{name} in this backup would unpack to {size / 1e9:.1f} GB; that is no SceneShelf backup")
+    return zf.read(name)  # zipfile stops at the stated size, so the check holds
+
+
 class BackupError(Exception):
     pass
 
@@ -78,7 +93,7 @@ def build(db_path: Path) -> tuple[bytes, dict]:
 def manifest(data: bytes) -> dict:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            info = json.loads(zf.read(MANIFEST))
+            info = json.loads(read_member(zf, MANIFEST))
     except (zipfile.BadZipFile, KeyError, ValueError) as exc:
         raise BackupError("this is not a SceneShelf backup") from exc
     if not isinstance(info, dict) or info.get("app") != APP_NAME or not isinstance(info.get("schema"), int):
@@ -93,7 +108,7 @@ def open_backup(data: bytes, current_schema: int) -> tuple[dict, sqlite3.Connect
         raise BackupError(f"this backup comes from a newer SceneShelf ({info.get('version')}); update first")
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         try:
-            payload = zf.read(DB_NAME)
+            payload = read_member(zf, DB_NAME)
         except KeyError as exc:
             raise BackupError("the backup has no database in it") from exc
     conn = sqlite3.connect(":memory:")
@@ -187,7 +202,7 @@ def write_predb(db_path: Path, handle: IO[bytes], progress: Progress | None = No
 
 def predb_manifest(zf: zipfile.ZipFile) -> dict:
     try:
-        info = json.loads(zf.read(MANIFEST))
+        info = json.loads(read_member(zf, MANIFEST))
     except (KeyError, ValueError) as exc:
         raise BackupError("this is not a SceneShelf PreDB backup") from exc
     if not isinstance(info, dict) or info.get("app") != APP_NAME or info.get("kind") != "predb":
@@ -248,7 +263,7 @@ def merge_predb(db: Database, path: Path, current_schema: int, progress: Progres
             position = {c: i for i, c in enumerate(theirs)}
             gained[table] = 0
             for name in parts:
-                rows = [json.loads(line) for line in zf.read(name).decode("utf-8").splitlines() if line]
+                rows = [json.loads(line) for line in read_member(zf, name).decode("utf-8").splitlines() if line]
                 with db.tx() as tx:
                     # Counted inside the transaction: other jobs may add pres at the same time.
                     changes = tx.total_changes
