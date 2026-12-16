@@ -160,12 +160,34 @@ def can_hardlink(src_dir: Path, dst_dir: Path) -> bool:
 class Mover:
     """Carries out sorting plans. Every file operation goes through ``SafeFS``."""
 
+    # A torrent client moves in the background. It must have started within CLIENT_START seconds
+    # (the target folder appears) and finished within CLIENT_FINISH (the client has the torrent
+    # at its new place). A client may queue moves, hence the generous start.
+    CLIENT_START = 600
+    CLIENT_FINISH = 6 * 3600
+    poll = 2.0
+
     def __init__(self, db: Database, fs: SafeFS, client: TorrentClient | None = None,
                  backup_dir: Path | None = None):
         self.db = db
         self.fs = fs
         self.client = client
         self.backup_dir = backup_dir
+
+    def _wait_for_client(self, src: Path, dst: Path) -> None:
+        """Until the client has really moved the release: checking or sorting it earlier finds half a folder.
+
+        Done is when the client has the torrent at its new place. The old folder is no sign: a client
+        moves only the torrent's own files and leaves anything else there (@eaDir, Thumbs.db).
+        """
+        start = time.monotonic()
+        while not (os.path.lexists(dst) and self.client.find(str(dst)) is not None):
+            waited = time.monotonic() - start
+            if not os.path.lexists(dst) and waited > self.CLIENT_START:
+                raise TransferError(f"the torrent client did not start moving {src.name}; see the client for why")
+            if waited > self.CLIENT_FINISH:
+                raise TransferError(f"the torrent client is still moving {src.name}; the next scan picks it up")
+            time.sleep(self.poll)
 
     def _journal(self, batch: str, op: str, src: Path, dst: Path, backup: str | None = None) -> None:
         self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
@@ -190,6 +212,9 @@ class Mover:
                 if torrent.name != dst.name:
                     raise TransferError("torrent name differs from the folder name; cannot move via client")
                 self.client.move(torrent, str(dst.parent))
+                self._journal(batch, op, src, dst)  # the client has it: Undo must work even while it moves
+                self._wait_for_client(src, dst)
+                return op
             elif op == "copy":
                 self.fs.copy_tree(src, dst)
             else:
@@ -233,7 +258,7 @@ class Mover:
                     torrent = self.client.find(str(dst))
                     if torrent is None:
                         raise TransferError("torrent not found in client")
-                    self.client.move(torrent, str(src.parent))
+                    self.client.move(torrent, str(src.parent))  # not awaited: this runs in a page request
                 elif row["op"] == "retag":
                     # the changed track is in the trash: swap it back, the restored one goes to the trash
                     if not src.exists():

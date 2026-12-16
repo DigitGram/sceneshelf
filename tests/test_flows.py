@@ -1435,3 +1435,47 @@ def test_tracks_the_reference_lacks_stay_but_leftovers_go_to_the_trash(tmp_path,
     assert any(p.name == "Visit our site.url" for p in (release.parent / ".sceneshelf-trash").rglob("*"))
 
 
+def test_a_client_move_counts_only_once_the_client_is_done(db, tmp_path, release):
+    import threading
+    from sceneshelf.integrations.torrent import Torrent
+
+    class SlowClient:  # moves in the background, like qBittorrent's setLocation, and only its own files
+        def __init__(self, start_after):
+            self.start_after = start_after
+            self.at = None
+
+        def find(self, folder):
+            if self.at is None:
+                self.at = Path(folder)
+            return Torrent("h", self.at.name, str(self.at.parent), 1.0) if Path(folder) == self.at else None
+
+        def move(self, t, new_save_path):
+            def run():
+                new = Path(new_save_path) / t.name
+                new.mkdir()
+                for f in Path(t.content_path).iterdir():
+                    if f.name != "Thumbs.db":  # not the torrent's: the client leaves it
+                        os.rename(f, new / f.name)
+                time.sleep(0.2)
+                self.at = new  # the client points at the new place once it is done
+            if self.start_after is not None:
+                threading.Timer(self.start_after, run).start()
+
+    (release / "Thumbs.db").write_bytes(b"x")
+    target = tmp_path / "music" / "Black Metal" / NAME
+    mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(release.parent)]), SlowClient(0.3))
+    mover.poll = 0.05
+    assert mover.transfer(organize.Plan(None, NAME, release, target), "client", "b1", from_inbox=True) == "client"
+    assert target.is_dir() and mover.client.at == target  # returned only once the client was done
+    assert [p.name for p in release.iterdir()] == ["Thumbs.db"]  # a leftover does not keep it waiting
+    assert db.scalar("SELECT op FROM journal WHERE batch='b1'") == "client"
+
+    # A client that never starts: an error after a while instead of a release counted as moved.
+    back = tmp_path / "music" / "Other" / NAME
+    mover.client, mover.CLIENT_START = SlowClient(None), 0.2
+    try:
+        mover.transfer(organize.Plan(None, NAME, target, back), "client", "b2", from_inbox=False)
+    except organize.TransferError as exc:
+        assert "did not start moving" in str(exc)
+    else:
+        raise AssertionError("a client that does not move must be reported")
