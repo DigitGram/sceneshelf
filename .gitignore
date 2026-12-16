@@ -7,3 +7,4 @@ __pycache__/
 /config/
 /dev/
 .pytest_cache/
+/marketing/logo-build/preview.html

@@ -41,7 +41,8 @@ code, .mono { font-family: var(--mono); font-size: 13.5px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; font-weight: 700; font-size: 18px; letter-spacing: .2px; }
 /* every inline icon: outlined in the text colour (more specific rules set size and weight) */
 svg[aria-hidden="true"] { stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.brand svg { width: 26px; height: 26px; }
+.brand svg { width: 26px; height: 26px; flex: none; }
+.auth .brand svg { width: 34px; height: 34px; }
 .brand small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
 .side a.nav {
   display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 8px; color: var(--muted);

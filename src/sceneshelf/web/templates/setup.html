@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_logo.html" import logo %}
 {% block title %}Welcome{% endblock %}
 {% block body %}
 <div class="auth">
   <form class="card" method="post" action="{{ base }}/setup">
-    <div class="brand" style="padding:0 0 14px"><img src="{{ base }}/static/logo.svg" alt="" width="34" height="34"><div>SceneShelf<small>first start</small></div></div>
+    <div class="brand" style="padding:0 0 14px">{{ logo(34) }}<div>SceneShelf<small>first start</small></div></div>
     <p class="small muted" style="margin-top:0">Create the account that protects this SceneShelf. You can change the password later in the settings.</p>
     {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
     <label class="field"><span>Username</span><input type="text" name="username" autocomplete="username" required autofocus></label>

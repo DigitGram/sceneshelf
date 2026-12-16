@@ -19,10 +19,11 @@
 </head>
 <body data-base="{{ base }}">
 {% from "_macros.html" import icon, chip %}
+{% from "_logo.html" import logo %}
 {% block body %}
 <aside class="side">
   <div class="brand">
-    <img src="{{ base }}/static/logo.svg" alt="" width="26" height="26">
+    {{ logo(26) }}
     <div>SceneShelf<small>music scene library</small></div>
   </div>
   {# One entry per area; pages of an area are tabs under its heading (see _page_tabs.html). #}
