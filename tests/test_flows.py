@@ -1327,7 +1327,9 @@ def test_live_updates_read_only_what_is_new_and_catch_up_after_a_break(tmp_path,
     fake.entries.append(ngp_item(2, "Fresh-Album-WEB-2026-GRP", now - 30))
     assert core.live_predb() == 2  # the fresh pre, and the older one inside the overlap the PreDB lacked
     assert fake.sinces == [now - 7200 - core.LIVE_OVERLAP] and asked == [now - 60 - core.LIVE_OVERLAP]
-    assert core.state_get("ngp.synced_to") == now - 30 and core.live_new_today() == 2
+    assert core.state_get("live.ngp_to") == now - 30 and core.live_new_today() == 2
+    # The full syncs keep their own cursors, so their next run still reads an hour back for late pres.
+    assert core.state_get("ngp.synced_to") == now - 7200 and core.state_get("predatabase_latest.MP3") == now - 60
     assert core.live_predb() == 0  # read again, nothing new
 
     # NGP.re cannot be reached: noted once, and the next working round starts where the last one ended.

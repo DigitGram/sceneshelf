@@ -955,7 +955,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir,
                       m2v_synced=core.state_get("m2v.synced_to"), m2v_last=core.state_get("m2v.last_sync"),
-                      ngp_synced=core.state_get("ngp.synced_to"), ngp_last=core.state_get("ngp.last_sync"),
+                      ngp_synced=max(int(core.state_get("ngp.synced_to") or 0), int(core.state_get("live.ngp_to") or 0)) or None, ngp_last=core.state_get("ngp.last_sync"),
                       live_at=core.state_get("live.at"), live_today=core.live_new_today(),
                       live_genres=core.live_new_today("live.genres_today"),
                       m2v_check=core.state_get("m2v.check"), m2v_busy=core.jobs.busy("m2v-check"))

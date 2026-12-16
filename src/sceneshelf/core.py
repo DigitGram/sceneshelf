@@ -1608,8 +1608,12 @@ class SceneShelf:
             self.event("info", "predb", message)
         return message
 
-    def _follow_ngp(self, since: int, job: Job | None = None) -> int:
-        """Read NGP.re's pres from ``since`` on into the PreDB. Returns how many were read."""
+    def _follow_ngp(self, since: int, job: Job | None = None, cursor: str = "ngp.synced_to") -> int:
+        """Read NGP.re's pres from ``since`` on into the PreDB. Returns how many were read.
+
+        ``cursor`` is the state key that remembers how far it got: the full sync and the live rounds
+        each keep their own, so the live rounds never shorten the full sync's hour of overlap.
+        """
         s = self.settings
         client = self.ngp()
         sections = {x.upper() for x in s.predb_sections}
@@ -1631,7 +1635,7 @@ class SceneShelf:
                     batch.clear()
             with self.db.tx():
                 added += self.pre.add_ngp(batch, sections)
-        self.state_set("ngp.synced_to", max(int(self.state_get("ngp.synced_to") or 0), min(newest_seen, now)))
+        self.state_set(cursor, max(int(self.state_get(cursor) or 0), min(newest_seen, now)))
         return added
 
     # -- live: the newest pres every minute ------------------------------------------------
@@ -1656,13 +1660,18 @@ class SceneShelf:
         if running & BULK_KINDS:
             return 0
         before = self.pre.count()
+        # Live rounds keep cursors of their own ("live.…"), which start where the first full sync ended.
+        # The full syncs' cursors stay theirs: each full run still reads an hour back, for pres a list
+        # adds late, which the live rounds' ten minutes of overlap would miss.
         if s.ngp_key and "ngp-sync" not in running and (synced := self.state_get("ngp.synced_to")):
-            self._live_round("ngp", lambda: self._follow_ngp(int(synced) - self.LIVE_OVERLAP))
+            since = max(int(self.state_get("live.ngp_to") or 0), int(synced))
+            self._live_round("ngp", lambda: self._follow_ngp(since - self.LIVE_OVERLAP, cursor="live.ngp_to"))
         if s.predatabase_key and "predb-sync" not in running:
             client = self.predatabase()
             for section in s.predb_sections:
-                key = f"predatabase_latest.{section.upper()}"
-                if since := self.state_get(key):
+                full = self.state_get(f"predatabase_latest.{section.upper()}")
+                key = f"live.predatabase_latest.{section.upper()}"
+                if since := max(int(self.state_get(key) or 0), int(full or 0)):
                     now = int(time.time())
                     if self._live_round("predatabase", lambda: self.pre.sync_latest(
                             client, section, int(since) - self.LIVE_OVERLAP)):
