@@ -12,24 +12,24 @@
 <div class="grid two" style="margin-bottom:14px">
   <div class="card">
     <h2>{% trans %}Import dumps{% endtrans %}</h2>
-    <p class="small muted">{% trans predb_sections=settings.predb_sections|join(', ') %}Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. Older pre lists from other databases (MySQL dumps, or CSV day lists with <code>date;name;section</code> per line) only add the pres yours lacks. Only the sections {{ predb_sections }} are kept.{% endtrans %}</p>
+    <p class="small muted">{% trans predb_sections=settings.predb_sections|join(', ') %}Put <code>predb.sql</code>, the NFO packs <code>nfosdb.sql</code> and <code>nfodb.sql</code>, the file lists <code>files.sql</code> and the nuke history <code>nukehistory.sql</code> (plain or <code>.gz</code>) into <code>{{ dump_dir }}</code>. Import the pre list first, then the rest. nZEDb's daily lists, as one ZIP, add pres and give exact pre times. Older pre lists from other databases (MySQL dumps, or CSV day lists with <code>date;name;section</code> per line) only add the pres yours lacks. Only the sections {{ predb_sections }} are kept.{% endtrans %}</p>
     <form class="dump-upload" method="post" action="{{ base }}/predb/upload" enctype="multipart/form-data" data-upload data-upload-max="{{ 1024 ** 3 }}" data-upload-too-large="{{ _("is larger than 1 GB. Put it into the dumps folder instead.") }}">
-      <label class="btn primary">{{ icon('upload') }} {% trans %}Upload a dump{% endtrans %} <input type="file" name="file" accept=".sql,.csv,.gz" required></label>
-      <span class="small muted upload-state">{% trans %}Up to 1 GB, plain or <code>.gz</code>. SceneShelf recognises what it is and starts the import.{% endtrans %}</span>
+      <label class="btn primary">{{ icon('upload') }} {% trans %}Upload a dump{% endtrans %} <input type="file" name="file" accept=".sql,.csv,.gz,.zip" required></label>
+      <span class="small muted upload-state">{% trans %}Up to 1 GB, plain, <code>.gz</code> or <code>.zip</code>. SceneShelf recognises what it is and starts the import.{% endtrans %}</span>
       <progress max="100" value="0" hidden></progress>
     </form>
     {% for d in dumps if d.kind %}
     <form method="post" action="{{ base }}/predb/import" class="row" style="margin-bottom:8px">
       <input type="hidden" name="kind" value="{{ d.kind }}"><input type="hidden" name="path" value="{{ d.path }}">
       <span class="mono" style="flex:1">{{ d.name }} <span class="muted">({{ d.size|size }})</span></span>
-      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': _('1. Import pre list'), 'nfo': _('2. Read genres from NFOs'), 'files': _('3. Read file lists'), 'nukes': _('4. Read nuke history'), 'oldpre': _('Add missing pres')}[d.kind] }}</button>
+      <button class="btn {{ 'primary' if d.kind == 'predb' else '' }}">{{ icon('download') }} {{ {'predb': _('1. Import pre list'), 'nfo': _('2. Read genres from NFOs'), 'files': _('3. Read file lists'), 'nukes': _('4. Read nuke history'), 'oldpre': _('Add missing pres'), 'nzedb': _('5. Add pres and exact times')}[d.kind] }}</button>
     </form>
     {% else %}<p class="small">{% trans %}No dumps found in <code>{{ dump_dir }}</code> yet.{% endtrans %}</p>{% endfor %}
     {% set unused = dumps|rejectattr('kind')|map(attribute='name')|list %}
     {% if unused %}<p class="small muted">{% trans unused=unused|join(', ') %}Not used by SceneShelf: {{ unused }}.{% endtrans %}</p>{% endif %}
     <details class="small"><summary>{% trans %}Other location{% endtrans %}</summary>
       <form method="post" action="{{ base }}/predb/import" class="row" style="margin-top:8px">
-        <select name="kind"><option value="predb">{% trans %}Pre list{% endtrans %}</option><option value="nfo">{% trans %}NFO pack{% endtrans %}</option><option value="files">{% trans %}File lists{% endtrans %}</option><option value="nukes">{% trans %}Nuke history{% endtrans %}</option><option value="oldpre">{% trans %}Older pre list{% endtrans %}</option></select>
+        <select name="kind"><option value="predb">{% trans %}Pre list{% endtrans %}</option><option value="nfo">{% trans %}NFO pack{% endtrans %}</option><option value="files">{% trans %}File lists{% endtrans %}</option><option value="nukes">{% trans %}Nuke history{% endtrans %}</option><option value="nzedb">{% trans %}nZEDb lists{% endtrans %}</option><option value="oldpre">{% trans %}Older pre list{% endtrans %}</option></select>
         <input type="text" name="path" placeholder="/data/dumps/predb.sql" style="flex:1" required>
         <button class="btn">{{ icon('download') }} {% trans %}Import{% endtrans %}</button>
       </form>

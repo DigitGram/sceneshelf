@@ -98,7 +98,7 @@ def api_ext_id(ext_id: str | None) -> str | None:
     return ext_id if ext_id and ext_id.split(":", 1)[0].isdigit() else None
 Progress = Callable[[float, str], None]
 # Sources that copy the scene's own names: a name without brackets from them is the real one.
-SCENE_NAMED = ("dump", "predatabase", "m2v", "daylist", "nfodbru")
+SCENE_NAMED = ("dump", "predatabase", "m2v", "daylist", "nfodbru", "nzedb")
 
 
 @dataclass(slots=True)
@@ -360,6 +360,83 @@ class PreStore:
         flush()
         return read, added
 
+    NZEDB_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
+    # A pre the PreDB knows takes nZEDb's time where its own is a day only or off by hours, and where
+    # predataba.se's time needed correcting: an estimate, or two to fourteen hours early. Audiobooks
+    # may be off by up to three hours.
+    _NZEDB_TIMES = (
+        f"pre.pretime IS NULL OR pre.pretime=0 OR pre.source IN {_APPROX} OR {_SHAKY_ROW} OR "
+        f"(pre.source IN ('dump','predatabase') AND ("
+        f"(pre.time_fixed={timefix.ESTIMATE} AND ABS(n.pretime - pre.pretime) <= 86400) OR "
+        "n.pretime - pre.pretime BETWEEN 7201 AND 50400 OR "
+        "(pre.section LIKE 'AUDIOBOOK%' AND ABS(n.pretime - pre.pretime) BETWEEN 3 AND 10800)))")
+
+    def import_nzedb(self, path: Path, sections: set[str], progress: Progress | None = None) -> tuple[int, int, int]:
+        """Add the pres nZEDb's daily lists have and the PreDB lacks, and give known ones their exact
+        time where the PreDB's is not. Returns (pres read, pres added, pre times corrected).
+        Running it again changes nothing."""
+        conn = self.db.connect()
+        for table in ("nzedb", "nzedb_changed"):
+            conn.execute(f"DROP TABLE IF EXISTS temp.{table}")
+        conn.execute("CREATE TEMP TABLE nzedb(name TEXT PRIMARY KEY COLLATE NOCASE, section TEXT, grp TEXT, "
+                     "pretime INTEGER, size INTEGER) WITHOUT ROWID")
+        conn.execute("CREATE TEMP TABLE nzedb_changed(name TEXT PRIMARY KEY COLLATE NOCASE) WITHOUT ROWID")
+        batch: list[tuple] = []
+        read = added = corrected = 0
+
+        def flush() -> None:
+            if batch:
+                conn.execute("BEGIN")  # writes the temporary table only: the PreDB stays free
+                with conn:  # ends it, also when the insert fails
+                    conn.executemany("INSERT OR IGNORE INTO temp.nzedb VALUES(?,?,?,?,?)", batch)
+                batch.clear()
+
+        def on_progress(done: int, total: int) -> None:
+            flush()
+            if progress:
+                progress(0.6 * done / total, _("%(read)s music pres read", read=read))
+
+        try:
+            for pre in dumps.iter_nzedb(path, sections, on_progress):
+                read += 1
+                batch.append((pre.name, pre.section, pre.group, pre.pretime,
+                              None if pre.size is None else round(pre.size)))
+            flush()
+            total = conn.execute("SELECT COUNT(*) FROM temp.nzedb").fetchone()[0]
+            done, last = 0, ""
+            while done < total:
+                upto = conn.execute("SELECT MAX(name) FROM (SELECT name FROM temp.nzedb WHERE name > ? "
+                                    "ORDER BY name LIMIT ?)", (last, self.NZEDB_CHUNK)).fetchone()[0]
+                span = (last, upto)
+                with self.db.tx():
+                    conn.execute("INSERT OR IGNORE INTO temp.nzedb_changed SELECT n.name FROM temp.nzedb n "
+                                 "JOIN pre ON pre.name = n.name WHERE n.name > ? AND n.name <= ? "
+                                 f"AND pre.pretime IS NOT n.pretime AND ({self._NZEDB_TIMES})", span)
+                    corrected += conn.execute(
+                        "UPDATE pre SET pretime=n.pretime, time_fixed=1, source=CASE WHEN pre.source IN "
+                        "('dump','predatabase') THEN pre.source ELSE 'nzedb' END FROM temp.nzedb n "
+                        "WHERE pre.name = n.name AND n.name > ? AND n.name <= ? "
+                        f"AND pre.pretime IS NOT n.pretime AND ({self._NZEDB_TIMES})", span).rowcount
+                    added += conn.execute(
+                        "INSERT OR IGNORE INTO pre(name, section, grp, pretime, size, source, time_fixed) "
+                        "SELECT name, section, grp, pretime, size, 'nzedb', 1 FROM temp.nzedb "
+                        # A name cut off before its group ("...-FLAC-1998") may correct a known pre, never add one.
+                        "WHERE name > ? AND name <= ? AND name NOT GLOB '*-19[0-9][0-9]' "
+                        "AND name NOT GLOB '*-20[0-9][0-9]'", span).rowcount
+                done, last = done + self.NZEDB_CHUNK, upto
+                if progress:
+                    progress(0.6 + 0.4 * min(done, total) / total, _("Comparing with the PreDB"))
+            with self.db.tx():
+                # The library keeps its own copy of the pre time; an exact one from srrdb stays.
+                conn.execute(
+                    "UPDATE releases SET pretime=p.pretime, pretime_source=p.source FROM pre p "
+                    "WHERE p.name = releases.name AND releases.name IN (SELECT name FROM temp.nzedb_changed) "
+                    "AND releases.pretime_source IN ('dump','predatabase','predbnet','ngp','olddump')")
+        finally:
+            for table in ("nzedb", "nzedb_changed"):
+                conn.execute(f"DROP TABLE IF EXISTS temp.{table}")
+        return read, added, corrected
+
     BACKFILL_MIN = 25  # pres a day list dates at least two days after the PreDB does, in one day
     GAP_MIN = 20  # pres a day list must give for a day to fill it: a lone old pre is more likely misdated
 
@@ -400,13 +477,20 @@ class PreStore:
                           field_genres: bool = False) -> int:
         """Import the pre list. ``start``/``checkpoint`` let a stopped import go on where it was."""
         batch: list[tuple] = []
+        estimates: list[tuple[int, str, int]] = []  # (mark, name, time) of the times that are only good to minutes
         count = 0
 
-        def on_chunk(offset: int) -> None:
+        def flush() -> None:
             if batch:
-                with self.db.tx():
+                with self.db.tx() as conn:
                     self.upsert(batch, "dump", twins=False)
+                    # Only where the estimate is what got stored: an exact time already there stays unmarked.
+                    conn.executemany("UPDATE pre SET time_fixed=? WHERE name=? AND pretime=?", estimates)
                 batch.clear()
+                estimates.clear()
+
+        def on_chunk(offset: int) -> None:
+            flush()
             if checkpoint:
                 checkpoint(offset)
 
@@ -419,16 +503,15 @@ class PreStore:
             # The list's own genre is a loose tag mix ("Tribalhouse/Electroacoustic"); the NFO genre wins anyway.
             genre = (genres.normalize(row.genre) if field_genres and row.genre and genres.is_plausible(row.genre)
                      else None)
-            batch.append((row.name, row.section, row.group, timefix.fix(row.pretime, row.filed_as), row.size, row.files,
+            pretime = timefix.fix(row.pretime, row.filed_as)
+            if row.filed_as.upper() == "MP3/FLAC" and timefix.FIRST <= pretime < timefix.LAST:
+                estimates.append((timefix.ESTIMATE, row.name, pretime))
+            batch.append((row.name, row.section, row.group, pretime, row.size, row.files,
                           int(row.nuked), row.reason, genre, f"dump:{row.id}"))
             count += 1
             if len(batch) >= 20000:
-                with self.db.tx():
-                    self.upsert(batch, "dump", twins=False)
-                batch.clear()
-        if batch:
-            with self.db.tx():
-                self.upsert(batch, "dump", twins=False)
+                flush()
+        flush()
         with self.db.tx():
             self.merge_twins()
         self.clear_false_times()

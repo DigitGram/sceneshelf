@@ -535,6 +535,30 @@ def test_uploaded_dumps_are_recognised_saved_once_and_imported(client):
     assert r.status_code == 204
 
 
+def test_the_zip_of_nzedb_lists_is_recognised_and_imported(client, tmp_path):
+    import zipfile
+
+    from .test_flows import nzedb_zip
+    core = client.core
+    data = nzedb_zip(tmp_path / "x.zip", [("Listed-Album-WEB-2015-GRP", "2015-03-01 07:00:00",
+                                           "#pre@corrupt")]).read_bytes()
+    r = client.post("/predb/upload", files={"file": ("nZEDbPre_Dumps-master.zip", data)}, follow_redirects=True)
+    assert "recognised as the nZEDb lists" in r.text
+    assert core.db.one("SELECT kind, state FROM jobs ORDER BY id DESC LIMIT 1")[:] == ("nzedb-import", "queued")
+    assert "5. Add pres and exact times" in client.get("/predb/sources").text
+
+    class Job:
+        def progress(self, *a): pass
+    saved = core.env.config_dir / "dumps" / "nZEDbPre_Dumps-master.zip"
+    assert "1 music pres read, 1 added, 0 pre times corrected" in core.import_nzedb(saved, Job())
+    # any other ZIP is left alone
+    with zipfile.ZipFile(tmp_path / "other.zip", "w") as other:
+        other.writestr("a.txt", "a")
+    r = client.post("/predb/upload", files={"file": ("other.zip", (tmp_path / "other.zip").read_bytes())},
+                    follow_redirects=True)
+    assert "holds nothing SceneShelf uses" in r.text and not (saved.parent / "other.zip").exists()
+
+
 def test_saving_an_upload_never_overwrites(tmp_path):
     import io
     from sceneshelf.library.safefs import save_new_file

@@ -11,6 +11,9 @@ compiled regular expression, which runs at C speed.
 Older pre lists only fill gaps ("oldpre"): MySQL dumps of other pre databases, whose
 columns are read from their ``CREATE TABLE`` (such as ``name, timestamp, section, ...``),
 and day lists as CSV, one ``date;name;section;...`` per line.
+
+nZEDb's daily lists ("nzedb") come as one ZIP of gzip CSV files, one per day, with the time its
+IRC bot saw each pre. They add missing pres and give exact times.
 """
 
 from __future__ import annotations
@@ -19,15 +22,19 @@ import base64
 import binascii
 import gzip
 import re
+import logging
 import struct
+import zipfile
 import zlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Callable, Iterator
 
+from ..predb import timefix
 from ..scene.names import in_sections, music_section
 
+log = logging.getLogger(__name__)
 CHUNK = 8 * 1024 * 1024
 MAX_TAIL = 64 * 1024 * 1024
 ProgressFn = Callable[[int, int], None]
@@ -234,7 +241,9 @@ KINDS = {"predb": "predb", "nfosdb": "nfo", "nfodb": "nfo", "files": "files", "n
 
 
 def dump_kind(path: Path) -> str | None:
-    """What a dump file is: "predb", "nfo", "files", "nukes", "oldpre" or None (not used)."""
+    """What a dump file is: "predb", "nfo", "files", "nukes", "oldpre", "nzedb" or None (not used)."""
+    if path.suffix.lower() == ".zip":
+        return zip_kind(path)
     stream, _ = open_dump(path)
     with stream:
         head = stream.read(256 * 1024)
@@ -258,6 +267,59 @@ def _kind_in(head: bytes) -> str | None:
     if table and _old_columns(head, table):
         return "oldpre"
     return KINDS.get(table or "")
+
+
+# -- nZEDb's daily lists ----------------------------------------------------------------
+NZEDB_FILE = re.compile(r"(?:^|/)(\d+)_predb_dump\.csv\.gz$")
+# Only what its bot saw on the pre channel carries the pre time; its other sources (such as
+# "srrdb") give the day nZEDb got the release.
+NZEDB_PRE = b"'#pre@corrupt'"
+NZEDB_DAY_MAX = 64 * 1024 * 1024  # a day's list is well under a megabyte
+
+
+def _nzedb_files(archive: zipfile.ZipFile) -> list[str]:
+    found = [(int(m.group(1)), name) for name in archive.namelist() if (m := NZEDB_FILE.search(name))]
+    return [name for _, name in sorted(found)]
+
+
+def zip_kind(source: Path | BinaryIO) -> str | None:
+    """"nzedb" for a ZIP that holds nZEDb's daily lists, such as GitHub's download of them."""
+    try:
+        with zipfile.ZipFile(source) as archive:
+            return "nzedb" if _nzedb_files(archive) else None
+    except (OSError, zipfile.BadZipFile):
+        return None
+
+
+def iter_nzedb(path: Path, sections: set[str], progress: ProgressFn | None = None) -> Iterator[OldPre]:
+    """The pres of nZEDb's daily lists in the wanted sections, oldest list first, times in UTC."""
+    wanted = {s.upper() for s in sections}
+    with zipfile.ZipFile(path) as archive:
+        names = _nzedb_files(archive)
+        for done, member in enumerate(names, 1):
+            try:
+                with archive.open(member) as packed, gzip.GzipFile(fileobj=packed) as day:
+                    data = day.read(NZEDB_DAY_MAX)
+            except (OSError, EOFError, zlib.error, zipfile.BadZipFile) as exc:
+                log.warning("%s: %s is damaged and left out: %s", path.name, member, exc)
+                continue
+            for line in data.split(b"\r\n"):
+                fields = line.split(b"\t\t")
+                if len(fields) < 10 or fields[9] != NZEDB_PRE:
+                    continue
+                name = unescape(fields[0]) or ""
+                cleaned = clean_name(name)
+                if not cleaned or cleaned[0] != name or "-" not in name:
+                    continue
+                category = "" if fields[7] == b"\\N" else unescape(fields[7]) or ""
+                section = music_section(category, name)
+                pretime = timefix.nzedb_utc(unescape(fields[8]) or "")
+                if pretime and in_sections(section, wanted):
+                    size = (unescape(fields[2]) or "").upper()
+                    yield OldPre(name, section, _group(name), pretime, True,
+                                 size=_number(size[:-2]) if size.endswith("MB") else None)
+            if progress:
+                progress(done, len(names))
 
 
 # -- older pre lists -------------------------------------------------------------------

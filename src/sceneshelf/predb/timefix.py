@@ -14,7 +14,10 @@ The pres filed under "MP3/FLAC" (August 2015 to April 2021) are another 8 hours 
 of them that nZEDb also saw, 95% come out within 45 minutes once these are added; NGP.re gave
 nZEDb's time to the second wherever it was asked about 2017 and later.
 
-``fix`` turns such a time into real UTC. Near a change of period and in the few days the
+Such a time under "MP3/FLAC" is stored as an estimate (``ESTIMATE`` in ``pre.time_fixed``):
+nZEDb's daily lists, if imported, replace it with the time nZEDb saw (``nzedb_utc``).
+
+``fix`` turns a time of the dump into real UTC. Near a change of period and in the few days the
 comparison could not settle, a time stays uncertain by a few hours.
 """
 
@@ -41,6 +44,8 @@ PERIODS: list[tuple[int, int, str | None]] = [
 FIRST, LAST = PERIODS[0][0], _ts("2023-12-14")  # the stretch a correction can touch
 EDGE = 36 * 3600  # a period's limits are known to the day only (the first one lies in the gap)
 COMBINED_LAG = 8 * 3600  # how early the times of the section "MP3/FLAC" are
+ESTIMATE = 2  # pre.time_fixed of such a time: the eight hours are right only to some minutes
+NZEDB_BERLIN = "2016-04-29"  # nZEDb's bot ran on US East Coast time before this day
 _ZONES = {name: ZoneInfo(name) for _, _, name in PERIODS if name}
 
 
@@ -64,6 +69,16 @@ def fix(pretime: int | None, section: str = "") -> int | None:
         pretime += COMBINED_LAG
     wall = _wall(pretime) if pretime else None
     return int(wall.timestamp()) if wall else pretime
+
+
+def nzedb_utc(local: str) -> int | None:
+    """The real UTC time of a time as nZEDb's daily lists hold it ("2015-06-28 23:55:49")."""
+    try:
+        wall = datetime.fromisoformat(local)
+    except ValueError:
+        return None
+    zone = ZoneInfo("America/New_York" if local < NZEDB_BERLIN else "Europe/Berlin")
+    return int(wall.replace(tzinfo=zone).timestamp())
 
 
 def unsure(pretime: int | None) -> bool:

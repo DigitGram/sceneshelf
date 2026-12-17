@@ -280,6 +280,85 @@ def test_a_day_list_skips_old_pres_on_its_backfill_days(db, tmp_path):
     assert PreStore(db).import_old_pres(tmp_path / "lone.csv", {"MP3"}) == (1, 0)
 
 
+def nzedb_zip(path, *days):
+    """nZEDb's repository as GitHub's ZIP holds it: per day a list of (name, local time, source[, category])."""
+    import gzip
+    import zipfile
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("nZEDbPre_Dumps-master/README.md", "lists")
+        for number, lines in enumerate(days):
+            data = b"".join(b"\t\t".join([f"'{name}'".encode(), b"\\N", b"'81MB'", b"'12F'", b"''", b"'0'", b"\\N",
+                                           f"'{(category or ['MP3'])[0]}'".encode(), f"'{local}'".encode(),
+                                           f"'{source}'".encode(), b"'0'", b"\\N"]) + b"\r\n"
+                            for name, local, source, *category in lines)
+            stamp = 1404152742 + number * 86400
+            archive.writestr(f"nZEDbPre_Dumps-master/dumps/1404152742/{stamp}_predb_dump.csv.gz", gzip.compress(data))
+    return path
+
+
+def test_nzedb_lists_add_pres_and_give_exact_times(db, tmp_path):
+    from datetime import datetime, timezone
+    from sceneshelf.predb import timefix
+
+    def ts(text):
+        return int(datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp())
+
+    # The dump holds German winter time; "MP3/FLAC" is another eight hours early.
+    rows = [(1, "MP3/FLAC", "Estimate-Album-WEB-2017-GRP", ts("2017-01-14 04:00")),
+            (2, "MP3", "Exact-Album-WEB-2017-GRP", ts("2017-01-14 12:00")),
+            (3, "MP3", "Early-Album-WEB-2017-GRP", ts("2017-01-14 07:00")),
+            (4, "MP3/FLAC", "No_Group-Album-WEB-2017", ts("2017-01-14 04:00"))]
+    (tmp_path / "predb.sql").write_bytes(b"INSERT INTO `predb` VALUES\n" + ",\n".join(
+        f"({i},'{section}','{name}','GRP',0,NULL,NULL,{time},80,12,NULL)" for i, section, name, time in rows
+    ).encode() + b";\n")
+    store = PreStore(db)
+    store.import_predb_dump(tmp_path / "predb.sql", {"MP3"})
+    mark = "SELECT time_fixed FROM pre WHERE name LIKE ?"
+    assert db.scalar(mark, ("Estimate%",)) == timefix.ESTIMATE and db.scalar(mark, ("Exact%",)) == 1
+    store.upsert([("Shaky-Album-WEB-2017-GRP", "MP3", "GRP", ts("2015-03-01 12:00"), None, None, 0, None, None, None)],
+                 "predbnet")
+    store.upsert([("Day-Album-WEB-2017-GRP", "MP3", "GRP", ts("2017-01-14 12:00"), None, None, 0, None, None, None)],
+                 "m2v")
+    db.execute("INSERT INTO releases(name, path, pretime, pretime_source, seen_at) VALUES(?,?,?,?,0)",
+               ("Estimate-Album-WEB-2017-GRP", "/x/e", ts("2017-01-14 11:00"), "dump"))
+    bot = "#pre@corrupt"
+    # nZEDb wrote German time from 29 April 2016, US East Coast time before.
+    lists = nzedb_zip(
+        tmp_path / "nzedb.zip",
+        [("Estimate-Album-WEB-2017-GRP", "2017-01-14 12:07:00", bot),
+         ("Exact-Album-WEB-2017-GRP", "2017-01-14 12:30:00", bot),  # half an hour later: the dump's time stays
+         ("Early-Album-WEB-2017-GRP", "2017-01-14 12:00:00", bot),  # five hours early: taken
+         ("Shaky-Album-WEB-2017-GRP", "2015-03-01 07:00:05", bot),
+         ("New-Album-WEB-2015-GRP", "2015-03-01 07:00:00", bot),
+         ("Late-Album-WEB-2015-GRP", "2015-03-01 07:00:00", "srrdb"),  # the day srrdb got it: no pre time
+         ("Cut_Off-Album-CD-FLAC-1998", "2015-03-01 07:00:00", bot),  # cut off: never added
+         ("No_Group-Album-WEB-2017", "2017-01-14 12:07:00", bot),  # but a known one still gets its time
+         ("Some.Show.S01E01.720p-GRP", "2015-03-01 07:00:00", bot, "TV")],
+        [("Day-Album-WEB-2017-GRP", "2017-01-14 09:00:00", bot),
+         ("New-Album-WEB-2015-GRP", "2015-03-02 07:00:00", bot)])  # the first list wins
+    assert dumps.dump_kind(lists) == "nzedb"
+    assert store.import_nzedb(lists, {"MP3"}) == (9, 1, 5)
+
+    def pre(start):
+        return tuple(db.one("SELECT pretime, source FROM pre WHERE name LIKE ?", (start + "%",)))
+
+    assert pre("Estimate") == (ts("2017-01-14 11:07"), "dump")
+    assert pre("Exact") == (ts("2017-01-14 11:00"), "dump")
+    assert pre("No_Group") == (ts("2017-01-14 11:07"), "dump")
+    assert pre("Early") == (ts("2017-01-14 11:00"), "dump")
+    assert pre("Shaky") == (ts("2015-03-01 12:00:05"), "nzedb")
+    assert pre("Day") == (ts("2017-01-14 08:00"), "nzedb")
+    assert pre("New") == (ts("2015-03-01 12:00"), "nzedb")
+    assert db.scalar("SELECT size FROM pre WHERE name LIKE 'New%'") == 81
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE name LIKE 'Late%' OR name LIKE 'Cut%' OR name LIKE 'Some%'") == 0
+    assert db.scalar("SELECT pretime FROM releases") == ts("2017-01-14 11:07")
+    assert store.import_nzedb(lists, {"MP3"}) == (9, 0, 0)  # twice changes nothing
+    # Reading the pre list again keeps the exact times, and does not call them estimates.
+    store.import_predb_dump(tmp_path / "predb.sql", {"MP3"})
+    assert pre("Estimate") == (ts("2017-01-14 11:07"), "dump") and db.scalar(mark, ("Estimate%",)) == 1
+    assert store.fix_times() == 0 and pre("New") == (ts("2015-03-01 12:00"), "nzedb")
+
+
 def test_newer_nfo_pack_in_base64(db, tmp_path):
     import base64
     import gzip

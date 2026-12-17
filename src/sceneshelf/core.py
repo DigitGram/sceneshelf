@@ -1500,6 +1500,18 @@ class SceneShelf:
         self.event("info", "predb", message)
         return message
 
+    def import_nzedb(self, path: Path, job: Job) -> str:
+        """Add the pres of nZEDb's daily lists and take their exact times."""
+        sections = {s.upper() for s in self.settings.predb_sections}
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
+        read, added, corrected = self.pre.import_nzedb(path, sections, lambda f, m: job.progress(f, m))
+        self.merge_pre_twins(top)
+        message = _("%(name)s: %(read)s music pres read, %(added)s added, %(corrected)s pre times corrected. Check the "
+                    "sorting preview for releases that now belong in another folder.",
+                    name=path.name, read=read, added=added, corrected=corrected)
+        self.event("info", "predb", message)
+        return message
+
     def import_nfo_dump(self, path: Path, job: Job) -> str:
         start, save, done = self._dump_checkpoint("nfo", path)
         if start:
@@ -1794,7 +1806,7 @@ class SceneShelf:
     # Jobs that only read, or that pick up by themselves where they were, start again on their own.
     # Jobs that move, repair or grab do not: after a crash you decide; running them again skips
     # whatever is already done (a moved release is already in its place).
-    RESUMABLE = {"predb-import", "nfo-import", "files-import", "oldpre-import", "srrdb-recheck", "predb-sync", "scan",
+    RESUMABLE = {"predb-import", "nfo-import", "files-import", "oldpre-import", "nzedb-import", "srrdb-recheck", "predb-sync", "scan",
                  "check", "import", "missing", "search-index", "m2v-sync", "m2v-check"}
 
     def resume_jobs(self) -> list[str]:
@@ -1802,10 +1814,12 @@ class SceneShelf:
         for row in self.jobs.interrupted:
             kind, args = row["kind"], json.loads(row["args"] or "{}")
             func = None
-            if kind in ("predb-import", "nfo-import", "files-import", "oldpre-import") and args.get("path") \
+            if kind in ("predb-import", "nfo-import", "files-import", "oldpre-import", "nzedb-import") \
+                    and args.get("path") \
                     and Path(args["path"]).is_file():
                 importer = {"predb-import": self.import_predb_dump, "nfo-import": self.import_nfo_dump,
-                            "files-import": self.import_files_dump, "oldpre-import": self.import_old_pres}[kind]
+                            "files-import": self.import_files_dump, "oldpre-import": self.import_old_pres,
+                            "nzedb-import": self.import_nzedb}[kind]
                 func = (lambda job, p=Path(args["path"]), run=importer: run(p, job))
             elif kind == "predb-sync":
                 func = self.sync_predb

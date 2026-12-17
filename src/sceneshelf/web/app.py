@@ -1217,13 +1217,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         dumps = []
         if dump_dir.is_dir():
             for f in sorted(dump_dir.iterdir()):
-                if f.is_file() and f.name.lower().endswith((".sql", ".sql.gz", ".csv", ".csv.gz")):
+                if f.is_file() and f.name.lower().endswith((".sql", ".sql.gz", ".csv", ".csv.gz", ".zip")):
                     try:
                         kind = dump_files.dump_kind(f)
                     except (OSError, EOFError):
                         kind = None
                     dumps.append({"name": f.name, "path": str(f), "size": f.stat().st_size, "kind": kind})
-        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2, "nukes": 3, "oldpre": 4}.get(d["kind"], 5),
+        dumps.sort(key=lambda d: ({"predb": 0, "nfo": 1, "files": 2, "nukes": 3, "nzedb": 4, "oldpre": 5}.get(d["kind"], 6),
                                   d["name"].casefold()))
         return render(request, "predb_sources.html", stats=core.stats(), by_source=by_source,
                       by_genre_source=by_genre_source, settings=core.settings, dumps=dumps, dump_dir=dump_dir,
@@ -1265,6 +1265,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         elif kind == "nukes":
             core.jobs.submit("nuke-import", _("Read nuke history from %(name)s", name=dump.name),
                              lambda job: core.import_nuke_dump(dump, job), args={"path": str(dump)})
+        elif kind == "nzedb":
+            core.jobs.submit("nzedb-import", _("Add pres and exact times from %(name)s", name=dump.name),
+                             lambda job: core.import_nzedb(dump, job), args={"path": str(dump)})
         elif kind == "oldpre":
             core.jobs.submit("oldpre-import", _("Fill gaps from %(name)s", name=dump.name),
                              lambda job: core.import_old_pres(dump, job), args={"path": str(dump)})
@@ -1283,7 +1286,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return back(request)
 
     DUMP_UPLOAD_MAX = 1024 ** 3  # the pre list (about 400 MB) and the file lists fit; the NFO packs go via the folder
-    DUMP_NAME = re.compile(r"[\w.+-]+\.(sql|csv)(\.gz)?", re.I)
+    DUMP_NAME = re.compile(r"[\w.+-]+\.((sql|csv)(\.gz)?|zip)", re.I)
 
     @app.post("/predb/upload")
     async def predb_upload(request: Request):
@@ -1305,15 +1308,18 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return done()
         name = Path(upload.filename).name
         if not DUMP_NAME.fullmatch(name):
-            flash(request, _("%(name)s is not a dump: SceneShelf reads .sql and .csv files, plain or .gz.",
+            flash(request, _("%(name)s is not a dump: SceneShelf reads .sql and .csv files, plain or .gz, and the ZIP of nZEDb's "
+                             "daily lists.",
                              name=name), "error")
             return done()
-        head = await upload.read(64 * 1024)
+        if name.lower().endswith(".zip"):  # what a ZIP holds is listed at its end, not in its first bytes
+            kind = await run_in_threadpool(dump_files.zip_kind, upload.file)
+        else:
+            kind = dump_files.sniff_kind(await upload.read(64 * 1024))
         await upload.seek(0)
-        kind = dump_files.sniff_kind(head)
         if kind is None:
             flash(request, _("%(name)s holds nothing SceneShelf uses (it reads the pre list, the NFO packs, files.sql, "
-                             "nukehistory.sql and older pre lists). Nothing was saved.",
+                             "nukehistory.sql, nZEDb's daily lists and older pre lists). Nothing was saved.",
                              name=name), "error")
             return done()
         dump_dir = core.env.config_dir / "dumps"
@@ -1329,7 +1335,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             return done()
         start_dump_import(kind, target)
         label = {"predb": _("pre list"), "nfo": _("NFO pack"), "files": _("file lists"), "nukes": _("nuke history"),
-                 "oldpre": _("older pre list")}[kind]
+                 "oldpre": _("older pre list"), "nzedb": _("nZEDb lists")}[kind]
         flash(request, _("%(name)s is saved and recognised as the %(label)s; its import has started.",
                          name=name, label=label))
         return done()
