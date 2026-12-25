@@ -622,7 +622,7 @@
   "Import dumps": "Dumps importieren",
   "Import inbox": "Eingang importieren",
   "Import into the library": "In die Bibliothek importieren",
-  "Import new folders automatically.": "Neue Ordner automatisch importieren.",
+  "Import new folders automatically, including those already there.": "Neue Ordner automatisch importieren, auch die schon vorhandenen.",
   "Import now": "Jetzt importieren",
   "Import only releases whose audio files check out. Incomplete downloads stay in the inbox.": "Nur Releases importieren, deren Audiodateien in Ordnung sind. Unvollständige Downloads bleiben im Eingang.",
   "Import started. Large dumps take a while; progress is shown in the sidebar.": "Import gestartet. Große Dumps dauern eine Weile; den Fortschritt siehst du in der Seitenleiste.",

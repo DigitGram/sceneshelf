@@ -94,7 +94,7 @@
   {{ test('folders', _('Check folders')) }}
 </fieldset>
 <fieldset><legend>{% trans %}Importing{% endtrans %}</legend>
-  {{ check('inbox_watch', _('Watch the inbox'), _('Import new folders automatically.')) }}
+  {{ check('inbox_watch', _('Watch the inbox'), _('Import new folders automatically, including those already there.')) }}
   {{ number('inbox_settle_seconds', _('Wait until quiet'), _('Seconds without changes before a folder counts as finished.')) }}
   {{ check('inbox_require_complete', _('Only complete releases'), _('Import only releases whose audio files check out. Incomplete downloads stay in the inbox.')) }}
   {{ select('transfer_mode', _('Transfer to the library'), [('auto',_('Automatic (recommended)')),('hardlink',_('Hardlink')),('client',_('Let the torrent client move it')),('move',_('Move')),('copy',_('Copy'))], _('Automatic picks a hardlink where it can, so seeding goes on.')) }}

@@ -68,7 +68,7 @@ class Settings:
     # Folders (paths inside the container)
     library_paths: list[str] = field(default_factory=lambda: ["/data/music"])
     inbox_paths: list[str] = field(default_factory=lambda: ["/data/downloads"])
-    inbox_watch: bool = True
+    inbox_watch: bool = False  # nothing gets imported before the user asks for it
     inbox_settle_seconds: int = 120
     inbox_require_complete: bool = True
     transfer_mode: str = "auto"  # auto | hardlink | client | move | copy

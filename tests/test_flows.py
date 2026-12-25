@@ -10,6 +10,7 @@ from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.scene.names import music_section
+from sceneshelf.settings import SettingsStore
 from sceneshelf.sources import dumps
 from sceneshelf.sources.predatabase import PreDatabase
 from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
@@ -177,6 +178,10 @@ def test_move_and_undo(db, release, tmp_path):
     assert target.exists() and not release.exists()
     mover.undo("b2")
     assert release.exists() and not target.exists()
+
+
+def test_the_inbox_is_not_watched_on_a_fresh_install(db):
+    assert SettingsStore(db).get().inbox_watch is False
 
 
 def test_dump_import_and_nfo_genres(db, tmp_path):
