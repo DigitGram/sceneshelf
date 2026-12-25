@@ -13,6 +13,7 @@ from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair, scanner
+from sceneshelf.library.safefs import SafeFS
 from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
@@ -25,6 +26,7 @@ from tests.conftest import NAME, NFO_TEXT
 
 MP3 = b"\xff\xfb\x90\x00" + bytes(range(256)) * 40
 NFO = NFO_TEXT.encode("cp437")
+OTHER = "Mgla-Age_Of_Excuse-WEB-2019-GRP"
 
 
 class FakeSrrdb:
@@ -355,6 +357,19 @@ def test_moved_releases_leave_the_index_and_lost_ones_wait_for_your_ok(core, web
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------
+def test_undo_goes_on_when_the_torrent_client_is_down(db, tmp_path):
+    class Down:
+        def find(self, folder):
+            raise httpx.ConnectError("refused")
+    put(tmp_path / "music" / "new" / NAME, {"01-a.mp3": MP3})
+    for op, src, dst in (("move", tmp_path / "music" / NAME, tmp_path / "music" / "new" / NAME),
+                         ("client", tmp_path / "inbox" / OTHER, tmp_path / "music" / OTHER)):
+        db.execute("INSERT INTO journal(batch, op, src, dst, created_at) VALUES('b',?,?,?,1)", (op, str(src), str(dst)))
+    problems = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(tmp_path / "inbox")]), Down()).undo("b")
+    assert len(problems) == 1 and OTHER in problems[0]
+    assert (tmp_path / "music" / NAME / "01-a.mp3").exists()
+
+
 def test_a_hidden_finding_stays_hidden(core, tmp_path):
     use_srrdb(core, {**GOOD, "00-Cover.nfo": NFO + b"x"})
     core.srrdb().download_file = core.srrdb().download_srr = lambda *a: (_ for _ in ()).throw(FileNotFoundError())

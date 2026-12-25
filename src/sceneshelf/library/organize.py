@@ -292,7 +292,7 @@ class Mover:
                         self.fs.to_trash(dst)
                 self.db.execute("UPDATE journal SET undone=1 WHERE id=?", (row["id"],))
                 self.fs.remove_empty_dirs(dst.parent)
-            except (OSError, TransferError, SafetyError) as exc:
+            except Exception as exc:  # also a torrent client that does not answer: the other rows still go back
                 problems.append(f"{dst.name}: {exc}")
         return problems
 
