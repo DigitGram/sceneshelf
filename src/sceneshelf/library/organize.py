@@ -25,7 +25,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zoneinfo import ZoneInfo
 
 from ..i18n import _
@@ -222,7 +222,9 @@ class Mover:
                 torrent = self.client.find(str(src)) if self.client else None
                 if torrent is None:
                     raise TransferError(_("torrent client does not know this folder"))
-                if torrent.name != dst.name:
+                content = PurePosixPath(torrent.content_path)
+                # The client moves what lies in its save path: that must be exactly this folder.
+                if content.name != dst.name or content.parent != PurePosixPath(torrent.save_path):
                     raise TransferError(_("torrent name differs from the folder name; cannot move via client"))
                 self.client.move(torrent, str(dst.parent))
                 self._journal(batch, op, src, dst)  # the client has it: Undo must work even while it moves

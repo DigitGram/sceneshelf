@@ -26,10 +26,11 @@ class Torrent:
     name: str
     save_path: str
     progress: float
+    path: str = ""  # where the client says the content is; its name may differ from the folder's
 
     @property
     def content_path(self) -> str:
-        return str(PurePosixPath(self.save_path) / self.name)
+        return self.path or str(PurePosixPath(self.save_path) / self.name)
 
 
 class TorrentClient(Protocol):
@@ -64,7 +65,9 @@ class QBittorrent:
         self._login()
         response = self._http.get(f"{self.url}/api/v2/torrents/info")
         response.raise_for_status()
-        return [Torrent(t["hash"], t["name"], t["save_path"], float(t.get("progress", 0))) for t in response.json()]
+        # content_path (since qBittorrent 4.3.2) stays right when the torrent was renamed in qBittorrent.
+        return [Torrent(t["hash"], t["name"], t["save_path"], float(t.get("progress", 0)), t.get("content_path") or "")
+                for t in response.json()]
 
     def find(self, folder: str) -> Torrent | None:
         return next((t for t in self._torrents() if _same(t.content_path, folder)), None)

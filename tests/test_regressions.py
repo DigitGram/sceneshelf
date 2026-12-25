@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
+from sceneshelf.integrations import torrent
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair, scanner
 from sceneshelf.library.safefs import SafeFS
@@ -437,3 +438,30 @@ def test_a_second_click_says_that_the_task_is_already_running(core, web, tmp_pat
     url = f"/release/{release_id(core)}/check"
     assert "Check started." in web.post(url).text
     assert "Already running" in web.post(url).text
+
+
+# -- torrent clients ---------------------------------------------------------------------------------
+def qbittorrent(torrents) -> torrent.QBittorrent:
+    client = torrent.QBittorrent("http://qb")
+    client.asked = 0
+
+    def handler(request):
+        client.asked += 1
+        return httpx.Response(200, json=torrents)
+    client._http = httpx.Client(transport=httpx.MockTransport(handler))
+    return client
+
+
+def test_a_renamed_torrent_is_found_by_its_folder():
+    client = qbittorrent([{"hash": "h", "name": "My name", "save_path": "/data/inbox/", "content_path": f"/data/inbox/{NAME}"}])
+    assert client.find(f"/data/inbox/{NAME}").id == "h"
+
+
+def test_a_torrent_without_its_own_folder_is_not_moved(db, tmp_path):
+    """The client would spread its files over the genre folder."""
+    src = put(tmp_path / "inbox" / NAME, {"01-a.mp3": MP3})
+    client = qbittorrent([{"hash": "h", "name": NAME, "save_path": str(src), "content_path": str(src)}])
+    client.move = lambda *a: pytest.fail("moved")
+    mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(tmp_path / "inbox")]), client)
+    with pytest.raises(organize.TransferError):
+        mover.transfer(organize.Plan(None, NAME, src, tmp_path / "music" / "Pop" / NAME), "client", "b", True)
