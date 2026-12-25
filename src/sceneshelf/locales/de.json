@@ -1859,6 +1859,8 @@
   "“%(pattern)s” is not a valid regular expression: %(exc)s": "„%(pattern)s“ ist kein gültiger regulärer Ausdruck: %(exc)s",
   "a date is not valid; write it like 2023-06-30": "ein Datum ist ungültig; schreib es wie 2023-06-30",
   "matching names without brackets (%(done)s of %(total)s)": "Namen ohne Klammern werden zugeordnet (%(done)s von %(total)s)",
+  "srrdb sent no proper answer": "srrdb hat keine brauchbare Antwort geschickt",
   "Watch rule not saved: %(problem)s": "Sammelregel nicht gespeichert: %(problem)s",
-  "Import started.": "Import gestartet."
+  "Import started.": "Import gestartet.",
+  "Not uploaded: %(exc)s": "Nicht hochgeladen: %(exc)s"
 }

@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
+import httpx
 from markupsafe import Markup, escape
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -44,6 +45,7 @@ from ..predb.missing import Rule, export_csv, export_text
 from ..predb.store import uncertain_hours, uncertain_reason
 from ..scene import genres, names
 from ..sources.http import redact
+from ..sources.srrdb import SrrdbUnavailable
 from ..sources import artistinfo
 from ..sources import discover as disc
 from ..sources import dumps as dump_files
@@ -688,7 +690,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             target.write_bytes(checker.build_srr(Path(row["path"])))
             flash(request, _("SRR created from the local files."))
         elif action == "upload":
-            flash(request, upload_release(release_id), "ok")
+            try:
+                flash(request, upload_release(release_id), "ok")
+            except (SrrdbUnavailable, PermissionError, httpx.HTTPError) as exc:
+                flash(request, _("Not uploaded: %(exc)s", exc=exc), "error")
         elif action == "trash":
             others = core.other_copies(release_id)
             try:

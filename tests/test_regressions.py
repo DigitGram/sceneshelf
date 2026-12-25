@@ -4,6 +4,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,7 +16,7 @@ from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
-from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
+from sceneshelf.sources.srrdb import Srrdb, SrrdbFile, SrrdbRelease, SrrdbUnavailable
 from sceneshelf.web.app import create_app
 from tests.conftest import NAME, NFO_TEXT
 
@@ -255,6 +256,33 @@ def test_rule_numbers_are_kept_until_the_rule_changes(core, monkeypatch):
     rule.genre = "Rock"
     core.rule_numbers(rule)
     assert counted == ["Pop", "Rock"]
+
+
+# -- sources -------------------------------------------------------------------------------
+def srrdb_with(db, handler, **account) -> Srrdb:
+    client = Srrdb(db, **account)
+    client._http = httpx.Client(transport=httpx.MockTransport(handler))
+    return client
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(429), httpx.Response(403, text="no"), httpx.Response(200, text="<html>")])
+def test_an_srrdb_error_is_not_remembered_as_unknown_release(db, answer):
+    with pytest.raises(SrrdbUnavailable):
+        srrdb_with(db, lambda request: answer).details(NAME)
+    assert db.scalar("SELECT COUNT(*) FROM srrdb_cache") == 0
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(200, text="[]"), httpx.Response(404, text="gone")])
+def test_an_unknown_release_is_remembered(db, answer):
+    assert srrdb_with(db, lambda request: answer).details(NAME) is None
+    assert db.scalar("SELECT found FROM srrdb_cache") == 0
+
+
+def test_an_unreachable_srrdb_login_is_an_outage(db):
+    def down(request):
+        raise httpx.ConnectTimeout("no answer")
+    with pytest.raises(SrrdbUnavailable):
+        srrdb_with(db, down, username="u", password="p").download_srr(NAME)
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------
