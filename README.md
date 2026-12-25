@@ -15,7 +15,7 @@
 </p>
 
 > [!WARNING]
-> **Pre-release.** It is in daily use on one library, but settings, the database and the API can still change without notice. Requests through Usenet and slskd have not been tried against a real setup yet. The `0.8.0` image stays as released, `edge` is built from every change on `main`.
+> **Pre-release.** SceneShelf is in daily use on one library, but settings, the database and the API can still change without notice. Requests through Usenet and slskd have not been tried against a real setup yet. The `0.8.0` image stays as released; `edge` is rebuilt from every change on `main`.
 >
 > Back up your library before you let SceneShelf move or repair anything. To start safely, mount your music read-only (`:ro`): checks, the PreDB, watch rules, autobrr and the sorting preview all work, and anything that would change a file simply fails.
 
