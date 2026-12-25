@@ -1,6 +1,7 @@
 """One test per bug found in the audit of 0.8.0: each fails without its fix."""
 
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
-from sceneshelf.integrations import torrent
+from sceneshelf.integrations import torrent, usenet
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair, scanner
 from sceneshelf.library.safefs import SafeFS
@@ -223,6 +224,43 @@ def test_asking_for_a_new_copy_searches_the_indexers_at_once(core, web, tmp_path
                                                                        "categories": "3000"}]})
     web.post(f"/release/{release_id(core)}/wanted")
     assert core.db.scalar("SELECT COUNT(*) FROM jobs WHERE kind='grab'") == 1
+
+
+# -- messages with several results --------------------------------------------------------
+def rows(page: str) -> list[tuple[str, str]]:
+    """(mark, text) of each row in the message on top of a page."""
+    return [(mark, re.sub(r"<[^>]+>", " ", body).strip()) for mark, body in
+            re.findall(r'<li class="(yes|no|neutral)">(.*?)</li>', page, re.S)]
+
+
+def test_checking_the_folders_shows_one_row_each(core, web, tmp_path):
+    core.settings_store.save({"library_paths": [str(tmp_path / "music"), "/not/mounted"]})
+    page = web.post("/settings?test=folders", data={}).text
+    assert '<div class="flash error">Folders:' in page  # a missing folder is no good news
+    found = rows(page)
+    assert [mark for mark, _text in found] == ["yes", "no", "yes", "yes"]
+    assert "/not/mounted" in found[1][1] and "mounted into the container" in found[1][1]
+
+
+def test_one_broken_indexer_does_not_hide_the_others(core, web, monkeypatch):
+    def search(self, text):
+        if self.name == "bad":
+            raise ValueError("key refused")
+        return ["hit"]
+    monkeypatch.setattr(usenet.Newznab, "search", search)
+    core.settings_store.save({"newznab": [{"name": n, "url": "http://i.invalid", "api_key": "", "categories": "3000"}
+                                          for n in ("bad", "good")]})
+    for service, answer in (("indexers", "1 result"), ("usenet", "answers")):
+        bad, good = rows(web.post(f"/settings?test={service}", data={}).text)
+        assert bad[0] == "no" and "key refused" in bad[1]
+        assert good[0] == "yes" and answer in good[1]
+
+
+def test_an_undo_with_many_problems_lists_the_first_ones(core, web, monkeypatch):
+    monkeypatch.setattr(core, "undo", lambda batch: [f"/music/{'x' * 300}{n}: <gone>" for n in range(9)])
+    page = web.post("/sorting/undo/b").text  # nine long paths would not fit into the session cookie
+    assert "Undone with problems:" in page and len(rows(page)) == 6 and "and 4 more" in page
+    assert "<gone>" not in page
 
 
 # -- inbox without a reference ----------------------------------------------------------

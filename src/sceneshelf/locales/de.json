@@ -152,7 +152,6 @@
   "%(name)s left in place: %(exc)s": "%(name)s nicht verschoben: %(exc)s",
   "%(name)s looks like a part of the release; SceneShelf leaves it": "%(name)s sieht wie ein Teil des Releases aus; SceneShelf lässt den Ordner, wo er ist",
   "%(name)s: %(count)s": "%(name)s: %(count)s",
-  "%(name)s: %(n)s results": "%(name)s: %(n)s Treffer",
   "%(name)s: %(pres)s pres, %(size)s MB": "%(name)s: %(pres)s Pres, %(size)s MB",
   "%(name)s: %(read)s music pres read, %(added)s of them were missing and are added": "%(name)s: %(read)s Musik-Pres gelesen, %(added)s davon fehlten und sind ergänzt",
   "%(name)s: %(releases)s releases, %(size)s MB": "%(name)s: %(releases)s Releases, %(size)s MB",
@@ -200,7 +199,6 @@
   "2. Read genres from NFOs": "2. Genres aus NFOs lesen",
   "3. Read file lists": "3. Dateilisten lesen",
   "4. Read nuke history": "4. Nuke-Verlauf lesen",
-  "; %(name)s answers": "; %(name)s antwortet",
   "; it goes to the trash folder when the scene release arrives": "; sie kommt in den Papierkorb, sobald das Scene-Release eintrifft",
   "; the P2P copy went to the trash folder (undo: Sorting, batch %(batch)s)": "; die P2P-Kopie liegt im Papierkorb (rückgängig: Sortierung, Lauf %(batch)s)",
   "; undo: batch %(batch)s": "; rückgängig: Lauf %(batch)s",
@@ -1248,7 +1246,6 @@
   "Undo": "Rückgängig",
   "Undo run": "Lauf rückgängig machen",
   "Undo this run?": "Diesen Lauf rückgängig machen?",
-  "Undone with problems: ": "Rückgängig gemacht, aber mit Problemen: ",
   "Undone.": "Rückgängig gemacht.",
   "Unknown genre": "Unbekanntes Genre",
   "Unnuked": "Nuke aufgehoben",
@@ -1265,7 +1262,6 @@
   "Upload a dump": "Dump hochladen",
   "Upload missing files to srrdb": "Fehlende Dateien zu srrdb hochladen",
   "Uploaded": "Hochgeladen",
-  "Uploaded to srrdb: %(sent)s.": "Zu srrdb hochgeladen: %(sent)s.",
   "Uploading %(name)s: %(percent)s %": "%(name)s wird hochgeladen: %(percent)s %",
   "Uploads are switched off in the settings.": "Uploads sind in den Einstellungen abgeschaltet.",
   "Upper or lower case does not matter. The genre is always written the usual way, such as “Hard Rock”.": "Groß- und Kleinschreibung spielt keine Rolle. Das Genre wird immer in der üblichen Form geschrieben, also „Hard Rock“.",
@@ -1467,7 +1463,6 @@
   "grey filled": "unten grau",
   "hardlink": "Hardlink",
   "hardlinked": "per Hardlink übernommen",
-  "hardlinks inbox → library: ": "Hardlinks Eingang → Bibliothek: ",
   "health": "Prüfung",
   "hide nuked": "genukte ausblenden",
   "identical": "identisch",
@@ -1872,5 +1867,16 @@
   "Import started.": "Import gestartet.",
   "Not uploaded: %(exc)s": "Nicht hochgeladen: %(exc)s",
   "Puts this release on the wanted list. With Usenet set up, SceneShelf searches your indexers right away. A new copy that checks out replaces the one in your library, which goes to the trash folder.": "Setzt dieses Release auf die Suchliste. Ist Usenet eingerichtet, sucht SceneShelf sofort bei deinen Indexern. Eine neue Kopie, die in Ordnung ist, ersetzt die in deiner Bibliothek. Die alte kommt in den Papierkorb.",
-  "Added to the wanted list. Searching the indexers for it.": "Auf die Suchliste gesetzt. Die Indexer werden durchsucht."
+  "Added to the wanted list. Searching the indexers for it.": "Auf die Suchliste gesetzt. Die Indexer werden durchsucht.",
+  "%(n)s result": [
+    "%(n)s Treffer",
+    "%(n)s Treffer"
+  ],
+  "answers": "antwortet",
+  "and %(n)s more": "und %(n)s weitere",
+  "found": "gefunden",
+  "not found; is it mounted into the container?": "nicht gefunden; ist der Ordner in den Container eingebunden?",
+  "Hardlinks from inbox to library": "Hardlinks vom Eingang zur Bibliothek",
+  "Undone with problems:": "Rückgängig gemacht, aber mit Problemen:",
+  "Uploaded to srrdb:": "Zu srrdb hochgeladen:"
 }

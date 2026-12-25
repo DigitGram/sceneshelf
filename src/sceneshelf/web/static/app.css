@@ -88,6 +88,14 @@ main { padding: 24px 32px 48px; min-width: 0; }
 .flash { padding: 10px 14px; border-radius: var(--radius); margin-bottom: 16px; border: 1px solid; }
 .flash.ok { border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .flash.error { border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.flash ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.flash li { display: flex; flex-wrap: wrap; gap: 0 12px; position: relative; padding-left: 24px; }
+.flash li svg { position: absolute; left: 0; top: 3px; }
+.flash li b { font-weight: 600; overflow-wrap: anywhere; }
+.flash li span { color: var(--muted); overflow-wrap: anywhere; }
+.flash .yes svg { color: var(--ok); }
+.flash .no svg { color: var(--bad); }
+.flash .neutral svg { color: var(--muted); }
 
 /* layout pieces */
 .grid { display: grid; gap: 14px; }

@@ -57,7 +57,10 @@
     <span class="sub">{% block sub %}{% endblock %}</span>
     <div class="actions">{% block actions %}{% endblock %}</div>
   </div>{% endblock %}
-  {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
+  {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}
+    {% if flash.lines %}<ul>{% for ok, label, detail in flash.lines %}
+      <li class="{{ 'yes' if ok else 'neutral' if ok is none else 'no' }}">{{ icon('check' if ok else 'info' if ok is none else 'x') }}<b>{{ label }}</b>{% if detail %}<span>{{ detail }}</span>{% endif %}</li>{% endfor %}
+    </ul>{% endif %}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
 {% if nav in ('predb', 'library', 'missing') %}

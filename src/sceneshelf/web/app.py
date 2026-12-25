@@ -148,6 +148,8 @@ STORED_WORDS = (
     N_("uploaded"), N_("exists"), N_("Unreadable"),
 )
 
+# One result in a message: worked (None: just a note), what, and details.
+Line = tuple[bool | None, str, str]
 # autobrr does not wait long for an external filter, and an answer after it stopped is lost.
 AUTOBRR_LOOKUP_SECONDS = 10
 
@@ -391,8 +393,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                                                           "nav": name.split(".")[0],
                                                           "username": core.settings.auth_username, **ctx})
 
-    def flash(request: Request, message: str, kind: str = "ok") -> None:
-        request.session["flash"] = {"message": redact(message), "kind": kind}
+    def flash(request: Request, message: str, kind: str = "ok", lines: list[Line] = ()) -> None:
+        """The message on top of the next page. ``lines``: one row per result; a failed one turns the message red."""
+        if any(ok is False for ok, *_rest in lines):
+            kind = "error"
+        # It travels in the session cookie, which holds 4 KB.
+        request.session["flash"] = {"message": redact(message), "kind": kind, "lines": [
+            (ok, redact(label)[:120], redact(detail)[:160]) for ok, label, detail in lines[:8]]}
 
     def usenet_ready() -> bool:
         return bool(core.settings.newznab and core.settings.usenet_client != "none")
@@ -696,7 +703,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             flash(request, _("SRR created from the local files."))
         elif action == "upload":
             try:
-                flash(request, upload_release(release_id), "ok")
+                message, sent = upload_release(release_id)
+                flash(request, message, lines=[(True, name, "") for name in sent])
             except (SrrdbUnavailable, PermissionError, httpx.HTTPError) as exc:
                 flash(request, _("Not uploaded: %(exc)s", exc=exc), "error")
         elif action == "trash":
@@ -732,13 +740,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             "SELECT filename FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0 ORDER BY filename",
             (row["id"],))]
 
-    def upload_release(release_id: int) -> str:
+    def upload_release(release_id: int) -> tuple[str, list[str]]:
+        """What to tell about the upload, and the files srrdb took."""
         s = core.settings
         if not s.srrdb_uploads:
-            return _("Uploads are switched off in the settings.")
+            return _("Uploads are switched off in the settings."), []
         row = core.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
         if row is None or not upload_plan(row)[0]:
-            return _("Nothing to upload.")
+            return _("Nothing to upload."), []
         client = core.srrdb()
         details = client.details(row["name"], refresh=True)
         folder = Path(row["path"])
@@ -748,7 +757,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             client.details(row["name"], refresh=True)
             core.event("info", "srrdb", _("SRR upload: %(result)s", result=_(result)), row["name"])
             return {"uploaded": _("The SRR is on srrdb now. Thanks for sharing!"),
-                    "exists": _("srrdb already has this release.")}.get(result, f"srrdb: {result}")
+                    "exists": _("srrdb already has this release.")}.get(result, f"srrdb: {result}"), []
         sent = []
         for finding in core.db.query("SELECT * FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0",
                                      (release_id,)):
@@ -759,7 +768,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 core.db.execute("UPDATE findings SET resolved=1 WHERE id=?", (finding["id"],))
         client.details(row["name"], refresh=True)
         core.event("info", "srrdb", _("uploaded %(sent)s", sent=', '.join(sent) or _("nothing")), row["name"])
-        return _("Uploaded to srrdb: %(sent)s.", sent=', '.join(sent)) if sent else _("srrdb accepted none of the files.")
+        return _("Uploaded to srrdb:") if sent else _("srrdb accepted none of the files."), sent
 
     @app.post("/finding/{finding_id}/trash")
     def trash_finding_folder(request: Request, finding_id: int):
@@ -821,8 +830,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except SafetyError as exc:  # a sort or import is moving files
             flash(request, str(exc), "error")
             return RedirectResponse("/sorting", status_code=303)
-        flash(request, _("Undone.") if not problems else _("Undone with problems: ") + "; ".join(problems[:5]),
-              "ok" if not problems else "error")
+        lines = [(False, problem, "") for problem in problems[:5]]
+        if more := len(problems) - len(lines):
+            lines.append((None, _("and %(n)s more", n=more), ""))
+        flash(request, _("Undone with problems:") if problems else _("Undone."), lines=lines)
         return RedirectResponse("/sorting", status_code=303)
 
     # -- missing ----------------------------------------------------------------------
@@ -1602,6 +1613,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         from ..integrations import slskd as slskd_mod
         from ..integrations import torrent, usenet
         s = core.settings
+        lines: list[Line] = []
+
+        def attempt(label: str, call) -> None:
+            try:
+                lines.append((True, label, call()))
+            except Exception as exc:
+                lines.append((False, label, str(exc)))
+
         try:
             if service == "srrdb":
                 message = (_("srrdb: the login works.") if core.srrdb().check_login()
@@ -1618,36 +1637,34 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 message = client.test() if client else _("No torrent client is set.")
             elif service == "usenet":
                 client = usenet.make_downloader(s)
-                message = client.test() if client else _("No Usenet downloader is set.")
+                message = "Usenet:" if client else _("No Usenet downloader is set.")
+                if client:
+                    attempt(_("Downloader"), client.test)
                 for indexer in usenet.make_indexers(s):
-                    indexer.search("test")
-                    message += _("; %(name)s answers", name=indexer.name)
+                    attempt(indexer.name, lambda: (indexer.search("test"), _("answers"))[1])
             elif service == "indexers":
                 indexers = usenet.make_indexers(s)
                 if not indexers:
                     raise ValueError(_("no indexer is set"))
-                parts = []
+                message = _("Indexers") + ":"
                 for indexer in indexers:
-                    try:
-                        parts.append(_("%(name)s: %(n)s results",
-                                       name=indexer.name, n=len(indexer.search('hard rock'))))
-                    except Exception as exc:
-                        parts.append(f"{indexer.name}: {exc}")
-                message = "; ".join(parts)
+                    attempt(indexer.name, lambda: _n("%(n)s result", "%(n)s results", len(indexer.search("hard rock"))))
             elif service == "slskd":
                 client = slskd_mod.make_slskd(s)
                 message = client.test() if client else _("slskd is not set up.")
             elif service == "folders":
-                parts = []
+                message = _("Folders") + ":"
                 for path in s.library_paths + s.inbox_paths:
-                    parts.append(f"{path}: {_('ok') if Path(path).is_dir() else _('missing')}")
+                    found = Path(path).is_dir()
+                    lines.append((found, path, _("found") if found else _("not found; is it mounted into the container?")))
                 if s.inbox_paths and s.library_paths and Path(s.inbox_paths[0]).is_dir():
                     link = organize.can_hardlink(Path(s.inbox_paths[0]), Path(s.library_paths[0]))
-                    parts.append(_("hardlinks inbox → library: ") + (_("possible") if link else _("not possible")))
-                message = "; ".join(parts)
+                    # Without hardlinks everything works too, with copies: a hint, no error.
+                    lines.append((link or None, _("Hardlinks from inbox to library"),
+                                  _("possible") if link else _("not possible")))
             else:
                 raise HTTPException(404)
-            flash(request, message)
+            flash(request, message, lines=lines)
         except HTTPException:
             raise
         except Exception as exc:
