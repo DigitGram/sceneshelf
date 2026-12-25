@@ -418,6 +418,19 @@ def test_a_wrong_time_zone_is_refused_and_a_stored_one_becomes_utc(core, web):
     assert [valid_timezone(z) for z in ("Europe/Berlin", "", "Europe", "../x")] == ["Europe/Berlin", "UTC", "UTC", "UTC"]
 
 
+def test_only_switching_pre_list_genres_off_clears_them_and_in_the_background(core, web):
+    core.pre.upsert([(NAME, "MP3", "GRP", 1_600_000_000, 0, 0, 0, None, "Pop", None)], "dump")
+    genre = "SELECT genre FROM pre"
+    core.settings_store.save({"genre_from_pre_field": True})
+    web.post("/settings", data={"has_genre_from_pre_field": "1", "genre_from_pre_field": "1"})
+    assert core.jobs.running() == []
+    web.post("/settings", data={"has_genre_from_pre_field": "1"})
+    assert core.jobs.running() == ["genre-policy"] and core.db.scalar(genre) == "Pop"
+    core.jobs.start()
+    until(lambda: not core.jobs.running())
+    assert core.db.scalar(genre) is None
+
+
 def test_a_second_click_says_that_the_task_is_already_running(core, web, tmp_path):
     put(tmp_path / "music" / NAME, GOOD)
     core.scan()

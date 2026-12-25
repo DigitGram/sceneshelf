@@ -1486,7 +1486,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.post("/settings")
     async def settings_save(request: Request):
-        form = await request.form()
+        # In a thread: the folder checks and the database must not hold up every other page.
+        return await run_in_threadpool(save_settings, request, await request.form())
+
+    def save_settings(request: Request, form) -> Response:
         changes: dict = {}
         for key, kind in FIELD_TYPES.items():
             if key in ("auth_password_hash", "auth_username", "auth_epoch", "api_key"):
@@ -1561,14 +1564,15 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 return back(request)
             changes["auth_password_hash"] = auth.hash_password(new_password)
             changes["auth_epoch"] = current.auth_epoch + 1
+        drop_genres = core.settings.genre_from_pre_field and changes.get("genre_from_pre_field") is False
         core.settings_store.save(changes)
         if "auth_epoch" in changes:
             log_in(request, core.settings.auth_username)  # this browser stays logged in, all others are out
-        if "genre_from_pre_field" in changes:
-            core.apply_genre_policy()
+        if drop_genres:
+            core.jobs.submit("genre-policy", _("Remove the genres that came from the pre list"), core.apply_genre_policy)
         flash(request, _("Settings saved."))
         if service := request.query_params.get("test"):  # a Test button: it tries what was just typed
-            return await run_in_threadpool(test_service, request, service)
+            return test_service(request, service)
         return back(request, "/settings")
 
     @app.post("/settings/new-api-key")

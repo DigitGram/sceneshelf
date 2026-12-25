@@ -1739,10 +1739,16 @@ class SceneShelf:
             self._predbnet = PredbNet()
         return self._predbnet
 
-    def apply_genre_policy(self) -> None:
+    def apply_genre_policy(self, job: Job | None = None) -> None:
         """Without "genres from the pre list", drop those genres: they would hide that the NFO genre is missing."""
-        if not self.settings.genre_from_pre_field:
-            self.db.execute("UPDATE pre SET genre=NULL, genre_source=NULL WHERE genre_source='predb'")
+        if self.settings.genre_from_pre_field:
+            return
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
+        for start in range(0, top, 200_000):  # short writes: other tasks and pages go on
+            self.db.execute("UPDATE pre SET genre=NULL, genre_source=NULL WHERE genre_source='predb' AND id>? AND id<=?",
+                            (start, start + 200_000))
+            if job:
+                job.progress(start / top)
 
     def clean_genres(self) -> None:
         """Once: repair genres that kept HTML entity remnants from NFO art ("9474; Hip-Hop")."""
