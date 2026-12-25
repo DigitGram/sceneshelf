@@ -114,9 +114,6 @@ class HealthChecker:
     def has_own_srr(self, name: str) -> bool:
         return any((d / f"{name}.sceneshelf.srr").is_file() for d in self.srr_dirs)
 
-    def cached_srr(self, name: str, folder: Path, include_own: bool = False) -> srr.Srr | None:
-        return self._find_srr(name, folder, include_own)[0]
-
     def _find_srr(self, name: str, folder: Path, include_own: bool) -> tuple[srr.Srr | None, bool]:
         """An SRR for the release: srrdb's (in the folder or cached), or SceneShelf's own.
 

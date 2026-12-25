@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import mutagen
+
 from ..i18n import N_
 from ..scene import dates, genres, names, nfo
 from .scanner import AUDIO_EXTS, foreign_dirs
@@ -23,10 +25,6 @@ def genre_from_folder(folder: Path, aliases: dict[str, str] | None = None) -> tu
 
 
 def _id3_genre(folder: Path) -> str | None:
-    try:
-        import mutagen
-    except ImportError:  # pragma: no cover
-        return None
     for path in sorted(folder.iterdir()):
         if path.suffix.lower() not in AUDIO_EXTS:
             continue
@@ -70,10 +68,6 @@ def _precision(value: dates.ReleaseDate) -> int:
 
 
 def _tag_date(folder: Path) -> dates.ReleaseDate | None:
-    try:
-        import mutagen
-    except ImportError:  # pragma: no cover
-        return None
     for path in sorted(folder.iterdir()):
         if path.suffix.lower() not in AUDIO_EXTS:
             continue
@@ -167,10 +161,6 @@ def title_from_filename(stem: str, artist: str | None = None, group: str | None 
 
 def tracklist(folder: Path, artist: str | None = None, group: str | None = None) -> list[dict]:
     """The audio files with number, title, length and bitrate from their tags (empty values when unreadable)."""
-    try:
-        import mutagen
-    except ImportError:  # pragma: no cover
-        mutagen = None
     tracks = []
     skip = set(foreign_dirs(folder))  # old copies in a backup folder are no tracks of the release
     for path in sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO_EXTS and p.is_file()
@@ -178,7 +168,7 @@ def tracklist(folder: Path, artist: str | None = None, group: str | None = None)
         entry = {"file": path.relative_to(folder).as_posix(), "size": path.stat().st_size,
                  "number": "", "title": "", "artist": "", "length": 0, "bitrate": 0}
         try:
-            audio = mutagen.File(path, easy=True) if mutagen else None
+            audio = mutagen.File(path, easy=True)
         except Exception:
             audio = None
         if audio is not None:

@@ -269,10 +269,6 @@ def fingerprint(path: str | os.PathLike) -> tuple[int, bytes] | None:
     return found
 
 
-def has_fpcalc() -> bool:
-    return shutil.which("fpcalc") is not None
-
-
 def _print_block(duration: int, fp: bytes) -> bytes:
     return b"SRSP" + _U32.pack(16 + len(fp)) + _U32.pack(duration) + _U32.pack(len(fp)) + fp
 
@@ -425,11 +421,6 @@ def read(data: bytes) -> Srs:
         raise SrsError(_("not an MP3 SRS"))
     info.parts = parts
     return info
-
-
-def audio_block(path: str | os.PathLike) -> Block:
-    with open(path, "rb") as stream:
-        return _audio(stream)
 
 
 def matches(info: Srs, path: str | os.PathLike) -> bool:

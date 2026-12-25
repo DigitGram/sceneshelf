@@ -16,7 +16,6 @@ from contextlib import contextmanager
 import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from itertools import chain
 from zoneinfo import ZoneInfo
@@ -2379,9 +2378,6 @@ class SceneShelf:
             "inbox_paths": [space(p) for p in s.inbox_paths],
             "timezone": s.timezone,
         }
-
-    def settings_dict(self) -> dict:
-        return asdict(self.settings)
 
 
 def _day_start(date: str | None) -> int:
