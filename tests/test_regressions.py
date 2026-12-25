@@ -18,7 +18,7 @@ from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.scheduler import Scheduler
-from sceneshelf.settings import Env
+from sceneshelf.settings import Env, Settings, valid_timezone
 from sceneshelf.sources import predatabase
 from sceneshelf.sources.srrdb import Srrdb, SrrdbFile, SrrdbRelease, SrrdbUnavailable
 from sceneshelf.web.app import create_app
@@ -409,6 +409,15 @@ def test_a_hidden_finding_stays_hidden(core, tmp_path):
 
 
 # -- settings and buttons -------------------------------------------------------------------------
+def test_a_wrong_time_zone_is_refused_and_a_stored_one_becomes_utc(core, web):
+    web.post("/settings", data={"has_timezone": "1", "timezone": "Europe/Berln"})
+    assert core.settings.timezone == Settings().timezone
+    core.settings_store.save({"timezone": "Europe/Berln"})
+    assert core.settings.timezone == "UTC"
+    assert web.get("/predb").status_code == 200
+    assert [valid_timezone(z) for z in ("Europe/Berlin", "", "Europe", "../x")] == ["Europe/Berlin", "UTC", "UTC", "UTC"]
+
+
 def test_a_second_click_says_that_the_task_is_already_running(core, web, tmp_path):
     put(tmp_path / "music" / NAME, GOOD)
     core.scan()

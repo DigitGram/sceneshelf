@@ -1868,6 +1868,7 @@
   "srrdb sent no proper answer": "srrdb hat keine brauchbare Antwort geschickt",
   "Remove vanished releases from the list": "Verschwundene Releases aus der Liste nehmen",
   "Watch rule not saved: %(problem)s": "Sammelregel nicht gespeichert: %(problem)s",
+  "“%(zone)s” is not a time zone. Write it like Europe/Berlin.": "„%(zone)s“ ist keine Zeitzone. Schreib sie wie Europe/Berlin.",
   "Import started.": "Import gestartet.",
   "Not uploaded: %(exc)s": "Nicht hochgeladen: %(exc)s"
 }

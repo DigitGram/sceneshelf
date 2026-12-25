@@ -49,7 +49,7 @@ from ..sources.srrdb import SrrdbUnavailable
 from ..sources import artistinfo
 from ..sources import discover as disc
 from ..sources import dumps as dump_files
-from ..settings import FIELD_TYPES, SECRET_FIELDS, folder_problem
+from ..settings import FIELD_TYPES, SECRET_FIELDS, folder_problem, valid_timezone
 from . import auth
 
 HERE = Path(__file__).parent
@@ -1540,6 +1540,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             except organize.TemplateError as exc:
                 flash(request, _("Template for releases without a date: %(exc)s", exc=exc), "error")
                 return back(request)
+        zone = changes.get("timezone", "UTC")
+        if valid_timezone(zone) != zone:
+            flash(request, _("“%(zone)s” is not a time zone. Write it like Europe/Berlin.", zone=zone), "error")
+            return back(request)
         problem = folder_problem(changes.get("library_paths", core.settings.library_paths),
                                  changes.get("inbox_paths", core.settings.inbox_paths), core.env.config_dir,
                                  changes.get("srr_folder", core.settings.srr_folder))

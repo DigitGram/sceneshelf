@@ -12,6 +12,7 @@ import secrets
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from . import i18n
 from .i18n import _
@@ -59,6 +60,15 @@ class Env:
         return self.config_dir / "cache" / "covers"
 
 
+def valid_timezone(name: str) -> str:
+    """``name``, or UTC when there is no such time zone: a typo must not break every page with a date."""
+    try:
+        ZoneInfo(name)
+        return name
+    except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError; "" and "Europe" are the others
+        return "UTC"
+
+
 def _new_key() -> str:
     return secrets.token_urlsafe(24)
 
@@ -80,7 +90,7 @@ class Settings:
     sort_unknown_date: str = "_Unsorted/No date/{release}"
     genre_slash: str = "-"
     genre_aliases: dict[str, str] = field(default_factory=dict)
-    timezone: str = os.environ.get("TZ", "UTC")
+    timezone: str = valid_timezone(os.environ.get("TZ", "UTC"))
     language: str = "en"  # one of i18n.LANGUAGES
     theme_mode: str = "system"  # system | dark | light
     theme_accent: str = "violet"  # one of THEME_ACCENTS in web/app.py
@@ -179,6 +189,8 @@ class SettingsStore:
             for row in self.db.query("SELECT key, value FROM settings"):
                 if row["key"] in FIELD_TYPES:
                     values[row["key"]] = json.loads(row["value"])
+            if "timezone" in values:
+                values["timezone"] = valid_timezone(values["timezone"])
             self._cache = Settings(**values)
             i18n.set_language(self._cache.language)
         return self._cache
