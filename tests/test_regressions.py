@@ -16,6 +16,7 @@ from sceneshelf.library import organize, repair, scanner
 from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
+from sceneshelf.scheduler import Scheduler
 from sceneshelf.settings import Env
 from sceneshelf.sources.srrdb import Srrdb, SrrdbFile, SrrdbRelease, SrrdbUnavailable
 from sceneshelf.web.app import create_app
@@ -229,6 +230,25 @@ def test_the_twin_search_never_holds_the_database_for_long(db, monkeypatch):
     steps = []
     store.merge_twin_steps(note=lambda done, top: steps.append((done, db.connect().in_transaction)))
     assert steps == [(2, False), (4, False), (5, False)]
+
+
+def test_the_inbox_watcher_survives_a_vanished_share(core, monkeypatch):
+    from sceneshelf import scheduler as sched
+    calls = []
+
+    class Enough(BaseException):
+        pass
+
+    def inbox():
+        calls.append(1)
+        if len(calls) == 3:
+            raise Enough
+        raise OSError("share is gone")
+    scheduler = Scheduler(core)
+    monkeypatch.setattr(sched.time, "sleep", lambda s: None)
+    monkeypatch.setattr(scheduler, "_watch_inbox", inbox)
+    with pytest.raises(Enough):
+        scheduler._watch_loop()
 
 
 # -- watch rules ---------------------------------------------------------------------------
