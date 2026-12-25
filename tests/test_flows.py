@@ -1590,6 +1590,9 @@ def test_a_client_move_counts_only_once_the_client_is_done(db, tmp_path, release
                 self.at = Path(folder)
             return Torrent("h", self.at.name, str(self.at.parent), 1.0) if Path(folder) == self.at else None
 
+        def seeds(self, folder):
+            return self.find(folder) is not None
+
         def move(self, t, new_save_path):
             def run():
                 new = Path(new_save_path) / t.name

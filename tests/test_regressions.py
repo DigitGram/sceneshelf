@@ -465,3 +465,9 @@ def test_a_torrent_without_its_own_folder_is_not_moved(db, tmp_path):
     mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(tmp_path / "inbox")]), client)
     with pytest.raises(organize.TransferError):
         mover.transfer(organize.Plan(None, NAME, src, tmp_path / "music" / "Pop" / NAME), "client", "b", True)
+
+
+def test_the_torrent_list_is_fetched_once_for_many_releases():
+    client = qbittorrent([{"hash": "h", "name": NAME, "save_path": "/data"}])
+    assert [client.seeds(f"/data/{n}") for n in (NAME, OTHER, "x")] == [True, False, False]
+    assert client.asked == 1

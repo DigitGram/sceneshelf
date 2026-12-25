@@ -246,14 +246,14 @@ class Mover:
     def _choose(self, mode: str, src: Path, dst: Path, from_inbox: bool) -> str:
         if not from_inbox:
             # Reorganising the library: a plain rename, unless the client still seeds it.
-            if self.client and self.client.find(str(src)):
+            if self.client and self.client.seeds(str(src)):
                 return "client"
             return "move"
         if mode != "auto":
             return mode
         if self.fs.probe_hardlink(src.parent, dst.parent):
             return "hardlink"
-        if self.client and self.client.find(str(src)):
+        if self.client and self.client.seeds(str(src)):
             return "client"
         return "copy"  # never break seeding silently
 

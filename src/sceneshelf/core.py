@@ -94,6 +94,7 @@ class SceneShelf:
         self._counting_lock = threading.Lock()
         self._counting: set[str] = set()  # see kept()
         self._recount_turn = threading.Lock()
+        self._torrent: tuple | None = None  # see torrent_client()
         self._cover_queue: list[tuple[str, str]] = []
         self.started_at = time.time()
 
@@ -329,7 +330,11 @@ class SceneShelf:
             yield data
 
     def torrent_client(self):
-        return torrent.make_client(self.settings)
+        """The torrent client. It stays the same for a minute, so many releases share its login."""
+        s, now = self.settings, time.monotonic()
+        if self._torrent is None or self._torrent[0] is not s or now - self._torrent[1] > 60:
+            self._torrent = s, now, torrent.make_client(s)
+        return self._torrent[2]
 
     # -- library -------------------------------------------------------------------
     def scan(self, job: Job | None = None, drop_gone: bool = False) -> str:

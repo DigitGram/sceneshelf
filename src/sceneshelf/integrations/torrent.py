@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import time
 import xmlrpc.client
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -35,6 +36,7 @@ class Torrent:
 
 class TorrentClient(Protocol):
     def find(self, folder: str) -> Torrent | None: ...
+    def seeds(self, folder: str) -> bool: ...
     def move(self, torrent: Torrent, new_save_path: str) -> None: ...
     def test(self) -> str: ...
 
@@ -43,7 +45,29 @@ def _same(a: str, b: str) -> bool:
     return PurePosixPath(a) == PurePosixPath(b)
 
 
-class QBittorrent:
+class _Client:
+    """What all clients share: looking a folder up in the client's torrent list."""
+
+    KEEP = 60  # seconds the list is good for seeds(), so sorting many releases asks for it once
+    _listed: tuple[float, set[PurePosixPath]] | None = None
+
+    def _torrents(self) -> list[Torrent]:
+        raise NotImplementedError
+
+    def find(self, folder: str) -> Torrent | None:
+        """The torrent of a folder as the client has it right now."""
+        torrents = self._torrents()
+        self._listed = time.monotonic(), {PurePosixPath(t.content_path) for t in torrents}
+        return next((t for t in torrents if _same(t.content_path, folder)), None)
+
+    def seeds(self, folder: str) -> bool:
+        """Does a torrent of the client use this folder?"""
+        if self._listed is None or time.monotonic() - self._listed[0] > self.KEEP:
+            return self.find(folder) is not None
+        return PurePosixPath(folder) in self._listed[1]
+
+
+class QBittorrent(_Client):
     def __init__(self, url: str, username: str = "", password: str = ""):
         self.url = url.rstrip("/")
         self.username = username
@@ -69,9 +93,6 @@ class QBittorrent:
         return [Torrent(t["hash"], t["name"], t["save_path"], float(t.get("progress", 0)), t.get("content_path") or "")
                 for t in response.json()]
 
-    def find(self, folder: str) -> Torrent | None:
-        return next((t for t in self._torrents() if _same(t.content_path, folder)), None)
-
     def move(self, torrent: Torrent, new_save_path: str) -> None:
         self._login()
         response = self._http.post(f"{self.url}/api/v2/torrents/setLocation",
@@ -83,7 +104,7 @@ class QBittorrent:
         return "qBittorrent " + self._http.get(f"{self.url}/api/v2/app/version").text
 
 
-class Transmission:
+class Transmission(_Client):
     def __init__(self, url: str, username: str = "", password: str = ""):
         self.url = url.rstrip("/")
         if not self.url.endswith("/rpc"):
@@ -106,13 +127,10 @@ class Transmission:
             return data.get("arguments", {})
         raise RuntimeError(_("Transmission session handshake failed"))
 
-    def find(self, folder: str) -> Torrent | None:
+    def _torrents(self) -> list[Torrent]:
         data = self._rpc("torrent-get", {"fields": ["id", "name", "downloadDir", "percentDone"]})
-        for t in data.get("torrents", []):
-            torrent = Torrent(str(t["id"]), t["name"], t["downloadDir"], float(t.get("percentDone", 0)))
-            if _same(torrent.content_path, folder):
-                return torrent
-        return None
+        return [Torrent(str(t["id"]), t["name"], t["downloadDir"], float(t.get("percentDone", 0)))
+                for t in data.get("torrents", [])]
 
     def move(self, torrent: Torrent, new_save_path: str) -> None:
         self._rpc("torrent-set-location", {"ids": [int(torrent.id)], "location": new_save_path, "move": True})
@@ -121,7 +139,7 @@ class Transmission:
         return "Transmission " + str(self._rpc("session-get", {"fields": ["version"]}).get("version", ""))
 
 
-class Deluge:
+class Deluge(_Client):
     """Deluge through its web interface (JSON-RPC on /json). The web UI has a password, no username."""
 
     def __init__(self, url: str, password: str = ""):
@@ -159,9 +177,6 @@ class Deluge:
         data = self._call("core.get_torrents_status", {}, ["name", "save_path", "progress"]) or {}
         return [Torrent(h, t["name"], t["save_path"], float(t.get("progress", 0)) / 100) for h, t in data.items()]
 
-    def find(self, folder: str) -> Torrent | None:
-        return next((t for t in self._torrents() if _same(t.content_path, folder)), None)
-
     def move(self, torrent: Torrent, new_save_path: str) -> None:
         self._connect()
         self._call("core.move_storage", [torrent.id], new_save_path)
@@ -171,7 +186,7 @@ class Deluge:
         return "Deluge " + str(self._call("daemon.info") or "").strip()
 
 
-class RTorrent:
+class RTorrent(_Client):
     """rTorrent over XML-RPC, for example ruTorrent's ``/RPC2``.
 
     rTorrent cannot move a torrent's data on its own. To move one, SceneShelf stops it, has rTorrent
@@ -197,7 +212,11 @@ class RTorrent:
         except xmlrpc.client.Fault as exc:
             raise RuntimeError(f"rTorrent: {exc.faultString}") from exc
 
-    def _torrents(self) -> list[tuple[Torrent, bool]]:
+    def _torrents(self) -> list[Torrent]:
+        return [torrent for torrent, _multi in self._with_kind()]
+
+    def _with_kind(self) -> list[tuple[Torrent, bool]]:
+        """Every torrent, and whether it is a folder (more than one file)."""
         rows = self._call("d.multicall2", "", "main", "d.hash=", "d.name=", "d.directory=", "d.is_multi_file=",
                           "d.completed_bytes=", "d.size_bytes=")
         torrents = []
@@ -207,11 +226,8 @@ class RTorrent:
             torrents.append((Torrent(hash_, name, save_path, done / size if size else 0.0), bool(multi)))
         return torrents
 
-    def find(self, folder: str) -> Torrent | None:
-        return next((t for t, _ in self._torrents() if _same(t.content_path, folder)), None)
-
     def move(self, torrent: Torrent, new_save_path: str) -> None:
-        multi = next((m for t, m in self._torrents() if t.id == torrent.id), None)
+        multi = next((m for t, m in self._with_kind() if t.id == torrent.id), None)
         if multi is None:
             raise RuntimeError(_("rTorrent no longer has this torrent"))
         target = str(PurePosixPath(new_save_path) / torrent.name)
