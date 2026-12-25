@@ -1121,4 +1121,4 @@ def test_test_button_tries_the_typed_key(client, monkeypatch):
     fake = type("Ngp", (), {"check": lambda self: f"tried {core.settings.ngp_key}"})
     monkeypatch.setattr(core, "ngp", fake)
     r = client.post("/settings?test=ngp", data={"has_ngp_key": "1", "ngp_key": "typed"}, follow_redirects=True)
-    assert "NGP.re: tried typed" in r.text and core.settings.ngp_key == "typed"
+    assert "Settings saved. NGP.re: tried typed" in r.text and core.settings.ngp_key == "typed"

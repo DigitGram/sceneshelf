@@ -1583,6 +1583,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         from ..integrations import slskd as slskd_mod
         from ..integrations import torrent, usenet
         s = core.settings
+        saved = _("Settings saved.") + " "  # a Test button saves first, and says so
         try:
             if service == "srrdb":
                 message = (_("srrdb: the login works.") if core.srrdb().check_login()
@@ -1628,13 +1629,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 message = "; ".join(parts)
             else:
                 raise HTTPException(404)
-            flash(request, message)
+            flash(request, saved + message)
         except HTTPException:
             raise
         except Exception as exc:
             names = {"predatabase": "predataba.se", "ngp": "NGP.re", "torrent": _("Torrent client"), "usenet": "Usenet",
                      "indexers": _("Indexers"), "folders": _("Folders")}
-            flash(request, f"{names.get(service, service)}: {exc}", "error")
+            flash(request, f"{saved}{names.get(service, service)}: {exc}", "error")
         return back(request)
 
     # -- JSON API ------------------------------------------------------------------------
