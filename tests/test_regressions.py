@@ -15,7 +15,7 @@ from sceneshelf.integrations import torrent
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair, scanner
 from sceneshelf.library.safefs import SafeFS
-from sceneshelf.predb.missing import Rule, find_missing
+from sceneshelf.predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.scheduler import Scheduler
@@ -180,6 +180,49 @@ def test_a_damaged_copy_that_still_seeds_stays(core, tmp_path):
     core._still_seeding = lambda f: f == folder
     core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
     assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+
+
+def test_a_new_copy_you_ask_for_replaces_an_intact_one(core, web, tmp_path):
+    use_srrdb(core, GOOD)
+    folder = put(tmp_path / "music" / NAME, {**GOOD, "note.txt": b"only in the old copy"})
+    core.scan()
+    core.check_release(release_id(core))
+    core.db.execute("INSERT INTO wanted(name, state, updated_at) VALUES(?, 'done', 1)", (NAME,))  # fetched once before
+    page = f"/release/{release_id(core)}"
+    assert "Add to the wanted list" in web.get(page).text
+    web.post(page + "/wanted")
+    assert "Add to the wanted list" not in web.get(page).text
+
+    refresh_wanted(core.db, MissingReport(Rule(1, "r", "Pop", "contains", ["MP3"], None, None, [], False, True, "off", True)))
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"  # having a copy does not end the search
+
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**GOOD, "01-eiskalt.mp3": MP3[:-1] + b"?"}))
+    assert (folder / "note.txt").exists()  # a damaged download replaces nothing
+    put(tmp_path / "inbox" / NAME, GOOD)
+    core.import_folder(tmp_path / "inbox" / NAME)
+    assert (folder / "01-eiskalt.mp3").exists() and not (folder / "note.txt").exists()
+    assert tuple(core.db.one("SELECT state, renew FROM wanted")) == ("done", 0)
+    core.undo(core.state_get("last_batch"))
+    assert (folder / "note.txt").exists()
+
+
+def test_a_download_you_did_not_ask_for_never_replaces_an_intact_copy(core, web, tmp_path):
+    use_srrdb(core, GOOD)
+    folder = put(tmp_path / "music" / NAME, {**GOOD, "note.txt": b"only in the old copy"})
+    core.scan()
+    web.post(f"/release/{release_id(core)}/wanted")
+    web.post("/wanted/ignore", data={"name": NAME})  # changed your mind
+    core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
+    assert (folder / "note.txt").exists()
+
+
+def test_asking_for_a_new_copy_searches_the_indexers_at_once(core, web, tmp_path, monkeypatch):
+    put(tmp_path / "music" / NAME, GOOD)
+    core.scan()
+    core.settings_store.save({"usenet_client": "sabnzbd", "newznab": [{"name": "i", "url": "http://i.invalid", "api_key": "",
+                                                                       "categories": "3000"}]})
+    web.post(f"/release/{release_id(core)}/wanted")
+    assert core.db.scalar("SELECT COUNT(*) FROM jobs WHERE kind='grab'") == 1
 
 
 # -- inbox without a reference ----------------------------------------------------------

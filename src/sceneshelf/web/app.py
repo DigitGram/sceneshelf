@@ -394,6 +394,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def flash(request: Request, message: str, kind: str = "ok") -> None:
         request.session["flash"] = {"message": redact(message), "kind": kind}
 
+    def usenet_ready() -> bool:
+        return bool(core.settings.newznab and core.settings.usenet_client != "none")
+
     def start(request: Request, message: str, kind: str, title: str, func, **options) -> None:
         """Start a job and say so, or that the same one is already waiting or running."""
         if core.jobs.submit(kind, title, func, **options) is None:
@@ -634,7 +637,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         files.sort(key=lambda f: f["name"].lower())
         file_notes = {f["filename"].lower(): f for f in findings if not f["resolved"]}
         has_cover = folder.is_dir() and release_info.cover_file(folder) is not None
-        wanted = core.db.one("SELECT state FROM wanted WHERE name=?", (row["name"],))
+        wanted = core.db.one("SELECT state FROM wanted WHERE name=? AND state IN ('wanted','searching','grabbed')",
+                             (row["name"],))
         upload_kind, upload_files = upload_plan(row)
         copies = core.other_copies(release_id)
         keep = None
@@ -707,9 +711,14 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             kept = min(others, key=core.duplicate_key)
             return RedirectResponse(f"{core.env.base_url}/release/{kept['id']}", status_code=303)
         elif action == "wanted":
-            core.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                            (name, "wanted", _("added by hand"), int(time.time())))
-            flash(request, _("Added to the wanted list. Wanted shows its progress."))
+            core.db.execute("INSERT INTO wanted(name, state, note, renew, updated_at) VALUES(?,'wanted',?,1,?) "
+                            "ON CONFLICT(name) DO UPDATE SET state='wanted', attempts=0, note=excluded.note, renew=1, "
+                            "updated_at=excluded.updated_at", (name, _("added by hand"), int(time.time())))
+            if usenet_ready():
+                start(request, _("Added to the wanted list. Searching the indexers for it."), "grab",
+                      _("Usenet: %(name)s", name=name), lambda job: core.grab_usenet(name), key=name)
+            else:
+                flash(request, _("Added to the wanted list. Wanted shows its progress."))
         else:
             raise HTTPException(404)
         return back(request)
@@ -824,7 +833,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                                "WHERE state NOT IN ('done','ignored') ORDER BY w.updated_at DESC LIMIT 200")
         s = core.settings
         return render(request, "missing.html", reports=reports, wanted=wanted,
-                      usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url))
+                      usenet=usenet_ready(), slskd=bool(s.slskd_url))
 
     # -- requests ----------------------------------------------------------------------
     REQUEST_STATES = {"waiting": (N_("waiting"), "queued"), "scene-found": (N_("pre is out"), "wanted"),
@@ -840,7 +849,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "requests.html", open=[r for r in rows if r["state"] != "done"],
                       done=[r for r in rows if r["state"] == "done"][:30], states=REQUEST_STATES,
                       sources=album_requests.SOURCES, formats=album_requests.FORMATS,
-                      usenet=bool(s.newznab and s.usenet_client != "none"), slskd=bool(s.slskd_url),
+                      usenet=usenet_ready(), slskd=bool(s.slskd_url),
                       prefill_artist=request.query_params.get("artist", ""),
                       prefill_title=request.query_params.get("title", ""))
 
@@ -911,8 +920,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         s = core.settings
         states = {r["name"].lower(): r for r in core.db.query("SELECT * FROM wanted")}
         return render(request, "rule.html", report=report, items=items[:1000], item_count=len(items), month=month,
-                      years=years, states=states, usenet=bool(s.newznab and s.usenet_client != "none"),
-                      slskd=bool(s.slskd_url))
+                      years=years, states=states, usenet=usenet_ready(), slskd=bool(s.slskd_url))
 
     @app.get("/missing/{rule_id}/export.{fmt}")
     def missing_export(rule_id: int, fmt: str):
@@ -928,7 +936,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         now = int(time.time())
         if action == "ignore":
             core.db.execute("INSERT INTO wanted(name, state, updated_at) VALUES(?, 'ignored', ?) "
-                            "ON CONFLICT(name) DO UPDATE SET state='ignored', updated_at=excluded.updated_at", (name, now))
+                            "ON CONFLICT(name) DO UPDATE SET state='ignored', renew=0, "
+                            "updated_at=excluded.updated_at", (name, now))
             flash(request, _("Ignoring %(name)s.", name=name))
         elif action == "usenet":
             start(request, _("Searching the indexers for %(name)s.", name=name), "grab", _("Usenet: %(name)s", name=name),

@@ -156,7 +156,7 @@
         <div><b>{% trans n=redownload|length %}{{ n }} audio file cannot be repaired.{% pluralize %}{{ n }} audio files cannot be repaired.{% endtrans %}</b>
           <span class="small">{% trans %}Missing or damaged music can only come from a new download.{% endtrans %}</span></div>
         {% if wanted %}<span class="chip queued" data-tip="{{ _("See Wanted for its progress") }}">{% trans state=wanted.state|t %}on the wanted list ({{ state }}){% endtrans %}</span>
-        {% else %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn" data-tip="{{ _("Puts this release on the wanted list. With a download client set up, SceneShelf searches your indexers for it. A new copy that checks out replaces this one, which goes to the trash folder.") }}">{{ icon('download') }} {% trans %}Get a new copy{% endtrans %}</button></form>{% endif %}
+        {% else %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn" data-tip="{{ _("Puts this release on the wanted list. With Usenet set up, SceneShelf searches your indexers right away. A new copy that checks out replaces the one in your library, which goes to the trash folder.") }}">{{ icon('download') }} {% trans %}Get a new copy{% endtrans %}</button></form>{% endif %}
       </div>
       {% endif %}
     </div>
@@ -240,8 +240,8 @@
       <h2>{{ icon('download') }} {% trans %}Download again{% endtrans %}</h2>
       {% if wanted %}<p class="small"><span class="chip queued">{{ wanted.state|t }}</span> {% trans %}This release is on the wanted list. Its progress is shown under Wanted.{% endtrans %}</p>
       {% else %}
-      <p class="small muted">{% trans %}If this copy is beyond repair, SceneShelf can fetch the release again.{% endtrans %}</p>
-      <form method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn small" data-tip="{{ _("Puts this release on the wanted list. With a download client set up, SceneShelf searches your indexers for it, and the new copy is checked and sorted in like any other download.") }}">{{ icon('plus') }} {% trans %}Add to the wanted list{% endtrans %}</button></form>
+      <p class="small muted">{% trans %}SceneShelf can fetch this release again and replace this copy.{% endtrans %}</p>
+      <form method="post" action="{{ base }}/release/{{ r.id }}/wanted"><button class="btn small" data-tip="{{ _("Puts this release on the wanted list. With Usenet set up, SceneShelf searches your indexers right away. A new copy that checks out replaces the one in your library, which goes to the trash folder.") }}">{{ icon('plus') }} {% trans %}Add to the wanted list{% endtrans %}</button></form>
       {% endif %}
     </div>
     {% endif %}

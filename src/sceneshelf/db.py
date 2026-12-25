@@ -213,6 +213,10 @@ SCHEMA = [
         fetched_at INTEGER NOT NULL
     );
     """,
+    """
+    -- 1: you asked for a new copy of a release you have; a download that checks out replaces it
+    ALTER TABLE wanted ADD COLUMN renew INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

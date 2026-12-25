@@ -162,8 +162,9 @@ def refresh_wanted(db: Database, report: MissingReport) -> tuple[int, int]:
                          (item.name, report.rule.id, "wanted", now))
         added += cur.rowcount
     exact, _albums = owned_sets(db)
-    # A release whose every library copy has damaged audio is still wanted.
+    # A release whose every library copy has damaged audio is still wanted, and one you want a new copy of.
     exact -= {r["name"].lower() for r in db.query(
+        "SELECT name FROM wanted WHERE renew=1 UNION "
         "SELECT name FROM releases WHERE location='library' GROUP BY lower(name) HAVING MIN(id IN "
         "(SELECT release_id FROM findings WHERE action='redownload' AND resolved=0))")}
     done = 0
