@@ -93,7 +93,7 @@
 <fieldset><legend>{% trans %}Importing{% endtrans %}</legend>
   {{ check('inbox_watch', _('Watch the inbox'), _('Import new folders automatically, including those already there.')) }}
   {{ number('inbox_settle_seconds', _('Wait until quiet'), _('Seconds without changes before a folder counts as finished.')) }}
-  {{ check('inbox_require_complete', _('Only complete releases'), _('Import only releases whose audio files check out. Incomplete downloads stay in the inbox.')) }}
+  {{ check('inbox_require_complete', _('Only complete releases'), _('Import only releases whose audio files check out. Incomplete downloads stay in the inbox; those without anything to compare with wait for your OK.')) }}
   {{ select('transfer_mode', _('Transfer to the library'), [('auto',_('Automatic (recommended)')),('hardlink',_('Hardlink')),('client',_('Let the torrent client move it')),('move',_('Move')),('copy',_('Copy'))], _('Automatic picks a hardlink where it can, so seeding goes on.')) }}
 </fieldset>
 
@@ -122,7 +122,7 @@
 </fieldset>
 <fieldset><legend>{% trans %}Repair{% endtrans %}</legend>
   {{ check('auto_repair', _('Repair automatically'), _('Off: repairs wait for your OK. On: they run right after a check.')) }}
-  {{ select('jpeg_policy', _('When two intact covers differ'), [('prefer_larger',_('Keep the larger file')),('keep_local',_('Keep the local file')),('prefer_reference',_('Take srrdb\'s file'))], _('Only for two intact covers. Damaged covers are always found and repaired.')) }}
+  {{ select('jpeg_policy', _('When two intact covers differ'), [('prefer_larger',_('Keep the larger file')),('keep_local',_('Keep the local file')),('prefer_reference',_('Take srrdb\'s file'))], _('Only for two intact covers. Damaged covers are found either way.')) }}
 </fieldset>
 <fieldset><legend>{% trans %}SRR files{% endtrans %}</legend>
   {{ select('srr_store', _('Keep srrdb\'s SRR files'), [('cache',_('In a folder of their own')),('release',_('Inside the release folder')),('off',_('Do not keep them'))], _('Downloaded only for a repair. Kept, it saves the next download.')) }}
@@ -260,7 +260,7 @@
 {% elif section == 'general' %}
 <fieldset><legend>{% trans %}Appearance{% endtrans %}</legend>
   {{ select('language', _('Language'), languages, _('Pages, messages and the names of the tasks.')) }}
-  {{ select('theme_mode', _('Mode'), theme_modes, _('Like the system follows your device.')) }}
+  {{ select('theme_mode', _('Mode'), theme_modes, _('“Like the system” follows your device.')) }}
   {{ select('theme_accent', _('Accent colour'), theme_accents) }}
 </fieldset>
 <fieldset><legend>{% trans %}Information from the web{% endtrans %}</legend>
