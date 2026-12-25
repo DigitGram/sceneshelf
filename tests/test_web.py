@@ -18,10 +18,10 @@ def client(tmp_path, release):
     core.settings_store.save({"library_paths": [str(release.parent)], "inbox_paths": [str(tmp_path / "inbox")]})
     (tmp_path / "inbox").mkdir()
     core.scan()
-    core.pre.upsert([(NAME, "MP3", "GRP", 1686225600, 1000, 4, 0, None, "Black Metal", "t:1"),
+    core.pre.upsert([(NAME, "MP3", "GRP", 1686225600, 1000, 4, 0, None, "Hard Rock", "t:1"),
                      ("Other-Missing_Album-WEB-2023-GRP", "MP3", "GRP", 1688000000, 1000, 4, 0, None,
-                      "Black Metal", "t:2")], "test")
-    core.db.execute("INSERT INTO rules(name, genre, date_from) VALUES('BM', 'Black Metal', '2023-01-01')")
+                      "Hard Rock", "t:2")], "test")
+    core.db.execute("INSERT INTO rules(name, genre, date_from) VALUES('HR', 'Hard Rock', '2023-01-01')")
     app = create_app(core)
     with TestClient(app) as c:
         assert c.post("/setup", data={"username": "u", "password": "password-123"},
@@ -31,7 +31,7 @@ def client(tmp_path, release):
 
 
 PAGES = ["/", "/library", "/library?status=repairable", "/library?status=upload", "/release/1", "/inbox", "/sorting", "/missing", "/missing/1", "/missing/1?month=2023-06",
-         "/missing/1/export.txt", "/missing/1/export.csv", "/soulseek?name=x", "/predb", "/predb/sources", "/predb/nfo/1", "/release/1/nfo", "/predb?month=2020-10&genre=black", "/predb?q=nordlicht&genre=black&section=MP3&from=2020-01-01&to=2030-01-01&nuked=no&have=no", "/activity", "/settings", "/settings/library", "/settings/sorting", "/settings/health", "/settings/predb", "/settings/clients", "/settings/indexers", "/settings/general",
+         "/missing/1/export.txt", "/missing/1/export.csv", "/soulseek?name=x", "/predb", "/predb/sources", "/predb/nfo/1", "/release/1/nfo", "/predb?month=2020-10&genre=hard", "/predb?q=nordlicht&genre=hard&section=MP3&from=2020-01-01&to=2030-01-01&nuked=no&have=no", "/activity", "/settings", "/settings/library", "/settings/sorting", "/settings/health", "/settings/predb", "/settings/clients", "/settings/indexers", "/settings/general",
          "/api/v1/status", "/api/v1/health", f"/api/v1/release/{NAME}"]
 
 
@@ -152,7 +152,7 @@ def test_release_page_shows_tracks_cover_and_band(client, monkeypatch):
     assert 'class="cover"' in page and "/release/1/cover" in page
     assert client.get("/release/1/cover").headers["content-type"] == "image/jpeg"
     info = ArtistInfo(name="Nordlicht", country="DE", area="Germany", origin="Berlin", formed="2010",
-                      genres=["Black Metal"], summary="A band.", links=[Link("Metal Archives", "https://x.invalid")])
+                      genres=["Hard Rock"], summary="A band.", links=[Link("Metal Archives", "https://x.invalid")])
     monkeypatch.setattr(type(client.core.artist_lookup()), "get", lambda self, name, genre=None: info)
     card = client.get("/release/1/artist").text
     assert "Berlin, Germany" in card and "since 2010" in card and "Metal Archives" in card
@@ -212,17 +212,17 @@ def test_genre_less_nfos_are_read_again_once(client):
 
 def test_exact_genre_is_kept_searchable_and_folders_use_the_main_genre(client):
     core = client.core
-    core.db.execute("UPDATE releases SET genre='x', genre_exact='super duper evil Black Metal', genre_source='nfo' WHERE id=1")
+    core.db.execute("UPDATE releases SET genre='x', genre_exact='super duper loud Hard Rock', genre_source='nfo' WHERE id=1")
     core.sync_main_genres()
     row = core.db.one("SELECT genre, genre_exact FROM releases WHERE id=1")
-    assert (row["genre"], row["genre_exact"]) == ("Black Metal", "super duper evil Black Metal")
+    assert (row["genre"], row["genre_exact"]) == ("Hard Rock", "super duper loud Hard Rock")
     page = client.get("/release/1").text
-    assert "Exact genre" in page and "super duper evil Black Metal" in page
-    assert "Nordlicht" in client.get("/library?q=duper evil").text
-    assert "Nordlicht" in client.get("/library?genre=Black Metal").text
+    assert "Exact genre" in page and "super duper loud Hard Rock" in page
+    assert "Nordlicht" in client.get("/library?q=duper loud").text
+    assert "Nordlicht" in client.get("/library?genre=Hard Rock").text
     plan = core.plan([1], template="{genre}/{genre_full}/{release}")[0]
-    assert "/Black Metal/super duper evil Black Metal/" in str(plan.dst)
-    core.db.execute("UPDATE releases SET genre_exact='Black Metal' WHERE id=1")
+    assert "/Hard Rock/super duper loud Hard Rock/" in str(plan.dst)
+    core.db.execute("UPDATE releases SET genre_exact='Hard Rock' WHERE id=1")
     core.sync_main_genres()
     assert "Exact genre" not in client.get("/release/1").text  # only shown when it differs
 
@@ -249,11 +249,11 @@ def test_discover_page_shows_upcoming_scene_and_wanted(client):
     import json
     core = client.core
     artist = core.db.scalar("SELECT artist FROM releases WHERE id=1").replace("_", " ")
-    core.db.execute("UPDATE releases SET genre='Black Metal'")
+    core.db.execute("UPDATE releases SET genre='Hard Rock'")
     upcoming = [
-        {"artist": artist, "title": "Next Winter", "date": "2027-02-05", "genre": "Black Metal", "kind": "Album",
+        {"artist": artist, "title": "Next Winter", "date": "2027-02-05", "genre": "Hard Rock", "kind": "Album",
          "link": "https://musicbrainz.org/release-group/x", "mbid": "", "cover": "", "name": "", "yours": False},
-        {"artist": "Somebody Else", "title": "Far Away", "date": "2027-03", "genre": "Black Metal", "kind": "EP",
+        {"artist": "Somebody Else", "title": "Far Away", "date": "2027-03", "genre": "Hard Rock", "kind": "EP",
          "link": "https://musicbrainz.org/release-group/y", "mbid": "", "cover": "", "name": "", "yours": False},
         {"artist": "Club Act", "title": "Beats", "date": "2027-01-10", "genre": "House", "kind": "Album",
          "link": "", "mbid": "", "cover": "", "name": "", "yours": False}]
@@ -263,7 +263,7 @@ def test_discover_page_shows_upcoming_scene_and_wanted(client):
     assert "Next Winter" in yours and "Feb 5" in yours
     assert "Missing Album" in rest and "Far Away" in rest and "Mar 2027" in rest
     assert "Beats" not in page  # house is not one of this library's genres
-    assert 'href="/discover?genre=Black%20Metal"' in page
+    assert 'href="/discover?genre=Hard%20Rock"' in page
     assert "Beats" in client.get("/discover?genre=House").text
     client.post("/wanted/add", data={"name": "Other-Missing_Album-WEB-2023-GRP"})
     assert core.db.scalar("SELECT state FROM wanted WHERE name='Other-Missing_Album-WEB-2023-GRP'") == "wanted"
@@ -279,7 +279,7 @@ def test_upcoming_releases_split_into_windows_musicbrainz_can_answer(db):
     import httpx
     from sceneshelf.sources.discover import Discover
     db.execute("INSERT INTO pre(name, section, pretime, genre, source) VALUES"
-               "('Frost_Band-Old_Album-WEB-2020-GRP', 'MP3', 1, 'Atmospheric Black Metal', 't')")
+               "('Frost_Band-Old_Album-WEB-2020-GRP', 'MP3', 1, 'Melodic Hard Rock', 't')")
     asked = []
 
     def handler(request):
@@ -300,7 +300,7 @@ def test_upcoming_releases_split_into_windows_musicbrainz_can_answer(db):
     items = source.upcoming()
     assert count == len(items) == sum(1 for days in asked if days <= 20) > 4  # one album per window
     assert {i.artist for i in items} == {"Frost Band"}  # no "Various Artists"
-    assert items[0].genre == "Black Metal"  # from the scene's NFO of the band's earlier album
+    assert items[0].genre == "Hard Rock"  # from the scene's NFO of the band's earlier album
     assert [i.date for i in items] == sorted(i.date for i in items)
 
 
@@ -311,7 +311,7 @@ def test_a_busy_musicbrainz_keeps_yesterdays_entries(db, monkeypatch):
     from sceneshelf.sources import discover as disc
     monkeypatch.setattr(disc.time, "sleep", lambda seconds: None)
     later = (datetime.date.today() + datetime.timedelta(days=100)).isoformat()
-    kept = {"artist": "Old Band", "title": "Still Coming", "date": later, "genre": "Doom Metal", "kind": "Album",
+    kept = {"artist": "Old Band", "title": "Still Coming", "date": later, "genre": "Punk Rock", "kind": "Album",
             "link": "", "mbid": "old", "cover": "", "name": "", "yours": False}
     db.execute("INSERT INTO discover_cache(key, payload, fetched_at) VALUES('upcoming', ?, 1)", (json.dumps([kept]),))
 
@@ -373,9 +373,9 @@ def test_new_in_scene_shows_each_album_once_with_a_clean_title(db):
             ("Club_Act-Beats-WEB-2026-GRP", "MP3", now - 20),
             ("Future_Band-Glitch-WEB-2038-GRP", "MP3", now + 10 * 365 * 86400)]  # a broken pre time
     for name, section, pretime in rows:
-        genre = "House" if name.startswith("Club") else "Black Metal"
+        genre = "House" if name.startswith("Club") else "Hard Rock"
         db.execute("INSERT INTO pre(name, section, pretime, genre, source) VALUES(?,?,?,?, 't')", (name, section, pretime, genre))
-    items = new_in_scene(db, ["Black Metal"])
+    items = new_in_scene(db, ["Hard Rock"])
     assert [(i.artist, i.title) for i in items] == [("Eye of Solitude Marche Funebre", "Collapse Darkness"),
                                                     ("Gwot Lik", "Blood Sweat Tears and Magic")]
 
@@ -482,7 +482,7 @@ def test_nuke_history_and_release_tags_are_shown(client, release):
     core.db.execute("UPDATE pre SET ext_id='dump:77' WHERE name=?", (NAME,))
     core.db.execute("INSERT INTO pre_nuke(id, predb_id, status, reason, network, ctime) VALUES"
                     "(1, 77, 1, 'bad.tags', 'LocalNet', 1686300000), (2, 77, 0, 'get.dirfix', 'LocalNet', 1686400000)")
-    core.pre.upsert([("Other-Album-PROPER-WEB-2023-GRP", "MP3", "GRP", 1686225700, 1, 1, 1, "dupe", "Black Metal", None)],
+    core.pre.upsert([("Other-Album-PROPER-WEB-2023-GRP", "MP3", "GRP", 1686225700, 1, 1, 1, "dupe", "Hard Rock", None)],
                     "test")
     rid = core.db.one("SELECT id FROM releases")["id"]
     page = client.get(f"/release/{rid}").text
@@ -575,21 +575,21 @@ def test_saving_an_upload_never_overwrites(tmp_path):
 
 def test_requests_can_be_added_and_removed(client):
     assert "No open requests" in client.get("/requests").text
-    r = client.post("/requests", data={"artist": "Mgła", "title": "", "source": "both", "format": "MP3",
+    r = client.post("/requests", data={"artist": "Beyoncé", "title": "", "source": "both", "format": "MP3",
                                        "keep_scene": "1"}, headers={"referer": "http://testserver/discover"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].endswith("/discover")  # back where you pressed it
     page = client.get("/requests").text
-    assert "Mgła" in page and "the next album" in page and "scene replaces P2P" in page
-    r = client.post("/requests", data={"artist": "mgla"}, follow_redirects=True)
+    assert "Beyoncé" in page and "the next album" in page and "scene replaces P2P" in page
+    r = client.post("/requests", data={"artist": "beyonce"}, follow_redirects=True)
     assert "already requested" in r.text
     rid = client.core.db.scalar("SELECT id FROM requests")
     client.post(f"/requests/{rid}/delete")
     assert client.core.db.scalar("SELECT COUNT(*) FROM requests") == 0
     # one exact release: no artist needed, the name shows in the list
-    r = client.post("/requests", data={"artist": "", "exact": "Mgla Age of Excuse"}, follow_redirects=True)
+    r = client.post("/requests", data={"artist": "", "exact": "Beyonce Dangerously in Love"}, follow_redirects=True)
     assert "no spaces" in r.text and client.core.db.scalar("SELECT COUNT(*) FROM requests") == 0
-    r = client.post("/requests", data={"artist": "", "exact": "Mgla-Age_Of_Excuse-WEB-2019-GRP"}, follow_redirects=True)
-    assert "Request added: Mgla-Age_Of_Excuse-WEB-2019-GRP" in r.text and "exact name" in r.text
+    r = client.post("/requests", data={"artist": "", "exact": "Beyonce-Dangerously_In_Love-WEB-2019-GRP"}, follow_redirects=True)
+    assert "Request added: Beyonce-Dangerously_In_Love-WEB-2019-GRP" in r.text and "exact name" in r.text
     client.core.check_requests(network=True)  # no Usenet, no Soulseek: it waits on the wanted list
     assert "pre is out" not in client.get("/requests").text
     r = client.post("/requests", data={"artist": ""}, follow_redirects=True)
@@ -597,7 +597,7 @@ def test_requests_can_be_added_and_removed(client):
 
 
 def test_parts_loaded_into_a_page_leave_its_message(client):
-    client.post("/requests", data={"artist": "Mgła"}, headers={"referer": "http://testserver/discover"}, follow_redirects=False)
+    client.post("/requests", data={"artist": "Beyoncé"}, headers={"referer": "http://testserver/discover"}, follow_redirects=False)
     rid = client.core.db.scalar("SELECT id FROM releases")
     client.get(f"/release/{rid}/nfo")  # a part, as a page loads it after itself
     assert "Request added" in client.get("/requests").text
@@ -644,7 +644,7 @@ def test_predb_backup_keeps_two_and_a_restore_only_adds(client):
     message = core.restore_predb_backup(core.env.db_backup_dir / "predb-backup-1.zip")
     assert message.startswith("1 pres, 0 nuke entries and 1 file list entries added")
     assert core.db.scalar("SELECT COUNT(*) FROM pre") == 3  # the new pre stays
-    assert core.db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Black Metal"
+    assert core.db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Hard Rock"
     assert core.state_get("predatabase_latest.MP3") == 1700000000
     assert core.state_get("files.releases") == 1
 
@@ -663,7 +663,7 @@ def test_predb_page_names_releases_without_a_genre_and_starts_a_gap_check(client
     core.pre.upsert([("Nameless-Genre-WEB-2023-GRP", "MP3", "GRP", 1687000000, 1, 1, 0, None, None, None)], "test")
     def text(params):
         return client.get("/predb", params=params).text.replace("<wbr>", "")
-    page = text({"genre": "Black Metal, House", "from": "2023-01-01", "to": "2023-12-31"})
+    page = text({"genre": "Hard Rock, House", "from": "2023-01-01", "to": "2023-12-31"})
     assert "Other-Missing_Album-WEB-2023-GRP" in page and "1 release that matches the other filters has no genre" in page
     page = text({"no_genre": "1"})
     assert "Nameless-Genre-WEB-2023-GRP" in page and "Other-Missing_Album" not in page
@@ -783,7 +783,7 @@ def test_redirects_stay_on_this_server(client):
 def test_autobrr_waits_for_the_genre(client, monkeypatch):
     core = client.core
     core.db.execute("DELETE FROM rules")
-    core.db.execute("INSERT INTO rules(name, genre) VALUES('BM', 'Black Metal')")
+    core.db.execute("INSERT INTO rules(name, genre) VALUES('HR', 'Hard Rock')")
     name = "Fresh_Band-New_Album-WEB-2026-GRP"
     core.pre.upsert([(name, "MP3", "GRP", 1797400000, None, None, 0, None, None, None)], "ngp", "search")
     nfo_text = {"text": None}
@@ -791,10 +791,10 @@ def test_autobrr_waits_for_the_genre(client, monkeypatch):
     ask = lambda unknown: client.post(f"/api/v1/autobrr/check?unknown={unknown}", json={"release": name})
     assert ask("wait").status_code == 425  # no NFO yet: ask again later
     assert ask("accept").status_code == 200 and ask("reject").status_code == 403
-    nfo_text["text"] = "Genre ..........: Black Metal\n"
+    nfo_text["text"] = "Genre ..........: Hard Rock\n"
     r = ask("wait")
-    assert r.status_code == 200 and r.json()["genre"] == "Black Metal"
-    assert core.pre.get(name).genre == "Black Metal"  # kept: the next tracker's announce needs no lookup
+    assert r.status_code == 200 and r.json()["genre"] == "Hard Rock"
+    assert core.pre.get(name).genre == "Hard Rock"  # kept: the next tracker's announce needs no lookup
     nfo_text["text"] = None
     assert ask("wait").status_code == 200
     other = "Other_Band-Schlager-WEB-2026-GRP"
@@ -802,7 +802,7 @@ def test_autobrr_waits_for_the_genre(client, monkeypatch):
     # NGP's tag genre is only a guess: it never refuses, the NFO decides
     assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 425
     guess = "Guess_Band-Dark-WEB-2026-GRP"
-    core.pre.upsert([(guess, "MP3", "GRP", 1797400000, None, None, 0, None, "Black Metal", None)], "ngp", "search")
+    core.pre.upsert([(guess, "MP3", "GRP", 1797400000, None, None, 0, None, "Hard Rock", None)], "ngp", "search")
     assert client.post("/api/v1/autobrr/check?unknown=reject", json={"release": guess}).status_code == 200
     core.pre.set_genre(other, "Pop", "nfo")  # now the NFO says so
     assert client.post("/api/v1/autobrr/check?unknown=wait", json={"release": other}).status_code == 403
@@ -1068,7 +1068,7 @@ def test_stored_genres_are_repaired_once_and_listed_once(client):
     assert not core.jobs.busy("genre-repair")
 
     offered = re.findall('value="([^"]+)"', client.get("/genres").text)
-    assert sorted(offered) == ["Black Metal", "Dance Hall", "House", "Rap"]  # four pres are too few for Tech House
+    assert sorted(offered) == ["Dance Hall", "Hard Rock", "House", "Rap"]  # four pres are too few for Tech House
     found = re.sub(r"<[^>]+>", "", client.get("/predb", params={"genre": "Tech House"}).text)
     assert all(f"Album_{index}-WEB" in found for index in (4, 5, 6, 7)) and "Album_0-WEB" not in found
 
@@ -1078,30 +1078,30 @@ def test_rules_and_filters_with_several_genres(client):
     for name, genre in (("Deep-House-WEB-2023-GRP", "Deep House"), ("Other-Rap-WEB-2023-GRP", "Rap")):
         core.db.execute("INSERT INTO pre(name, section, pretime, genre, genre_source, source) "
                         "VALUES(?, 'MP3', 1688000000, ?, 'nfo', 't')", (name, genre))
-    form = {"name": "Two", "genre": " House ,, Black Metal, house", "sections": "MP3", "enabled": "1"}
+    form = {"name": "Two", "genre": " House ,, Hard Rock, house", "sections": "MP3", "enabled": "1"}
     assert "Watch rule saved" in client.post("/rules", data=form, follow_redirects=True).text
     rule = next(r for r in core.rules() if r.name == "Two")
-    assert rule.genres == ["House", "Black Metal"]
+    assert rule.genres == ["House", "Hard Rock"]
     missing = {item.name for item in core.report(rule.id).missing}
     assert "Deep-House-WEB-2023-GRP" in missing and "Other-Rap-WEB-2023-GRP" not in missing
-    assert '<span class="chip genre">House</span><span class="chip genre">Black Metal</span>' in client.get("/missing").text
+    assert '<span class="chip genre">House</span><span class="chip genre">Hard Rock</span>' in client.get("/missing").text
     assert "Enter at least one genre" in client.post("/rules", data={**form, "genre": " , "}, follow_redirects=True).text
 
     many = ", ".join(f"Genre {n}" for n in range(1500))  # more than SQLite nests in one expression
     core.db.execute("UPDATE rules SET genre=? WHERE id=?", (many + ", House", rule.id))
     assert [item.name for item in core.report(rule.id).missing] == ["Deep-House-WEB-2023-GRP"]
 
-    core.db.execute("UPDATE releases SET genre='Black Metal', genre_exact='Raw Black Metal'")
-    assert NAME in re.sub(r"<[^>]+>", "", client.get("/library", params={"genre": "Rap, Black Metal"}).text)
+    core.db.execute("UPDATE releases SET genre='Hard Rock', genre_exact='Classic Hard Rock'")
+    assert NAME in re.sub(r"<[^>]+>", "", client.get("/library", params={"genre": "Rap, Hard Rock"}).text)
     assert NAME not in re.sub(r"<[^>]+>", "", client.get("/library", params={"genre": "Rap, House"}).text)
     assert client.get("/library", params={"genre": ","}).status_code == 200
 
 
 def test_the_genre_dialog_lists_genres_by_family(client):
     assert 'id="genre-dialog"' in client.get("/missing").text
-    client.core.db.execute("UPDATE releases SET genre='Black Metal', genre_exact='Raw Black Metal'")
+    client.core.db.execute("UPDATE releases SET genre='Hard Rock', genre_exact='Classic Hard Rock'")
     listed = client.get("/genres", params={"of": "library"}).text
-    assert "<b>Metal</b>" in listed and 'value="Black Metal"' in listed and 'value="Raw Black Metal"' in listed
+    assert "<b>Rock</b>" in listed and 'value="Hard Rock"' in listed and 'value="Classic Hard Rock"' in listed
     client.core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL")
     assert "No release in your library has a genre yet" in client.get("/genres", params={"of": "library"}).text
 

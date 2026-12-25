@@ -70,7 +70,7 @@ SCHEMA = [
     CREATE INDEX pre_time ON pre(pretime);
     CREATE INDEX pre_genre ON pre(genre);
 
-    -- Watch rules ("all MP3 Black Metal since 2014") and their wanted list.
+    -- Watch rules ("all MP3 Hard Rock since 2014") and their wanted list.
     CREATE TABLE rules (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,

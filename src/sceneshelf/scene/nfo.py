@@ -82,7 +82,7 @@ def is_damaged(text: str) -> bool:
 
 
 def _collapse_spaced(value: str) -> str:
-    """Turn ``B l a c k   M e t a l`` into ``Black Metal``."""
+    """Turn ``H a r d   R o c k`` into ``Hard Rock``."""
     if re.fullmatch(r"(?:\S ){2,}\S(?:\s{2,}(?:\S ?)+)*", value.strip()):
         words = re.split(r"\s{2,}", value.strip())
         return " ".join(w.replace(" ", "") for w in words)
@@ -142,7 +142,7 @@ def extract_genre(text: str) -> GenreHit | None:
     """Best genre of an NFO.
 
     "Genre" wins over "Style", except when the genre is only a broad family
-    ("Metal") and the style is more specific ("Atmospheric Black Metal").
+    ("Rock") and the style is more specific ("Melodic Hard Rock").
     """
     hits = find_genres(text)
     if not hits:

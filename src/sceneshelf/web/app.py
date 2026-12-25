@@ -573,7 +573,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if q:
             clauses.append("(name LIKE ? OR genre_exact LIKE ?)")
             params += [f"%{q.replace(' ', '%')}%", f"%{q}%"]
-        if listed := genres.split(genre):  # the main genre or the exact one: "Black Metal" also finds "Raw Black Metal"
+        if listed := genres.split(genre):  # the main genre or the exact one: "Hard Rock" also finds "Classic Hard Rock"
             clauses.append(any_of("genre LIKE ? OR genre_exact LIKE ?" for _ in listed))
             params += [f"%{g}%" for g in listed for _ in (1, 2)]
         order = {"name": "name COLLATE NOCASE", "pre": "pretime DESC", "checked": "checked_at DESC",
@@ -1621,7 +1621,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 for indexer in indexers:
                     try:
                         parts.append(_("%(name)s: %(n)s results",
-                                       name=indexer.name, n=len(indexer.search('black metal'))))
+                                       name=indexer.name, n=len(indexer.search('hard rock'))))
                     except Exception as exc:
                         parts.append(f"{indexer.name}: {exc}")
                 message = "; ".join(parts)

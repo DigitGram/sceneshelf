@@ -302,7 +302,7 @@ class PreStore:
     def add_ngp(self, entries: list, sections: set[str]) -> int:
         """Pres from NGP.re with their exact time, in the sections SceneShelf keeps.
 
-        Its genre is an ID3 genre ("Black Metal"), kept as a first guess: an NFO genre replaces it,
+        Its genre is an ID3 genre ("Hard Rock"), kept as a first guess: an NFO genre replaces it,
         and m2v.ru still reads the NFO for the exact one.
         """
         rows = []

@@ -110,7 +110,7 @@ def update(db: Database, request_id: int, **values) -> None:
 
 # -- matching ---------------------------------------------------------------------
 def ascii_words(text: str) -> list[str]:
-    """The words of a name as the scene and Soulseek spell them: "Mgła" -> ["Mgla"]."""
+    """The words of a name as the scene and Soulseek spell them: "Beyoncé" -> ["Beyonce"]."""
     folded = text.replace("ł", "l").replace("Ł", "L").replace("ø", "o").replace("Ø", "O")
     folded = "".join(c for c in unicodedata.normalize("NFKD", folded) if not unicodedata.combining(c))
     return [w for w in re.split(r"[^0-9A-Za-z]+", folded) if w]
@@ -121,7 +121,7 @@ def same_artist(wanted: str, found: str) -> bool:
 
 
 def same_title(wanted: str, found: str) -> bool:
-    """ "Age of Excuse" matches "Age_Of_Excuse" and "Age of Excuse (Deluxe Edition)", either way round."""
+    """ "Dangerously in Love" matches "Dangerously_In_Love" and "Dangerously in Love (Deluxe)", either way round."""
     w, f = fold(wanted), fold(found)
     return bool(w and f) and (w == f or (len(w) >= 4 and f.startswith(w)) or (len(f) >= 8 and w.startswith(f)))
 
@@ -160,7 +160,7 @@ def find_scene(db: Database, req: AlbumRequest) -> dict | None:
         sql = ("SELECT p.name, p.pretime, p.section, p.nuked FROM pre p JOIN pre_fts ON pre_fts.rowid = p.id "
                "WHERE pre_fts MATCH ? AND " + " AND ".join(where))
         params = [browse.fts_query(" ".join(words)), *params]
-    else:  # a scene name starts with the artist: "Mgla-Age_Of_Excuse-WEB-2019-GRP"
+    else:  # a scene name starts with the artist: "Beyonce-Dangerously_In_Love-WEB-2019-GRP"
         sql = "SELECT p.name, p.pretime, p.section, p.nuked FROM pre p WHERE p.name LIKE ? AND " + " AND ".join(where)
         params = ["_".join(words) + "-%", *params]
     hits = [dict(r) for r in db.query(sql, params) if scene_fits(req, r["name"], r["pretime"], r["section"])]
@@ -242,7 +242,7 @@ def pick_folder(candidates: list, artist: str, title: str, fmt: str, tracks: int
 
 
 def exact_release_name(text: str) -> str:
-    """A scene release name as typed or pasted, or ValueError: "Mgla-Age_Of_Excuse-WEB-2019-GRP"."""
+    """A scene release name as typed or pasted, or ValueError: "Beyonce-Dangerously_In_Love-WEB-2019-GRP"."""
     name = text.strip().strip("/\\")
     if not name:
         return ""

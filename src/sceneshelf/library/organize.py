@@ -2,8 +2,8 @@
 
 Templates use ``{tokens}``; the first library path is the root. Example::
 
-    {genre}/{year}/{month}/{release}        ->  Black Metal/2023/06/Some-Release-2023-GRP
-    {year}/{month}/{day}/{genre}/{release}  ->  2023/06/08/Black Metal/Some-Release-2023-GRP
+    {genre}/{year}/{month}/{release}        ->  Hard Rock/2023/06/Some-Release-2023-GRP
+    {year}/{month}/{day}/{genre}/{release}  ->  2023/06/08/Hard Rock/Some-Release-2023-GRP
 
 Tokens: release, artist, title, group, year, month, day, date, genre (main genre
 from the ID3 list, folder-safe), genre_full (exact genre), family (Metal, Rock, ...),

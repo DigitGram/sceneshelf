@@ -505,7 +505,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   const picked = document.getElementById("genre-picked"), apply = document.getElementById("genre-ok");
   const key = (genre) => genre.toLowerCase().replace(/[\s.\-_]/g, "");  // as genres.spelling_key()
   const split = (text) => text.split(",").map((part) => part.trim()).filter(Boolean);
-  // As genres.matches(): "Metal" also finds "Black Metal", so ticking it ticks that one as well.
+  // As genres.matches(): "Rock" also finds "Hard Rock", so ticking it ticks that one as well.
   const words = (genre) => new Set(genre.toLowerCase().replace("dance hall", "dancehall").split(/[^a-z0-9&]+/).filter(Boolean));
   const finds = (a, b) => key(a) === key(b)
     || (!exact && (words(b).has(key(a)) || [...words(a)].every((word) => words(b).has(word))));
@@ -525,7 +525,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   }
 
   function remove(genres) {
-    // Without "Black Metal", "Metal" has to go too: the other genres it found stay, each on its own.
+    // Without "Hard Rock", "Rock" has to go too: the other genres it found stay, each on its own.
     const gone = (genre) => genres.some((one) => key(one) === key(genre));
     const before = boxes().map((box) => box.value).filter((genre) => isOn(genre) && !gone(genre));
     [...chosen].forEach(([id, one]) => { if (genres.some((genre) => finds(one, genre))) chosen.delete(id); });

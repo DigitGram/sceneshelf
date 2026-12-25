@@ -1,9 +1,9 @@
 """Genre normalisation and matching.
 
-Pre sites tend to squash "Atmospheric Black Metal" into "Metal". SceneShelf keeps
+Pre sites tend to squash "Melodic Hard Rock" into "Rock". SceneShelf keeps
 the genre exactly as the NFO states it, only cleaned up, and offers token based
-matching so that a "Black Metal" watch rule also finds "Black/Death Metal" or
-"Raw Black Metal".
+matching so that a "Hard Rock" watch rule also finds "Hard/Classic Rock" or
+"Classic Hard Rock".
 
 For folders and filters each release also gets a main genre: one of the 192 ID3v1
 genres (the Winamp list, in its original spelling), see ``main()``.
@@ -129,7 +129,7 @@ def _repair(raw: str) -> str:
 
 
 def normalize(raw: str, aliases: dict[str, str] | None = None) -> str:
-    """Clean an NFO genre into a canonical display form, e.g. ``"Black/Death Metal"``.
+    """Clean an NFO genre into a canonical display form, e.g. ``"Hard/Classic Rock"``.
 
     Spellings of a genre on the ID3 list take the list's spelling ("Dancehall" -> "Dance Hall",
     "Top40" -> "Top 40"), so one genre does not show up twice.
@@ -209,7 +209,7 @@ def tokens(value: str) -> set[str]:
 
 
 def split(pattern: str) -> list[str]:
-    """The genres of a list as rules and filters hold it: "House, Black Metal". Each genre once."""
+    """The genres of a list as rules and filters hold it: "House, Hard Rock". Each genre once."""
     found: dict[str, str] = {}
     for part in pattern.split(","):
         if part := part.strip():
@@ -271,10 +271,10 @@ def _clean_key(genre: str) -> tuple[str, frozenset[str]]:
 def matches(genre: str | None, pattern: str, mode: str = "contains") -> bool:
     """Does ``genre`` satisfy a watch-rule ``pattern``?
 
-    The pattern may list several genres ("House, Black Metal"): one that fits is enough.
+    The pattern may list several genres ("House, Hard Rock"): one that fits is enough.
     ``exact``: same genre after normalisation. ``contains``: every word of the
-    pattern occurs in the genre ("Black Metal" matches "Raw Black Metal" and
-    "Black/Death Metal", not "Blackened Death Metal"). ``regex``: Python regex,
+    pattern occurs in the genre ("Hard Rock" matches "Classic Hard Rock" and
+    "Hard/Classic Rock", not "Hardcore Rock"). ``regex``: Python regex,
     case-insensitive.
     """
     if not genre:
@@ -299,7 +299,7 @@ def folder_safe(genre: str, slash: str = "-") -> str:
 # -- main genre ------------------------------------------------------------------------
 # The ID3v1 list (0-191, Winamp's extension included) is the newest common list: ID3v2 and
 # FLAC's Vorbis comments take any text. Wikipedia writes it in sentence case; this is the
-# original spelling ("Black Metal").
+# original spelling ("Hard Rock").
 ID3_GENRES: tuple[str, ...] = tuple(TCON.GENRES)
 _ID3_BY_LOWER = {g.lower(): g for g in ID3_GENRES}
 # Common spellings of ID3 genres the list writes differently.
@@ -326,8 +326,8 @@ _FAMILY_TO_ID3 = {"Jazz & Blues": "Jazz", "Soul & Funk": "Soul", "Folk & Country
 def _best_id3(part: str) -> str | None:
     """The ID3 genre named last in ``part``; among those ending there, the longest.
 
-    English puts the genre noun last: "super duper evil Black Metal" and "Experimental
-    Rock" give Black Metal and Rock; "Post-Rock" beats "Rock" by length.
+    English puts the genre noun last: "super duper loud Hard Rock" and "Experimental
+    Rock" give Hard Rock and Rock; "Post-Rock" beats "Rock" by length.
     """
     best: tuple[int, int, str] | None = None
     for words, genre in _PATTERNS:
@@ -347,8 +347,8 @@ def id3_name(text: str) -> str | None:
 def main(genre: str | None) -> str | None:
     """Main genre for folders and filters: always one of ``ID3_GENRES``.
 
-    "super duper evil Black Metal" -> "Black Metal", "Black/Death Metal" -> "Black Metal",
-    "Melodic Death Metal, Folk" -> "Death Metal", "Synthwave" -> "Electronic" (by its family),
+    "super duper loud Hard Rock" -> "Hard Rock", "Hard/Classic Rock" -> "Hard Rock",
+    "Melodic Punk Rock, Folk" -> "Punk Rock", "Synthwave" -> "Electronic" (by its family),
     anything else -> "Other".
     """
     if not genre or not genre.strip():
@@ -358,7 +358,7 @@ def main(genre: str | None) -> str | None:
         return _ID3_BY_LOWER[text]
     if text in _ID3_SPELLINGS:
         return _ID3_SPELLINGS[text]
-    # "black/death metal" -> "black metal/death metal"
+    # "hard/classic rock" -> "hard rock/classic rock"
     text = re.sub(r"\b([a-z-]+)/([a-z-]+) ([a-z-]+)\b", r"\1 \3/\2 \3", text)
     for part in re.split(r"\s*[,;|/]\s*|\s+-\s+", text):
         if part and (hit := _best_id3(part)):

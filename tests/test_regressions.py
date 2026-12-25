@@ -27,7 +27,7 @@ from tests.conftest import NAME, NFO_TEXT
 
 MP3 = b"\xff\xfb\x90\x00" + bytes(range(256)) * 40
 NFO = NFO_TEXT.encode("cp437")
-OTHER = "Mgla-Age_Of_Excuse-WEB-2019-GRP"
+OTHER = "Beyonce-Dangerously_In_Love-WEB-2019-GRP"
 
 
 class FakeSrrdb:
@@ -284,7 +284,7 @@ def test_rule_numbers_are_kept_until_the_rule_changes(core, monkeypatch):
 
 
 def test_export_of_a_rule_with_any_name(core, web):
-    web.post("/rules", data=RULE | {"name": 'Чёрный "Metal"'})
+    web.post("/rules", data=RULE | {"name": 'Чёрный "Rock"'})
     answer = web.get("/missing/1/export.csv")
     assert answer.status_code == 200 and "filename*=UTF-8''" in answer.headers["content-disposition"]
 

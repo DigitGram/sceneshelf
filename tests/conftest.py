@@ -21,7 +21,7 @@ NFO_TEXT = (
     "        GRP PRESENTS\r\n\r\n"
     "  Artist....: Nordlicht\r\n"
     "  Title.....: Frostgrab\r\n"
-    "  Genre.....: Atmospheric Black Metal          Year: 2023\r\n"
+    "  Genre.....: Melodic Hard Rock          Year: 2023\r\n"
     "  Tracks....: 2\r\n\r\n"
     "  01. Eiskalt                      05:12\r\n"
     "  02. Grabesnacht                  06:40\r\n"
