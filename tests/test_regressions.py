@@ -487,3 +487,10 @@ def test_the_torrent_list_is_fetched_once_for_many_releases():
     client = qbittorrent([{"hash": "h", "name": NAME, "save_path": "/data"}])
     assert [client.seeds(f"/data/{n}") for n in (NAME, OTHER, "x")] == [True, False, False]
     assert client.asked == 1
+
+
+# -- backups ------------------------------------------------------------------------------------------
+def test_the_backup_list_does_not_read_whole_backups(core, monkeypatch):
+    core.create_backup("manual")
+    monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("read the whole file"))
+    assert [b["kind"] == "Unreadable" for b in core.backups()] == [False]

@@ -916,7 +916,7 @@ class SceneShelf:
                      "kind": next((label for key, label in self.BACKUP_KINDS.items()
                                    if path.name.startswith(f"sceneshelf-{key}-")), "Other"), "releases": None}
             try:
-                info = backups.manifest(path.read_bytes())
+                info = backups.manifest(path)
                 entry["created"], entry["releases"] = info["created"], info["tables"].get("releases")
             except (OSError, backups.BackupError):
                 entry["kind"] = "Unreadable"

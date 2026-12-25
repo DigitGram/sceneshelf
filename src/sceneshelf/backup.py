@@ -97,9 +97,10 @@ def build(db_path: Path) -> tuple[bytes, dict]:
     return out.getvalue(), manifest
 
 
-def manifest(data: bytes) -> dict:
+def manifest(data: bytes | Path) -> dict:
+    """The manifest of a backup; from a path only that part of the file is read."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        with zipfile.ZipFile(data if isinstance(data, Path) else io.BytesIO(data)) as zf:
             info = json.loads(read_member(zf, MANIFEST))
     except (zipfile.BadZipFile, KeyError, ValueError) as exc:
         raise BackupError(_("this is not a SceneShelf backup")) from exc
