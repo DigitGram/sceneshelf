@@ -344,7 +344,7 @@
   {% call row('api', _('API key'), _('For autobrr and your own scripts.')) %}
     <div class="copy-field" data-secret>
       <input type="password" id="f-api" value="{{ api_key }}" readonly aria-label="{{ _("API key") }}">
-      <button type="button" class="btn small" data-reveal aria-label="{{ _("Show the key") }}">{{ icon('eye') }}</button>
+      <button type="button" class="btn small" data-reveal aria-pressed="false" aria-label="{{ _("Show") }}">{{ icon('eye') }}</button>
       <button type="button" class="btn small" data-copy="#f-api" aria-label="{{ _("Copy the key") }}">{{ icon('copy') }}</button>
       <button class="btn small" form="new-api-key">{{ icon('refresh') }} {% trans %}New key{% endtrans %}</button>
     </div>{% endcall %}

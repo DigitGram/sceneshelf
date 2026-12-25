@@ -90,6 +90,7 @@
   <div id="nfo-body"></div>
 </dialog>
 {% endblock %}
+<template id="eye-button"><button type="button" class="btn small" data-reveal aria-pressed="false" aria-label="{{ _("Show") }}">{{ icon('eye') }}</button></template>
 {% if language() != "en" %}<script type="application/json" id="texts">{{ script_texts()|tojson }}</script>
 {% endif %}<script src="{{ base }}/static/app.js?v={{ asset_key }}"></script>
 </body>

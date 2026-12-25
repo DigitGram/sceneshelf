@@ -400,6 +400,20 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   check();
 })();
 
+// Every password and key field gets the eye, to check what was typed or pasted. Stored ones are never sent.
+(() => {
+  const eye = document.getElementById("eye-button");
+  const rows = document.getElementById("indexer-row"); // new indexer rows are cloned from this template
+  [document, rows?.content].filter(Boolean).forEach((root) => {
+    root.querySelectorAll("input[type=password]:not([readonly])").forEach((input) => {
+      const field = Object.assign(document.createElement("span"), { className: "copy-field" });
+      field.dataset.secret = "";
+      input.replaceWith(field);
+      field.append(input, eye.content.cloneNode(true));
+    });
+  });
+})();
+
 // Copy buttons, a hidden key that the eye shows, and addresses completed with the page's own origin.
 (() => {
   document.querySelectorAll("input[data-origin]").forEach((input) => {
@@ -422,7 +436,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
       const shown = input.type === "text";
       input.type = shown ? "password" : "text";
       reveal.classList.toggle("on", !shown);
-      reveal.setAttribute("aria-label", shown ? tr("Show the key") : tr("Hide the key"));
+      reveal.setAttribute("aria-pressed", String(!shown));
       return;
     }
     const copy = event.target.closest("[data-copy]");
