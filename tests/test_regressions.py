@@ -409,6 +409,16 @@ def test_a_hidden_finding_stays_hidden(core, tmp_path):
     assert [tuple(r) for r in core.db.query("SELECT filename, resolved FROM findings")] == [("00-Cover.nfo", 1)]
 
 
+def test_a_large_video_is_not_read_into_memory(core, tmp_path, monkeypatch):
+    use_srrdb(core)
+    folder = put(tmp_path / "music" / NAME, {"01-eiskalt.mp3": MP3, "clip.mkv": b"x"})
+    read = []
+    real = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda self: read.append(self.name) or real(self))
+    core.checker().check(folder)
+    assert not {"clip.mkv", "01-eiskalt.mp3"} & set(read)
+
+
 # -- settings and buttons -------------------------------------------------------------------------
 def test_a_wrong_time_zone_is_refused_and_a_stored_one_becomes_utc(core, web):
     web.post("/settings", data={"has_timezone": "1", "timezone": "Europe/Berln"})

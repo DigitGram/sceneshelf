@@ -501,14 +501,17 @@ class HealthChecker:
     def _standalone(self, key: str, path: Path, local: dict[str, Path]) -> list[Finding]:
         """Checks that need no reference at all."""
         ext = os.path.splitext(key)[1]
+        if ext not in {".jpg", ".jpeg", ".nfo", ".txt", ".m3u", ".m3u8"}:
+            return []  # a track or a video of some GB is not read into memory for nothing
         data = path.read_bytes()
         if ext in {".jpg", ".jpeg"}:
             result = jpeg.check(data)
             if not result.ok:
                 return [Finding(key, f"jpeg_{result.status}", "review", result.detail)]
-        elif ext in {".nfo", ".txt"} and b"\x00" * 64 in data:
-            return [Finding(key, "zero_filled", "review", _("contains zero-filled blocks"))]
-        elif ext in {".m3u", ".m3u8"}:
+        elif ext in {".nfo", ".txt"}:
+            if b"\x00" * 64 in data:
+                return [Finding(key, "zero_filled", "review", _("contains zero-filled blocks"))]
+        else:
             missing = [e for e in m3u.entries(data) if e not in local]
             if missing:
                 return [Finding(key, "playlist_broken", "info", _n("%(n)s playlist entry not found", "%(n)s playlist entries not found",
