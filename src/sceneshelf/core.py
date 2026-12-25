@@ -1219,7 +1219,8 @@ class SceneShelf:
 
     def grabs_today(self) -> int:
         start = int(time.time()) - 86400
-        return int(self.db.scalar("SELECT COUNT(*) FROM wanted WHERE state='grabbed' AND updated_at>?", (start,)) or 0)
+        return int(self.db.scalar("SELECT COUNT(*) FROM wanted WHERE state IN ('grabbed','done') AND last_try>?",
+                                  (start,)) or 0)
 
     def grab_usenet(self, name: str) -> str:
         """Search the indexers for a release and send it to the downloader: the job's message."""

@@ -322,6 +322,13 @@ def test_an_outage_marks_no_nfo_as_read(db):
     assert db.scalar("SELECT COUNT(*) FROM pre WHERE nfo_tried=1") == 8
 
 
+def test_arrived_downloads_count_for_the_daily_limit(core):
+    now = int(time.time())
+    core.db.connect().executemany("INSERT INTO wanted(name, state, last_try, updated_at) VALUES(?,?,?,?)", [
+        ("a", "grabbed", now, now), ("b", "done", now, now), ("c", "done", now - 3 * 86400, now), ("d", "wanted", now, now)])
+    assert core.grabs_today() == 2
+
+
 # -- library scan ----------------------------------------------------------------------------
 def test_moved_releases_leave_the_index_and_lost_ones_wait_for_your_ok(core, web, tmp_path, monkeypatch):
     monkeypatch.setattr(scanner, "GONE_LIMIT_ABS", 1)
