@@ -283,6 +283,12 @@ def test_rule_numbers_are_kept_until_the_rule_changes(core, monkeypatch):
     assert counted == ["Pop", "Rock"]
 
 
+def test_export_of_a_rule_with_any_name(core, web):
+    web.post("/rules", data=RULE | {"name": 'Чёрный "Metal"'})
+    answer = web.get("/missing/1/export.csv")
+    assert answer.status_code == 200 and "filename*=UTF-8''" in answer.headers["content-disposition"]
+
+
 # -- sources -------------------------------------------------------------------------------
 def srrdb_with(db, handler, **account) -> Srrdb:
     client = Srrdb(db, **account)

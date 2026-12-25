@@ -921,7 +921,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             raise HTTPException(404)
         body = export_text(report) if fmt == "txt" else export_csv(report)
         filename = f"sceneshelf-missing-{report.rule.name.replace(' ', '_')}.{fmt}"
-        return PlainTextResponse(body, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+        return PlainTextResponse(body, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"})
 
     @app.post("/wanted/{action}")
     def wanted_action(request: Request, action: str, name: str = Form(...)):
