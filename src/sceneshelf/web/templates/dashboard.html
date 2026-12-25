@@ -11,6 +11,10 @@
 {% if not stats.library_ok %}
 <div class="flash error" style="margin-bottom:14px">{% trans %}<b>The library folder is missing or empty.</b> Is the share mounted? Until it is back, SceneShelf moves and repairs nothing, and every release stays in its list.{% endtrans %}</div>
 {% endif %}
+{% if stats.held %}
+<div class="flash error" style="margin-bottom:14px"><span>{% trans n=stats.held|num %}<b>{{ n }} releases are no longer where they were.</b> If a share is not mounted, mount it and scan again. If you moved or deleted them yourself, take them off the list.{% endtrans %}</span>
+  <form class="inline" method="post" action="{{ base }}/actions/drop-gone" data-confirm="{{ _("Take the vanished releases off the list?") }}" data-confirm-text="{{ _("Only SceneShelf's list changes, no file is touched.") }}" data-confirm-ok="{{ _("Take them off") }}"><button class="btn small">{% trans %}They are really gone{% endtrans %}</button></form></div>
+{% endif %}
 {% if not settings.library_paths or stats.releases == 0 %}
 <div class="card" style="margin-bottom:18px">
   <h2>{% trans %}Getting started{% endtrans %}</h2>

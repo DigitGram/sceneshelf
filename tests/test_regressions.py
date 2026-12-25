@@ -1,5 +1,6 @@
 """One test per bug found in the audit of 0.8.0: each fails without its fix."""
 
+import os
 import threading
 import time
 from pathlib import Path
@@ -11,7 +12,7 @@ from fastapi.testclient import TestClient
 from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
 from sceneshelf.jobs import JobRunner
-from sceneshelf.library import organize, repair
+from sceneshelf.library import organize, repair, scanner
 from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
@@ -283,6 +284,31 @@ def test_an_unreachable_srrdb_login_is_an_outage(db):
         raise httpx.ConnectTimeout("no answer")
     with pytest.raises(SrrdbUnavailable):
         srrdb_with(db, down, username="u", password="p").download_srr(NAME)
+
+
+# -- library scan ----------------------------------------------------------------------------
+def test_moved_releases_leave_the_index_and_lost_ones_wait_for_your_ok(core, web, tmp_path, monkeypatch):
+    monkeypatch.setattr(scanner, "GONE_LIMIT_ABS", 1)
+    music = tmp_path / "music"
+    names = [f"Artist-Album_{i}-WEB-2020-GRP" for i in range(6)]
+    for name in names:
+        put(music / name, {"01-a.mp3": MP3})
+    core.scan()
+    (music / "Pop").mkdir()
+    for name in names[:3]:  # sorted by hand
+        os.rename(music / name, music / "Pop" / name)
+    core.scan()
+    assert core.db.scalar("SELECT COUNT(*) FROM releases") == 6 and core.stats()["held"] == 0
+    (tmp_path / "away").mkdir()
+    for name in names[3:]:
+        os.rename(music / name, tmp_path / "away" / name)
+    core.scan()
+    assert core.db.scalar("SELECT COUNT(*) FROM releases") == 6 and core.stats()["held"] == 3
+    assert "/actions/drop-gone" in web.get("/").text
+    core.jobs.start()
+    web.post("/actions/drop-gone")
+    until(lambda: not core.jobs.running())
+    assert core.db.scalar("SELECT COUNT(*) FROM releases") == 3 and core.stats()["held"] == 0
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------

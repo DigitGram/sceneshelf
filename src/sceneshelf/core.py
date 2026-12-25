@@ -324,16 +324,18 @@ class SceneShelf:
         return torrent.make_client(self.settings)
 
     # -- library -------------------------------------------------------------------
-    def scan(self, job: Job | None = None) -> str:
+    def scan(self, job: Job | None = None, drop_gone: bool = False) -> str:
+        """Index library and inbox. ``drop_gone``: you confirmed that the held-back releases are really gone."""
         s = self.settings
-        lib = scanner.sync(self.db, s.library_paths, "library")
+        lib = scanner.sync(self.db, s.library_paths, "library", drop_gone)
         inbox = scanner.sync(self.db, s.inbox_paths, "inbox")
         for root in lib["unavailable"]:
             self.event("error", "library", _("%(root)s is missing or empty (share not mounted?); nothing was changed",
                                              root=root))
         if lib["held"]:
-            self.event("warn", "library", _("%(n)s releases seem gone at once; kept in the index until a later scan confirms it",
-                                            n=lib['held']))
+            self.event("warn", "library", _("%(n)s releases seem gone at once; they stay in the index until you confirm it "
+                                            "on the dashboard", n=lib['held']))
+        self.state_set("library_held", lib["held"])
         self.state_set("library_unavailable", lib["unavailable"])
         self.event("info", "library", _("scan: %(library)s releases (%(new)s new, %(gone)s gone); inbox: %(inbox)s",
                                         library=lib['seen'], new=lib['new'], gone=lib['gone'], inbox=inbox['seen']))
@@ -2314,6 +2316,7 @@ class SceneShelf:
             "repairs": len(self.repair_waiting()),
             "foreign": self.stats_foreign(),
             "library_ok": self.library_available(),
+            "held": self.state_get("library_held", 0),
         }
 
     def about(self) -> dict:

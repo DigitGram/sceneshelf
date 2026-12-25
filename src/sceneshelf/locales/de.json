@@ -123,7 +123,6 @@
     "%(n)s Releases würden verschoben"
   ],
   "%(n)s releases compared with srrdb, %(changed)s with news": "%(n)s Releases mit srrdb verglichen, %(changed)s mit Neuigkeiten",
-  "%(n)s releases seem gone at once; kept in the index until a later scan confirms it": "%(n)s Releases scheinen auf einmal verschwunden; sie bleiben im Index, bis ein späteres Einlesen es bestätigt",
   "%(n)s run, every run can be undone": [
     "%(n)s Lauf, jeder Lauf lässt sich rückgängig machen",
     "%(n)s Läufe, jeder Lauf lässt sich rückgängig machen"
@@ -1849,7 +1848,13 @@
   "%(read)s music pres read": "%(read)s Musik-Pres gelesen",
   "Comparing with the PreDB": "Abgleich mit der PreDB",
   "no torrent client is set up; add it again to undo this move": "Kein Torrent-Client eingerichtet. Richte ihn wieder ein, um dieses Verschieben rückgängig zu machen.",
+  "<b>%(n)s releases are no longer where they were.</b> If a share is not mounted, mount it and scan again. If you moved or deleted them yourself, take them off the list.": "<b>%(n)s Releases liegen nicht mehr dort, wo sie waren.</b> Falls eine Freigabe nicht eingebunden ist, binde sie ein und lies die Ordner neu ein. Falls du sie selbst verschoben oder gelöscht hast, nimm sie aus der Liste.",
+  "Take the vanished releases off the list?": "Die verschwundenen Releases aus der Liste nehmen?",
+  "Only SceneShelf's list changes, no file is touched.": "Nur die Liste von SceneShelf ändert sich, keine Datei wird angefasst.",
+  "Take them off": "Aus der Liste nehmen",
+  "They are really gone": "Sie sind wirklich weg",
   "Import anyway": "Trotzdem importieren",
+  "%(n)s releases seem gone at once; they stay in the index until you confirm it on the dashboard": "%(n)s Releases scheinen auf einmal verschwunden; sie bleiben im Index, bis du es in der Übersicht bestätigst",
   "the library copy is damaged, but this download does not check out either; nothing was replaced": "das Release in der Bibliothek ist beschädigt, aber auch dieser Download besteht die Prüfung nicht; nichts wurde ersetzt",
   "nothing to compare it with (no SFV, not on srrdb); import it by hand when it is complete": "kein Vergleich möglich (keine SFV, nicht auf srrdb); importiere es von Hand, wenn es vollständig ist",
   "the library folder is missing or empty": "der Bibliotheksordner fehlt oder ist leer",
@@ -1860,6 +1865,7 @@
   "a date is not valid; write it like 2023-06-30": "ein Datum ist ungültig; schreib es wie 2023-06-30",
   "matching names without brackets (%(done)s of %(total)s)": "Namen ohne Klammern werden zugeordnet (%(done)s von %(total)s)",
   "srrdb sent no proper answer": "srrdb hat keine brauchbare Antwort geschickt",
+  "Remove vanished releases from the list": "Verschwundene Releases aus der Liste nehmen",
   "Watch rule not saved: %(problem)s": "Sammelregel nicht gespeichert: %(problem)s",
   "Import started.": "Import gestartet.",
   "Not uploaded: %(exc)s": "Nicht hochgeladen: %(exc)s"

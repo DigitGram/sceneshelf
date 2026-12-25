@@ -157,12 +157,13 @@ def root_available(root: str, db: Database | None = None) -> bool:
                   (len(prefix), prefix)) is None
 
 
-def sync(db: Database, roots: list[str], location: str = "library") -> dict:
+def sync(db: Database, roots: list[str], location: str = "library", drop_gone: bool = False) -> dict:
     """Index releases below ``roots``.
 
     Releases are only dropped from the index when their folder is really gone:
     a missing or empty root (an unmounted share) drops nothing, and neither does
-    a scan that would drop many releases at once.
+    a scan that would drop many releases at once, unless ``drop_gone`` says they are really gone.
+    A release found at another place in the same scan has only moved.
     """
     now = int(time.time())
     seen: set[str] = set()
@@ -190,6 +191,7 @@ def sync(db: Database, roots: list[str], location: str = "library") -> dict:
                  found.files, found.size, now, origin, "p2p" if origin else "new"),
             )
     gone, held = 0, 0
+    found_names = {Path(path).name.lower() for path in seen}
     for root in roots:
         if root in unavailable:
             continue
@@ -197,11 +199,11 @@ def sync(db: Database, roots: list[str], location: str = "library") -> dict:
         rows = [r for r in db.query("SELECT id, path FROM releases WHERE location=?", (location,))
                 if r["path"].startswith(prefix)]
         missing = [r for r in rows if r["path"] not in seen]
-        if guarded and len(missing) > max(GONE_LIMIT_ABS, GONE_LIMIT_SHARE * len(rows)):
-            log.warning("%s: %d of %d releases seem gone; keeping them in the index until a scan confirms it",
-                        root, len(missing), len(rows))
-            held += len(missing)
-            continue
+        lost = [r for r in missing if Path(r["path"]).name.lower() not in found_names]
+        if guarded and not drop_gone and len(lost) > max(GONE_LIMIT_ABS, GONE_LIMIT_SHARE * len(rows)):
+            log.warning("%s: %d of %d releases seem gone; keeping them in the index", root, len(lost), len(rows))
+            held += len(lost)
+            missing = [r for r in missing if r not in lost]
         for row in missing:
             db.execute("DELETE FROM releases WHERE id=?", (row["id"],))
             gone += 1

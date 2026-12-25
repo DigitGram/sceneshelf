@@ -523,6 +523,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def run_action(request: Request, action: str):
         titles = {
             "scan": ("scan", _("Scan folders"), core.scan),
+            "drop-gone": ("scan", _("Remove vanished releases from the list"), lambda job: core.scan(job, drop_gone=True)),
             "check": ("check", _("Check new releases"), lambda job: core.check_all(job, only_unchecked=True)),
             "check-all": ("check", _("Check whole library"), lambda job: core.check_all(job, before=int(time.time()))),
             "inbox": ("import", _("Import inbox"), core.import_inbox),
