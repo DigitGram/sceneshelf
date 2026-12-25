@@ -2,7 +2,7 @@
 
 Thanks for wanting to help. Bug reports, ideas and code are all welcome.
 
-SceneShelf is a work in progress: things still change quickly, so please check the newest `edge` image before you report a bug.
+SceneShelf is still a pre-release and things change quickly, so please check the newest `edge` image before you report a bug.
 
 - **Found a bug or have an idea?** Open an issue with one of the templates. Please search the existing issues first.
 - **A question, or something that is not a bug?** Start a discussion.

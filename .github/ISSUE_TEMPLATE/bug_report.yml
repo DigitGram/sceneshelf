@@ -48,7 +48,7 @@ body:
   attributes:
     label: SceneShelf version
     description: Shown at the bottom of the sidebar, and the image tag you use.
-    placeholder: SceneShelf v0.1.0, ghcr.io/digitgram/sceneshelf:edge
+    placeholder: SceneShelf v0.8.0, ghcr.io/digitgram/sceneshelf:0.8.0
   validations:
     required: true
 - type: input
