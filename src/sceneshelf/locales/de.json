@@ -1856,6 +1856,9 @@
   "you have hidden its findings": "du hast die Befunde ausgeblendet",
   "the damaged library copy was replaced; it is in the trash folder (undo: batch %(batch)s)": "das beschädigte Release in der Bibliothek wurde ersetzt; es liegt im Papierkorb (rückgängig: Lauf %(batch)s)",
   "the damaged library copy was not replaced: %(exc)s": "das beschädigte Release in der Bibliothek wurde nicht ersetzt: %(exc)s",
+  "“%(pattern)s” is not a valid regular expression: %(exc)s": "„%(pattern)s“ ist kein gültiger regulärer Ausdruck: %(exc)s",
+  "a date is not valid; write it like 2023-06-30": "ein Datum ist ungültig; schreib es wie 2023-06-30",
   "matching names without brackets (%(done)s of %(total)s)": "Namen ohne Klammern werden zugeordnet (%(done)s von %(total)s)",
+  "Watch rule not saved: %(problem)s": "Sammelregel nicht gespeichert: %(problem)s",
   "Import started.": "Import gestartet."
 }

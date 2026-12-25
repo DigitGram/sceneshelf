@@ -8,6 +8,7 @@
 <a class="btn" href="{{ base }}/missing/{{ report.rule.id }}/export.csv" download>{% trans %}Export as CSV{% endtrans %}</a>
 {% endblock %}
 {% block content %}
+{% if report.problem %}<div class="flash error">{{ icon('alert') }} {{ report.problem }}</div>{% endif %}
 <div class="card table-wrap" style="margin-bottom:14px">
   <h2>{% trans %}Coverage by month{% endtrans %} <span class="hint">{% trans owned=report.owned|num, total=report.total|num %}you own {{ owned }} of {{ total }}; the numbers count missing releases, click one to list them{% endtrans %}</span></h2>
   {% if years %}

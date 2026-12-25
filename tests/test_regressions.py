@@ -228,6 +228,22 @@ def test_the_twin_search_never_holds_the_database_for_long(db, monkeypatch):
     assert steps == [(2, False), (4, False), (5, False)]
 
 
+# -- watch rules ---------------------------------------------------------------------------
+RULE = {"name": "r", "genre": "Pop", "match_mode": "contains", "sections": "MP3"}
+
+
+@pytest.mark.parametrize("bad", [{"exclude": "re:("}, {"genre": "(", "match_mode": "regex"}, {"date_from": "2023-02-30"}])
+def test_a_broken_rule_is_refused_and_a_stored_one_breaks_no_page(core, web, bad):
+    web.post("/rules", data=RULE | bad)
+    assert core.rules() == []
+    row = {"exclude": "", "date_from": None} | RULE | bad
+    core.db.execute("INSERT INTO rules(name, genre, match_mode, sections, date_from, exclude, include_nuked, skip_dupes, "
+                    "auto_grab, enabled) VALUES(:name, :genre, :match_mode, :sections, :date_from, :exclude, 0, 1, 'off', 1)",
+                    row)
+    for page in ("/", "/missing", "/missing/1", "/missing/1/export.txt"):
+        assert web.get(page).status_code == 200
+
+
 # -- undo, repairs, findings --------------------------------------------------------------------
 def test_a_hidden_finding_stays_hidden(core, tmp_path):
     use_srrdb(core, {**GOOD, "00-Cover.nfo": NFO + b"x"})

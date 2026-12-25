@@ -16,11 +16,12 @@
       {% if not report.rule.enabled %}<span class="chip">{% trans %}paused{% endtrans %}</span>{% endif %}
       <span class="hint">{{ report.rule.sections|join(', ') }}, {% if report.rule.date_from and report.rule.date_to %}{% trans first=report.rule.date_from, last=report.rule.date_to %}{{ first }} to {{ last }}{% endtrans %}{% elif report.rule.date_from %}{% trans first=report.rule.date_from %}since {{ first }}{% endtrans %}{% elif report.rule.date_to %}{% trans last=report.rule.date_to %}until {{ last }}{% endtrans %}{% else %}{% trans %}any time{% endtrans %}{% endif %}</span></h2>
     <div class="row">{{ genre_chips(report.rule.genres) }}<span class="small muted">{{ {'contains': _('all words'), 'exact': _('exact genre'), 'regex': _('regular expression')}.get(report.rule.match_mode, report.rule.match_mode) }}</span>
-      <span class="spacer"></span><b>{{ pct|num }}%</b></div>
+      <span class="spacer"></span>{% if not report.problem %}<b>{{ pct|num }}%</b>{% endif %}</div>
+    {% if report.problem %}<div class="flash error small" style="margin:8px 0 10px">{{ icon('alert') }} {{ report.problem }}</div>{% else %}
     <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin:8px 0"><span style="width:{{ pct }}%"></span></div>
     <p class="small muted" style="margin:0 0 10px">{% trans owned=report.owned|num, total=report.total|num, missing=report.missing|length|num %}You own {{ owned }} of {{ total }}; <b>{{ missing }} are missing</b>.{% endtrans %}
       {% if report.unknown_genre %}{% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}
-      {% trans source={'off': _('off'), 'usenet': 'Usenet', 'slskd': 'Soulseek'}.get(report.rule.auto_grab, report.rule.auto_grab) %}Automatic download: {{ source }}.{% endtrans %}</p>
+      {% trans source={'off': _('off'), 'usenet': 'Usenet', 'slskd': 'Soulseek'}.get(report.rule.auto_grab, report.rule.auto_grab) %}Automatic download: {{ source }}.{% endtrans %}</p>{% endif %}
     <div class="row">
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}">{% trans %}Open{% endtrans %}</a>
       <a class="btn small" href="{{ base }}/missing/{{ report.rule.id }}/export.txt" download>{% trans %}Export as text{% endtrans %}</a>

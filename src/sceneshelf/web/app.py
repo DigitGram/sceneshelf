@@ -40,7 +40,7 @@ from ..library import organize, release_info, repair, scanner
 from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
 from ..predb import stats as pre_stats
-from ..predb.missing import export_csv, export_text
+from ..predb.missing import Rule, export_csv, export_text
 from ..predb.store import uncertain_hours, uncertain_reason
 from ..scene import genres, names
 from ..sources.http import redact
@@ -875,6 +875,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         values = (name.strip(), genre.strip(), match_mode, sections.upper().replace(" ", ""), date_from or None,
                   date_to or None, exclude.strip(), int(bool(include_nuked)), int(bool(skip_dupes)), auto_grab,
                   int(bool(enabled)))
+        columns = ("name", "genre", "match_mode", "sections", "date_from", "date_to", "exclude", "include_nuked",
+                   "skip_dupes", "auto_grab", "enabled")
+        if problem := Rule.from_row({"id": rule_id, **dict(zip(columns, values))}).problem():
+            flash(request, _("Watch rule not saved: %(problem)s", problem=problem), "error")
+            return RedirectResponse("/missing", status_code=303)
         if rule_id:
             core.db.execute("UPDATE rules SET name=?, genre=?, match_mode=?, sections=?, date_from=?, date_to=?, "
                             "exclude=?, include_nuked=?, skip_dupes=?, auto_grab=?, enabled=? WHERE id=?",
