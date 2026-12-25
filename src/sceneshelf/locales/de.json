@@ -1849,5 +1849,6 @@
   "Add pres and exact times from %(name)s": "Pres und genaue Zeiten aus %(name)s ergänzen",
   "%(name)s: %(read)s music pres read, %(added)s added, %(corrected)s pre times corrected. Check the sorting preview for releases that now belong in another folder.": "%(name)s: %(read)s Musik-Pres gelesen, %(added)s ergänzt, %(corrected)s Pre-Zeiten korrigiert. Sieh in der Vorschau der Sortierung nach, ob Releases jetzt in einen anderen Ordner gehören.",
   "%(read)s music pres read": "%(read)s Musik-Pres gelesen",
-  "Comparing with the PreDB": "Abgleich mit der PreDB"
+  "Comparing with the PreDB": "Abgleich mit der PreDB",
+  "no torrent client is set up; add it again to undo this move": "Kein Torrent-Client eingerichtet. Richte ihn wieder ein, um dieses Verschieben rückgängig zu machen."
 }

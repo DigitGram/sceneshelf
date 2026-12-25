@@ -180,6 +180,13 @@ def test_move_and_undo(db, release, tmp_path):
     assert release.exists() and not target.exists()
 
 
+def test_undo_without_the_torrent_client_stays_open(db, tmp_path):
+    mover = organize.Mover(db, SafeFS([str(tmp_path)], []))
+    mover._journal("b3", "client", tmp_path / "a", tmp_path / "b")
+    assert mover.undo("b3")  # a problem is reported
+    assert db.scalar("SELECT undone FROM journal WHERE batch='b3'") == 0
+
+
 def test_the_inbox_is_not_watched_on_a_fresh_install(db):
     assert SettingsStore(db).get().inbox_watch is False
 

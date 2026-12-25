@@ -267,7 +267,9 @@ class Mover:
                     if not src.exists():
                         raise TransferError(_("the original %(src)s is gone; keeping %(dst)s", src=src, dst=dst))
                     self.fs.to_trash(dst)  # the original is still there; the trash keeps this one too
-                elif row["op"] == "client" and self.client:
+                elif row["op"] == "client":
+                    if not self.client:  # fail, so that Undo stays possible
+                        raise TransferError(_("no torrent client is set up; add it again to undo this move"))
                     torrent = self.client.find(str(dst))
                     if torrent is None:
                         raise TransferError(_("torrent not found in client"))
