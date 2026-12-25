@@ -1560,6 +1560,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if "genre_from_pre_field" in changes:
             core.apply_genre_policy()
         flash(request, _("Settings saved."))
+        if service := request.query_params.get("test"):  # a Test button: it tries what was just typed
+            return await run_in_threadpool(test_service, request, service)
         return back(request, "/settings")
 
     @app.post("/settings/new-api-key")
@@ -1576,7 +1578,6 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         flash(request, _("The %(name)s is removed.", name=_(SECRET_NAMES.get(key, key))))
         return back(request)
 
-    @app.post("/settings/test/{service}")
     def test_service(request: Request, service: str):
         from ..integrations import slskd as slskd_mod
         from ..integrations import torrent, usenet

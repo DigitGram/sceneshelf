@@ -769,7 +769,7 @@
   "NZBGet password": "NZBGet-Passwort",
   "NZBGet rejected the NZB": "NZBGet hat die NZB abgelehnt",
   "NZBGet username": "NZBGet-Benutzername",
-  "NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key. Save before testing.": "NZBHydra2: die Adresse und der API-Schlüssel aus <i>Config → Main</i>. Prowlarr: der eigene Feed des Indexers, zum Beispiel <code>http://prowlarr:9696/1</code> (die Zahl ist die ID des Indexers), mit dem API-Schlüssel von Prowlarr. Vor dem Testen speichern.",
+  "NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key.": "NZBHydra2: die Adresse und der API-Schlüssel aus <i>Config → Main</i>. Prowlarr: der eigene Feed des Indexers, zum Beispiel <code>http://prowlarr:9696/1</code> (die Zahl ist die ID des Indexers), mit dem API-Schlüssel von Prowlarr.",
   "Name": "Name",
   "Needs a predataba.se API key": "Braucht einen API-Schlüssel von predataba.se",
   "Needs an srrdb account.": "Braucht ein srrdb-Konto.",

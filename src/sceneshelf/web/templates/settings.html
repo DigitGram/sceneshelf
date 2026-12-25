@@ -65,7 +65,7 @@
   </div>{% endcall %}
 {%- endmacro %}
 {% macro test(service, label='') -%}
-<div class="form-group"><div class="form-input"><button class="btn" form="test-{{ service }}">{{ icon('play') }} {{ label or _('Test') }}</button></div></div>
+<div class="form-group"><div class="form-input"><button class="btn" form="settings-form" formaction="{{ base }}/settings?test={{ service }}">{{ icon('play') }} {{ label or _('Test') }}</button></div></div>
 {%- endmacro %}
 
 {% block content %}
@@ -77,9 +77,6 @@
 {% include "_about.html" %}
 {% elif current %}
 <button class="btn primary save-float" form="settings-form" hidden>{{ icon('check') }} {% trans %}Save changes{% endtrans %}</button>
-{% for service in ['folders', 'srrdb', 'predatabase', 'ngp', 'torrent', 'usenet', 'indexers', 'slskd'] %}
-<form id="test-{{ service }}" method="post" action="{{ base }}/settings/test/{{ service }}"></form>
-{% endfor %}
 {% for key, name in secret_names.items() if secret[key] %}
 <form id="clear-{{ key }}" method="post" action="{{ base }}/settings/clear/{{ key }}" data-confirm="{{ _("Remove the stored %(name)s?", name=name|t) }}" data-confirm-text="{{ _("SceneShelf stops using it at once. You can enter it again any time.") }}" data-confirm-ok="{{ _("Remove") }}" data-confirm-kind="warn"></form>
 {% endfor %}
@@ -238,7 +235,7 @@
     <button type="button" class="btn small" data-add-indexer="Prowlarr" data-url="http://prowlarr:9696/1">{{ icon('plus') }} Prowlarr</button>
     <button type="button" class="btn small" data-add-indexer="" data-url="https://">{{ icon('plus') }} {% trans %}Other Newznab indexer{% endtrans %}</button>
   </div>
-  <small class="help">{% trans %}NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key. Save before testing.{% endtrans %}</small>
+  <small class="help">{% trans %}NZBHydra2: its address and the API key from <i>Config → Main</i>. Prowlarr: the indexer's own feed, e.g. <code>http://prowlarr:9696/1</code> (the number is the indexer id), with Prowlarr's API key.{% endtrans %}</small>
   {{ test('indexers', _('Test indexers')) }}
   <template id="indexer-row">
     <div class="indexer" data-has-key="">

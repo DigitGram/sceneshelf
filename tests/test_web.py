@@ -698,14 +698,14 @@ def test_ngp_card_and_key_check(client, monkeypatch):
     page = client.get("/predb/sources").text
     assert "Follow NGP.re now" in page and "Pre data from" in page
     monkeypatch.setattr(core, "ngp", lambda: type("K", (), {"check": lambda self: "the key works."})())
-    r = client.post("/settings/test/ngp", follow_redirects=True)
+    r = client.post("/settings?test=ngp", follow_redirects=True)
     assert "NGP.re: the key works." in r.text
 
 
 def test_settings_keys_info_panel_and_client_fields(client):
     core = client.core
     page = client.get("/settings/predb").text
-    assert 'id="test-ngp"' in page  # the Test key button has a form to send
+    assert 'formaction="/settings?test=ngp"' in page  # Test key sends what is typed
     assert 'form="clear-ngp_key"' not in page  # nothing stored, nothing to remove
     core.settings_store.save({"ngp_key": "test"})
     page = client.get("/settings/predb").text
@@ -1104,3 +1104,11 @@ def test_the_genre_dialog_lists_genres_by_family(client):
     assert "<b>Metal</b>" in listed and 'value="Black Metal"' in listed and 'value="Raw Black Metal"' in listed
     client.core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL")
     assert "No release in your library has a genre yet" in client.get("/genres", params={"of": "library"}).text
+
+
+def test_test_button_tries_the_typed_key(client, monkeypatch):
+    core = client.core
+    fake = type("Ngp", (), {"check": lambda self: f"tried {core.settings.ngp_key}"})
+    monkeypatch.setattr(core, "ngp", fake)
+    r = client.post("/settings?test=ngp", data={"has_ngp_key": "1", "ngp_key": "typed"}, follow_redirects=True)
+    assert "NGP.re: tried typed" in r.text and core.settings.ngp_key == "typed"
