@@ -220,7 +220,7 @@
   <input type="hidden" name="newznab" id="f-newznab" value="">
   <div class="indexers" id="indexers">
     {% for ix in s.newznab %}
-    <div class="indexer" data-has-key="{{ '1' if ix.api_key else '' }}">
+    <div class="indexer" data-has-key="{{ '1' if ix.api_key else '' }}" data-was="{{ ix.url }}">
       <label><span>{% trans %}Name{% endtrans %}</span><input type="text" data-k="name" value="{{ ix.name }}"></label>
       <label class="wide"><span>URL</span><input type="text" data-k="url" value="{{ ix.url }}"></label>
       <label><span>{% trans %}API key{% endtrans %}</span><input type="password" data-k="api_key" value="" autocomplete="new-password" placeholder="{{ _('stored; leave empty to keep it') if ix.api_key }}"></label>

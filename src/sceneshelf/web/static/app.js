@@ -246,7 +246,7 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
   field.form.addEventListener("submit", () => {
     field.value = JSON.stringify([...list.querySelectorAll(".indexer")].map((row) => {
       const get = (k) => row.querySelector(`[data-k="${k}"]`).value.trim();
-      return { name: get("name"), url: get("url"), api_key: get("api_key"), categories: get("categories") };
+      return { name: get("name"), url: get("url"), api_key: get("api_key"), categories: get("categories"), was: row.dataset.was };
     }).filter((ix) => ix.url && ix.url !== "https://"));
   });
 })();
