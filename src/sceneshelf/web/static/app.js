@@ -252,8 +252,10 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
 })();
 
 
-// Tooltips: any element with data-tip. Shown on hover and keyboard focus, read out by screen readers.
+// Tooltips: any element with data-tip, and icon buttons, which show their aria-label. Shown on hover and
+// keyboard focus, read out by screen readers.
 (() => {
+  const TIPS = "[data-tip], .btn[aria-label], .icon-btn[aria-label], .info-btn[aria-label]";
   const tip = document.createElement("div");
   tip.className = "tooltip";
   tip.setAttribute("role", "tooltip");
@@ -270,7 +272,7 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
     if (!el.matches("a, button, input, select, textarea, [tabindex]")) el.tabIndex = 0;
   });
   const show = (el) => {
-    tip.textContent = el.dataset.tip;
+    tip.textContent = el.dataset.tip || el.getAttribute("aria-label");
     tip.hidden = false;
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
     let left = r.left + r.width / 2 - t.width / 2;
@@ -280,10 +282,11 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
     tip.style.top = `${above > 8 ? above : r.bottom + 8}px`;
   };
   const hide = () => { tip.hidden = true; };
-  document.addEventListener("mouseover", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
-  document.addEventListener("mouseout", (e) => { if (e.target.closest("[data-tip]")) hide(); });
-  document.addEventListener("focusin", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
+  document.addEventListener("mouseover", (e) => { const el = e.target.closest(TIPS); if (el) show(el); });
+  document.addEventListener("mouseout", (e) => { if (e.target.closest(TIPS)) hide(); });
+  document.addEventListener("focusin", (e) => { const el = e.target.closest(TIPS); if (el) show(el); });
   document.addEventListener("focusout", hide);
+  document.addEventListener("click", (e) => { if (e.target.closest("button")) hide(); });  // it may close what it is in
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   window.addEventListener("scroll", hide, true);
 })();
