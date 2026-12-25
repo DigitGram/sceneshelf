@@ -1,12 +1,15 @@
 """One test per bug found in the audit of 0.8.0: each fails without its fix."""
 
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
+from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
@@ -188,6 +191,30 @@ def until(done, seconds=10):
     while not done():
         assert time.monotonic() < end
         time.sleep(0.02)
+
+
+# -- jobs and threads --------------------------------------------------------------------
+def test_a_locked_database_does_not_end_a_worker(db, monkeypatch):
+    import sqlite3
+    monkeypatch.setattr(jobs_mod.time, "sleep", lambda s: None)
+    runner = JobRunner(db)
+    real, broken = db.execute, threading.Event()
+    broken.set()
+
+    def execute(sql, params=()):
+        if broken.is_set() and sql.startswith("UPDATE jobs"):
+            raise sqlite3.OperationalError("database is locked")
+        return real(sql, params)
+    monkeypatch.setattr(db, "execute", execute)
+    ran = []
+    runner.start()
+    runner.submit("a", "first", lambda job: job.progress(1.0, "x") or ran.append(1))
+    until(lambda: not runner.running())
+    broken.clear()
+    runner.submit("a", "second", lambda job: ran.append(2))
+    until(lambda: not runner.running())
+    assert ran == [1, 2]
+    assert db.scalar("SELECT state FROM jobs WHERE title='second'") == "done"
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------
