@@ -755,7 +755,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.post("/finding/{finding_id}/resolve")
     def resolve_finding(request: Request, finding_id: int):
-        core.db.execute("UPDATE findings SET resolved=1, action='keep' WHERE id=?", (finding_id,))
+        core.hide_finding(finding_id)
         return back(request)
 
     # -- inbox ----------------------------------------------------------------------

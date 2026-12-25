@@ -92,3 +92,23 @@ def test_on_disk_keeps_the_given_spelling_for_what_is_not_there(tmp_path):
     assert repair.on_disk(tmp_path, "cd1/a.NFO") == tmp_path / "CD1" / "A.nfo"
     assert repair.on_disk(tmp_path, "cd1/New.nfo") == tmp_path / "CD1" / "New.nfo"
     assert repair.on_disk(tmp_path, "CD2/New.nfo") == tmp_path / "CD2" / "New.nfo"
+
+
+# -- damaged releases ------------------------------------------------------------------
+GOOD = {"01-eiskalt.mp3": MP3, "00-nordlicht.nfo": NFO}
+
+
+# -- undo, repairs, findings --------------------------------------------------------------------
+def test_a_hidden_finding_stays_hidden(core, tmp_path):
+    use_srrdb(core, {**GOOD, "00-Cover.nfo": NFO + b"x"})
+    core.srrdb().download_file = core.srrdb().download_srr = lambda *a: (_ for _ in ()).throw(FileNotFoundError())
+    put(tmp_path / "music" / NAME, GOOD)
+    core.scan()
+    rid = release_id(core)
+    core.check_release(rid)
+    assert core.db.scalar("SELECT status FROM releases") == "attention"
+    core.hide_finding(core.db.scalar("SELECT id FROM findings"))
+    assert core.db.scalar("SELECT status FROM releases") == "unverified"
+    core.check_release(rid)
+    assert core.db.scalar("SELECT status FROM releases") == "unverified"
+    assert [tuple(r) for r in core.db.query("SELECT filename, resolved FROM findings")] == [("00-Cover.nfo", 1)]

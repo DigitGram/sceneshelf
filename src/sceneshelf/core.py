@@ -32,7 +32,7 @@ from .integrations import torrent, usenet
 from . import backup as backups
 from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
-from .library.health import CheckResult, HealthChecker
+from .library.health import ISSUE_ACTIONS, CheckResult, HealthChecker
 from .nfostore import NfoStore
 from .library.safefs import SafeFS, SafetyError, replace_own_file, save_under_a_free_name
 from .predb import browse
@@ -454,17 +454,25 @@ class SceneShelf:
                         except (OSError, SafetyError) as exc:
                             finding.detail = _("left in place: %(exc)s", exc=exc)
 
+        # What you have hidden stays hidden: the same file with the same problem.
+        hidden = {(r["filename"].lower(), r["kind"]) for r in self.db.query(
+            "SELECT filename, kind FROM findings WHERE release_id=? AND resolved=1", (release_id,))}
+        shown = [f for f in result.findings if (f.filename.lower(), f.kind) not in hidden]
         status = result.status
         if repaired and status == "attention" and not any(
-                f.action in ("replace", "retag", "review", "redownload") for f in result.findings):
+                f.action in ISSUE_ACTIONS for f in shown):
             status = "repaired"
         elif repaired and status == "ok":
             status = "repaired"
+        elif status == "attention" and not any(f.action in ISSUE_ACTIONS for f in shown):
+            status, result.detail = "unverified", _("you have hidden its findings")
         with self.db.tx() as conn:
             conn.execute("DELETE FROM findings WHERE release_id=?", (release_id,))
             conn.executemany(
-                "INSERT INTO findings(release_id, filename, kind, action, detail, upload_candidate) VALUES(?,?,?,?,?,?)",
-                [(release_id, f.filename, f.kind, f.action, f.detail, int(f.upload_candidate)) for f in result.findings],
+                "INSERT INTO findings(release_id, filename, kind, action, detail, upload_candidate, resolved) "
+                "VALUES(?,?,?,?,?,?,?)",
+                [(release_id, f.filename, f.kind, f.action if f in shown else "keep", f.detail,
+                  int(f.upload_candidate), int(f not in shown)) for f in result.findings],
             )
             conn.execute("UPDATE releases SET status=?, status_detail=?, checked_at=? WHERE id=?",
                          (status, result.detail, int(time.time()), release_id))
@@ -472,6 +480,15 @@ class SceneShelf:
             self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
                             (row["name"], "wanted", _("damaged audio in the library"), int(time.time())))
         return result
+
+    def hide_finding(self, finding_id: int) -> None:
+        """Take a finding off the list. A release with nothing else open needs no attention any more."""
+        with self.db.tx() as conn:
+            conn.execute("UPDATE findings SET resolved=1, action='keep' WHERE id=?", (finding_id,))
+            conn.execute("UPDATE releases SET status='unverified', status_detail=? WHERE status='attention' "
+                         "AND id=(SELECT release_id FROM findings WHERE id=?) AND NOT EXISTS (SELECT 1 FROM findings f "
+                         f"WHERE f.release_id=releases.id AND f.resolved=0 AND f.action IN {tuple(sorted(ISSUE_ACTIONS))})",
+                         (_("you have hidden its findings"), finding_id))
 
     def rename_to_release_name(self, release_id: int) -> str:
         """Give a folder the release name the check found for it. Sorting → History can undo it."""
