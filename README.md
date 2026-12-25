@@ -11,11 +11,11 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/status-work%20in%20progress-orange" alt="Status: work in progress">
+  <img src="https://img.shields.io/badge/status-pre--release-orange" alt="Status: pre-release">
 </p>
 
 > [!WARNING]
-> **Work in progress.** SceneShelf is not released yet. It is in daily use on one library, but settings, the database and the API can still change without notice. There are no release versions yet: the `edge` image is built from every change on `main`.
+> **Pre-release.** It is in daily use on one library, but settings, the database and the API can still change without notice. Requests through Usenet and slskd have not been tried against a real setup yet. The `0.8.0` image stays as released, `edge` is built from every change on `main`.
 >
 > Back up your library before you let SceneShelf move or repair anything. To start safely, mount your music read-only (`:ro`): checks, the PreDB, watch rules, autobrr and the sorting preview all work, and anything that would change a file simply fails.
 
@@ -70,7 +70,7 @@ SceneShelf runs as one container. Hardlinks only work inside **one mount**, so p
 ```yaml
 services:
   sceneshelf:
-    image: ghcr.io/digitgram/sceneshelf:edge
+    image: ghcr.io/digitgram/sceneshelf:0.8.0
     container_name: sceneshelf
     restart: unless-stopped
     ports:

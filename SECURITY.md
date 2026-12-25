@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-SceneShelf has no releases yet. Security fixes go into `main` and the `edge` image.
+SceneShelf is in pre-release. Security fixes go into `main` and the `edge` image, and into the next release.
 
 ## Reporting a vulnerability
 

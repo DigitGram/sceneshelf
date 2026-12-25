@@ -3,6 +3,7 @@ name: tests and image
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -20,7 +21,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q tests/
 
-  image:  # ghcr.io/digitgram/sceneshelf:edge from every change on main; no release tags yet
+  image:  # edge from every change on main, X.Y.Z from a vX.Y.Z tag
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -40,8 +41,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/digitgram/sceneshelf
+          flavor: latest=false  # no "latest" while there are only pre-releases
           tags: |
             type=edge,branch=main
+            type=semver,pattern={{version}}
             type=sha,prefix=sha-,format=short
       - uses: docker/build-push-action@v6
         with:
