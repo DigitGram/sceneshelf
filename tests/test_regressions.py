@@ -18,6 +18,7 @@ from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.scheduler import Scheduler
 from sceneshelf.settings import Env
+from sceneshelf.sources import predatabase
 from sceneshelf.sources.srrdb import Srrdb, SrrdbFile, SrrdbRelease, SrrdbUnavailable
 from sceneshelf.web.app import create_app
 from tests.conftest import NAME, NFO_TEXT
@@ -304,6 +305,21 @@ def test_an_unreachable_srrdb_login_is_an_outage(db):
         raise httpx.ConnectTimeout("no answer")
     with pytest.raises(SrrdbUnavailable):
         srrdb_with(db, down, username="u", password="p").download_srr(NAME)
+
+
+def test_an_outage_marks_no_nfo_as_read(db):
+    store = PreStore(db)
+    store.upsert([(f"Artist-Song_{i}-WEB-2020-GRP", "MP3", "GRP", 1_600_000_000 + i, 0, 0, 0, None, None, f"{i + 1}:abc")
+                  for i in range(8)], "predatabase")
+    asked = []
+    client = predatabase.PreDatabase()
+    client._http = httpx.Client(transport=httpx.MockTransport(lambda r: asked.append(1) or httpx.Response(503)))
+    assert store.enrich_from_nfos(client, ["MP3"], 100) == 0
+    assert len(asked) == store.NFO_FAILURES
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE nfo_tried=1") == 0
+    client._http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+    store.enrich_from_nfos(client, ["MP3"], 100)
+    assert db.scalar("SELECT COUNT(*) FROM pre WHERE nfo_tried=1") == 8
 
 
 # -- library scan ----------------------------------------------------------------------------

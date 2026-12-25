@@ -145,15 +145,16 @@ class PreDatabase:
         return nfo_text.decode(data) if data else None
 
     def nfo_bytes(self, ext_id: str) -> bytes | None:
-        """The NFO file as it was released (exact bytes, so its CRC can be checked)."""
+        """The NFO file as it was released (exact bytes, so its CRC can be checked), or None when there is none.
+        Raises PreDatabaseError when the site gives no proper answer."""
         rel_id, _unused, rel_hash = ext_id.partition(":")
         try:
             response = self._http.get(f"{BASE}/nfo/{rel_id}/{rel_hash}")
-        except httpx.HTTPError:
-            return None
-        if response.status_code != 200 or not response.content:
-            return None
-        return response.content
+        except httpx.HTTPError as exc:
+            raise PreDatabaseError(str(exc)) from exc
+        if response.status_code in (401, 403, 429) or response.status_code >= 500:
+            raise PreDatabaseError(f"HTTP {response.status_code}")
+        return response.content if response.status_code == 200 and response.content else None
 
     def validate_key(self) -> tuple[bool, str]:
         """predataba.se answers filters only for a valid key, so test with one."""

@@ -21,7 +21,7 @@ from ..scene import genres, nfo
 from ..scene.names import in_sections, is_audiobook, music_section
 from . import timefix
 from ..sources import dumps
-from ..sources.predatabase import PreDatabase, PreEntry
+from ..sources.predatabase import PreDatabase, PreDatabaseError, PreEntry
 from ..sources.predbnet import PredbNet
 
 log = logging.getLogger(__name__)
@@ -787,6 +787,8 @@ class PreStore:
         self._store_entries(batch, genre)
         return count + len(batch)
 
+    NFO_FAILURES = 5  # failed answers in a row that end a run: the site is down
+
     def enrich_from_nfos(self, client: PreDatabase, sections: list[str], limit: int,
                          progress: Progress | None = None,
                          other_nfos: Callable[[str, int], Iterable[tuple[str, str]]] | None = None,
@@ -806,9 +808,17 @@ class PreStore:
             "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id GLOB '[0-9]*:*' "
             f"AND (genre_source IS NULL OR genre_source='search') AND ({clauses}) "
             "ORDER BY genre_source IS NULL, pretime DESC LIMIT ?", (*params, limit))
-        found = 0
+        found = failed = 0
         for index, row in enumerate(rows):
-            text = client.nfo(row["ext_id"])
+            try:
+                text = client.nfo(row["ext_id"])
+                failed = 0
+            except PreDatabaseError as exc:  # no answer is not "no NFO": this pre is asked again next time
+                failed += 1
+                if failed < self.NFO_FAILURES:
+                    continue
+                log.warning("predataba.se gives no NFOs right now, the next run goes on: %s", exc)
+                break
             if text and keep is not None:
                 keep(row["name"], text, "predataba.se")
             hit = nfo.extract_genre(text) if text else None

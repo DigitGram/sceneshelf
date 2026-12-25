@@ -23,6 +23,8 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Callable, Iterator
 
+import httpx
+
 from . import i18n
 from .i18n import N_, _, _n
 from . import album_requests as reqs
@@ -49,7 +51,7 @@ from .sources.nfodbru import NfodbRu
 from .sources.m2v import M2v
 from .sources.ngp import Ngp, NgpError
 from .sources import ngp as ngp_mod
-from .sources.predatabase import PreDatabase
+from .sources.predatabase import PreDatabase, PreDatabaseError
 from .sources.predbnet import PredbNet
 from .sources.artistinfo import ArtistLookup
 from .sources.artistinfo import fold as fold_name
@@ -311,14 +313,20 @@ class SceneShelf:
             if hit and (data := client.nfo(hit.site_id)):
                 yield data
         predatabase = self.predatabase()
-        if predatabase.has_key:
-            row = self.db.one("SELECT ext_id FROM pre WHERE name=?", (name,))
-            ext_id = api_ext_id(row["ext_id"]) if row else None
+        if not predatabase.has_key:
+            return
+        row = self.db.one("SELECT ext_id FROM pre WHERE name=?", (name,))
+        ext_id = api_ext_id(row["ext_id"]) if row else None
+        try:
             if not ext_id:
                 entry = predatabase.lookup(name)
                 ext_id = entry.ext_id if entry else None
-            if ext_id and (data := predatabase.nfo_bytes(ext_id)):
-                yield data
+            data = predatabase.nfo_bytes(ext_id) if ext_id else None
+        except (PreDatabaseError, httpx.HTTPError) as exc:  # the copy from nfodb.ru still counts
+            log.info("NFO of %s from predataba.se: %s", name, exc)
+            return
+        if data:
+            yield data
 
     def torrent_client(self):
         return torrent.make_client(self.settings)
@@ -2181,7 +2189,10 @@ class SceneShelf:
             if asked >= self.LIVE_NFOS:
                 break
             asked += 1
-            text = client.nfo(row["ext_id"])
+            try:
+                text = client.nfo(row["ext_id"])
+            except PreDatabaseError:
+                text = None  # asked again later, like an NFO that is not there yet
             if text:
                 self.keep_nfo(row["name"], text, "predataba.se")
             hit = nfo_mod.extract_genre(text) if text else None
