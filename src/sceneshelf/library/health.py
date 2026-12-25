@@ -443,6 +443,14 @@ class HealthChecker:
                 and not any(f.action in ISSUE_ACTIONS for f in findings)):
             srr_data, origin = self.build_srr(folder, local, name), "own"
 
+        # Everything above compares names in lower case. What it reports carries the real spelling: the
+        # file's own, or the reference's for a missing one, so a repair or upload finds the right file.
+        spelled = {item.name.lower(): item.name for item in srr_obj.stored} if srr_obj else {}
+        spelled |= {key: f.name for key, f in official.items()}
+        spelled |= {key: path.relative_to(folder).as_posix() for key, path in local_all.items()}
+        for finding in findings:
+            finding.filename = spelled.get(finding.filename, finding.filename)
+
         issues = [f for f in findings if f.action in ISSUE_ACTIONS]
         if issues:
             status = "attention"

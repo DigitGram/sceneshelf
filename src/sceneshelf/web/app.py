@@ -36,7 +36,7 @@ from .. import album_requests
 from .. import backup as backups
 from ..core import SceneShelf
 from ..db import any_of
-from ..library import organize, release_info, scanner
+from ..library import organize, release_info, repair, scanner
 from ..library.safefs import SafetyError, save_new_file
 from ..predb import browse
 from ..predb import stats as pre_stats
@@ -733,7 +733,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         sent = []
         for finding in core.db.query("SELECT * FROM findings WHERE release_id=? AND upload_candidate=1 AND resolved=0",
                                      (release_id,)):
-            path = folder / finding["filename"]
+            path = repair.on_disk(folder, finding["filename"])
             sub = finding["filename"].rsplit("/", 1)[0] if "/" in finding["filename"] else ""
             if path.exists() and client.add_file(details.name, path.name, path.read_bytes(), sub):
                 sent.append(finding["filename"])
