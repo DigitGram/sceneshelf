@@ -236,6 +236,21 @@ class PreStore:
             merged += 1
         return merged, top
 
+    TWIN_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
+
+    def merge_twin_steps(self, since_id: int = 0, note: Callable[[int, int], object] | None = None) -> int:
+        """merge_twins() for every pre after ``since_id``, in short transactions. ``note`` gets (id reached, last id)."""
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
+        merged = 0
+        while since_id < top:
+            end = min(since_id + self.TWIN_CHUNK, top)
+            with self.db.tx():
+                merged += self.merge_twins(since_id, end)[0]
+            since_id = end
+            if note:
+                note(end, top)
+        return merged
+
     def fix_times(self) -> int:
         """Correct predataba.se times not corrected yet (from before this fix, or an older backup)."""
         marks = ",".join("?" * len(CORRECTED))
@@ -512,8 +527,8 @@ class PreStore:
             if len(batch) >= 20000:
                 flush()
         flush()
-        with self.db.tx():
-            self.merge_twins()
+        self.merge_twin_steps(note=lambda done, top: progress and progress(
+            1.0, _("matching names without brackets (%(done)s of %(total)s)", done=done, total=top)))
         self.clear_false_times()
         return count
 

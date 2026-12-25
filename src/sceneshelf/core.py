@@ -1829,24 +1829,13 @@ class SceneShelf:
                                           "folder.",
                                           fixed=fixed, changed=len(changed)))
 
-    TWIN_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
-
     def merge_pre_twins(self, since: int | None = None) -> int:
         """Merge pres a pre list named without their brackets into the pre under the scene's name.
         New pres are matched as they come in; this catches the ones from before, once, and the ones
         a bulk import or a PreDB backup brought in (``since``: the highest id before them)."""
         cursor = int(self.state_get("cleanup.pre_twins_to") or 0)
-        start = cursor if since is None else since
-        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
-        merged = 0
-        while start < top:
-            end = min(start + self.TWIN_CHUNK, top)
-            with self.db.tx():
-                merged += self.pre.merge_twins(start, end)[0]
-            start = end
-            if end > cursor:
-                cursor = end
-                self.state_set("cleanup.pre_twins_to", cursor)
+        merged = self.pre.merge_twin_steps(cursor if since is None else since, lambda reached, _top: (
+            self.state_set("cleanup.pre_twins_to", reached) if reached > cursor else None))
         if merged:
             self.event("info", "predb", _("Merged %(merged)s pres that a pre list named without their brackets into the pre under the "
                                           "scene's own name.",

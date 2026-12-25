@@ -11,6 +11,7 @@ from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair
+from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
 from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
@@ -215,6 +216,16 @@ def test_a_locked_database_does_not_end_a_worker(db, monkeypatch):
     until(lambda: not runner.running())
     assert ran == [1, 2]
     assert db.scalar("SELECT state FROM jobs WHERE title='second'") == "done"
+
+
+def test_the_twin_search_never_holds_the_database_for_long(db, monkeypatch):
+    store = PreStore(db)
+    monkeypatch.setattr(PreStore, "TWIN_CHUNK", 2)
+    store.upsert([(f"Artist-Song_{i}-WEB-2020-GRP", "MP3", "GRP", 1_600_000_000 + i, 0, 0, 0, None, None, None)
+                  for i in range(5)], "ngp")
+    steps = []
+    store.merge_twin_steps(note=lambda done, top: steps.append((done, db.connect().in_transaction)))
+    assert steps == [(2, False), (4, False), (5, False)]
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------

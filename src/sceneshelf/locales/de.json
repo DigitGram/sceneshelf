@@ -1856,5 +1856,6 @@
   "you have hidden its findings": "du hast die Befunde ausgeblendet",
   "the damaged library copy was replaced; it is in the trash folder (undo: batch %(batch)s)": "das beschädigte Release in der Bibliothek wurde ersetzt; es liegt im Papierkorb (rückgängig: Lauf %(batch)s)",
   "the damaged library copy was not replaced: %(exc)s": "das beschädigte Release in der Bibliothek wurde nicht ersetzt: %(exc)s",
+  "matching names without brackets (%(done)s of %(total)s)": "Namen ohne Klammern werden zugeordnet (%(done)s von %(total)s)",
   "Import started.": "Import gestartet."
 }
