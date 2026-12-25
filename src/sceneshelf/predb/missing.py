@@ -143,7 +143,11 @@ def refresh_wanted(db: Database, report: MissingReport) -> tuple[int, int]:
         cur = db.execute("INSERT OR IGNORE INTO wanted(name, rule_id, state, updated_at) VALUES(?,?,?,?)",
                          (item.name, report.rule.id, "wanted", now))
         added += cur.rowcount
-    exact, _ = owned_sets(db)
+    exact, _albums = owned_sets(db)
+    # A release whose every library copy has damaged audio is still wanted.
+    exact -= {r["name"].lower() for r in db.query(
+        "SELECT name FROM releases WHERE location='library' GROUP BY lower(name) HAVING MIN(id IN "
+        "(SELECT release_id FROM findings WHERE action='redownload' AND resolved=0))")}
     done = 0
     for row in db.query("SELECT id, name FROM wanted WHERE state NOT IN ('done','ignored')"):
         if row["name"].lower() in exact:

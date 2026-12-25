@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sceneshelf.core import SceneShelf
-from sceneshelf.library import repair
+from sceneshelf.library import organize, repair
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
 from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
@@ -106,6 +106,68 @@ def test_on_disk_keeps_the_given_spelling_for_what_is_not_there(tmp_path):
 
 # -- damaged releases ------------------------------------------------------------------
 GOOD = {"01-eiskalt.mp3": MP3, "00-nordlicht.nfo": NFO}
+
+
+def damaged_library(core, tmp_path) -> Path:
+    use_srrdb(core, GOOD)
+    folder = put(tmp_path / "music" / NAME, {**GOOD, "01-eiskalt.mp3": MP3[:-1] + b"!"})
+    core.scan()
+    core.db.execute("INSERT INTO wanted(name, state, updated_at) VALUES(?, 'done', 1)", (NAME,))
+    core.check_release(release_id(core))
+    return folder
+
+
+def test_damage_puts_a_release_back_on_the_wanted_list(core, tmp_path):
+    damaged_library(core, tmp_path)
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+    core.db.execute("INSERT INTO rules(name, genre, match_mode, sections, exclude, include_nuked, skip_dupes, auto_grab, "
+                    "enabled) VALUES('r', 'Pop', 'contains', 'MP3', '', 0, 1, 'off', 1)")
+
+    class Job:
+        progress = staticmethod(lambda *a: None)
+    core.refresh_missing(Job)
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"  # the damaged copy does not count as arrived
+
+
+def test_a_good_download_replaces_a_damaged_copy_and_undo_brings_it_back(core, tmp_path):
+    folder = damaged_library(core, tmp_path)
+    core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3
+    assert core.db.scalar("SELECT status FROM releases WHERE location='library'") == "ok"
+    assert core.db.scalar("SELECT state FROM wanted") == "done"
+    assert core.undo(core.state_get("last_batch")) == []
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+
+
+@pytest.mark.parametrize("download", ["damaged", "unknown"])
+def test_a_download_that_does_not_check_out_replaces_nothing(core, tmp_path, download):
+    folder = damaged_library(core, tmp_path)
+    if download == "unknown":  # srrdb gone and no SFV: nothing proves the download
+        use_srrdb(core)
+    core.settings_store.save({"inbox_require_complete": False})
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**GOOD, "01-eiskalt.mp3": MP3[:-1] + b"?"}), approved=True)
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+    assert not list((tmp_path / "music").glob(".sceneshelf-trash/*/*"))
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+
+
+def test_the_damaged_copy_stays_when_the_new_one_cannot_be_moved_in(core, tmp_path, monkeypatch):
+    folder = damaged_library(core, tmp_path)
+
+    def full(*args):
+        raise organize.TransferError("disk full")
+    monkeypatch.setattr(organize.Mover, "transfer", full)
+    core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+    assert core.db.scalar("SELECT COUNT(*) FROM releases WHERE location='library'") == 1
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+
+
+def test_a_damaged_copy_that_still_seeds_stays(core, tmp_path):
+    folder = damaged_library(core, tmp_path)
+    core._still_seeding = lambda f: f == folder
+    core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
 
 
 # -- inbox without a reference ----------------------------------------------------------

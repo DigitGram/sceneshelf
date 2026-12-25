@@ -476,9 +476,11 @@ class SceneShelf:
             )
             conn.execute("UPDATE releases SET status=?, status_detail=?, checked_at=? WHERE id=?",
                          (status, result.detail, int(time.time()), release_id))
-        if any(f.action == "redownload" for f in result.findings):
-            self.db.execute("INSERT OR IGNORE INTO wanted(name, state, note, updated_at) VALUES(?,?,?,?)",
-                            (row["name"], "wanted", _("damaged audio in the library"), int(time.time())))
+        if not in_inbox and any(f.action == "redownload" for f in shown):
+            self.db.execute("INSERT INTO wanted(name, state, note, updated_at) VALUES(?,'wanted',?,?) "
+                            "ON CONFLICT(name) DO UPDATE SET state='wanted', note=excluded.note, "
+                            "updated_at=excluded.updated_at WHERE state='done'",
+                            (row["name"], _("damaged audio in the library"), int(time.time())))
         return result
 
     def hide_finding(self, finding_id: int) -> None:
@@ -682,13 +684,14 @@ class SceneShelf:
                                            margin_hours=uncertain_hours(row["pretime_source"], row["pretime"])))
         return plans
 
-    def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False) -> str:
+    def apply_plans(self, plans: list[organize.Plan], job: Job | None = None, from_inbox: bool = False,
+                    batch: str = "") -> str:
         with self.moving_files():
             if not self.library_available():
                 self.event("error", "sort", _("library folder missing or empty (share not mounted?); nothing was moved"))
                 return _("nothing moved: the library folder is missing or empty")
             mover = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir)
-            batch = organize.new_batch()
+            batch = batch or organize.new_batch()
             ops: dict[str, int] = {}
             failed = 0
             moves = [p for p in plans if p.changes]
@@ -1021,7 +1024,8 @@ class SceneShelf:
     def import_folder(self, folder: Path, job: Job | None = None, approved: bool = False) -> str:
         """Check, enrich and sort one finished download from the inbox.
 
-        ``approved``: you said it is complete, although there is nothing to compare it with.
+        ``approved``: you said it is complete, although there is nothing to compare it with. A release
+        whose library copy has damaged audio is replaced, by a download that checks out.
         """
         with self._inbox_lock:
             s = self.settings
@@ -1034,9 +1038,13 @@ class SceneShelf:
                 row = self.db.one("SELECT id, status FROM releases WHERE path=?", (str(folder),))
             if row is None:
                 return _("not a release folder")
-            if row["status"] == "imported":
+            copies = self.db.query(
+                "SELECT id, path, EXISTS(SELECT 1 FROM findings WHERE release_id=releases.id AND action='redownload' "
+                "AND resolved=0) AS damaged FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
+            damaged = bool(copies) and all(c["damaged"] for c in copies)
+            if row["status"] == "imported" and not damaged:
                 return _("already imported")
-            if self.db.one("SELECT 1 FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,)):
+            if copies and not damaged:
                 self.db.execute("UPDATE releases SET status='imported', status_detail=? WHERE id=?",
                                 (_("already in the library"), row["id"]))
                 return _("already in the library")
@@ -1044,6 +1052,15 @@ class SceneShelf:
             result = self.check_release(row["id"], apply_repairs=False)
             broken = result is not None and any(f.action == "redownload" for f in result.findings)
             unproven = result is None or result.reference == "none"
+            # Only a download that checks out, every track of it, may replace the library's copy.
+            if damaged and (broken or unproven or any(
+                    f.kind == "unknown_file" and Path(f.filename).suffix.lower() in scanner.AUDIO_EXTS
+                    for f in result.findings)):
+                self.db.execute("UPDATE releases SET status='imported', status_detail=? WHERE id=?",
+                                (_("already in the library"), row["id"]))
+                message = _("the library copy is damaged, but this download does not check out either; nothing was replaced")
+                self.event("warn", "inbox", message, name)
+                return message
             if s.inbox_require_complete and broken:
                 self.event("warn", "inbox", _("incomplete or damaged audio; not imported yet"), name)
                 return "incomplete"
@@ -1053,16 +1070,46 @@ class SceneShelf:
                 self.event("warn", "inbox", message, name)
                 return message
             plans = self.plan([row["id"]], location="inbox")
-            message = self.apply_plans(plans, job, from_inbox=True)
+            batch = organize.new_batch()
+            with self.moving_files():
+                if damaged:
+                    try:
+                        self._make_room([Path(c["path"]) for c in copies], batch)
+                    except (OSError, SafetyError) as exc:
+                        self.undo(batch)
+                        message = _("the damaged library copy was not replaced: %(exc)s", exc=exc)
+                        self.event("error", "inbox", message, name)
+                        return message
+                message = self.apply_plans(plans, job, from_inbox=True, batch=batch)
+                lib = self.db.one("SELECT id FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
+                if lib is None:
+                    if damaged:
+                        self.undo(batch)  # a damaged copy is better than none
+                    return message
+            if damaged:
+                self.event("info", "inbox", _("the damaged library copy was replaced; it is in the trash folder "
+                                              "(undo: batch %(batch)s)", batch=batch), name)
             # Repairs happen on the library copy, never on the seeding download.
-            lib = self.db.one("SELECT id FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
-            if lib:
-                self.check_release(lib["id"])
+            result = self.check_release(lib["id"])
+            if result and any(f.action == "redownload" for f in result.findings):
+                return message  # still wanted
             refresh = self.db.execute("UPDATE wanted SET state='done', updated_at=? WHERE name=? COLLATE NOCASE",
                                       (int(time.time()), name))
             if refresh.rowcount:
                 self.event("info", "missing", _("wanted release arrived"), name)
             return message
+
+    def _make_room(self, folders: list[Path], batch: str) -> None:
+        """Move damaged library copies to the trash folder, as part of the import that replaces them."""
+        if not self.library_available():
+            raise SafetyError(_("the library folder is missing or empty"))
+        if any(self._still_seeding(folder) for folder in folders):
+            raise SafetyError(_("the torrent client still seeds this copy; remove the torrent first"))
+        for folder in folders:
+            target = self.fs().to_trash(folder)
+            self.db.execute("INSERT INTO journal(batch, op, src, dst, backup, created_at) VALUES(?,?,?,?,?,?)",
+                            (batch, "trash", str(folder), str(target), None, int(time.time())))
+            self.db.execute("DELETE FROM releases WHERE path=?", (str(folder),))
 
     def import_inbox(self, job: Job) -> str:
         s = self.settings

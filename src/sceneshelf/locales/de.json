@@ -1850,7 +1850,11 @@
   "Comparing with the PreDB": "Abgleich mit der PreDB",
   "no torrent client is set up; add it again to undo this move": "Kein Torrent-Client eingerichtet. Richte ihn wieder ein, um dieses Verschieben rückgängig zu machen.",
   "Import anyway": "Trotzdem importieren",
+  "the library copy is damaged, but this download does not check out either; nothing was replaced": "das Release in der Bibliothek ist beschädigt, aber auch dieser Download besteht die Prüfung nicht; nichts wurde ersetzt",
   "nothing to compare it with (no SFV, not on srrdb); import it by hand when it is complete": "kein Vergleich möglich (keine SFV, nicht auf srrdb); importiere es von Hand, wenn es vollständig ist",
+  "the library folder is missing or empty": "der Bibliotheksordner fehlt oder ist leer",
   "you have hidden its findings": "du hast die Befunde ausgeblendet",
+  "the damaged library copy was replaced; it is in the trash folder (undo: batch %(batch)s)": "das beschädigte Release in der Bibliothek wurde ersetzt; es liegt im Papierkorb (rückgängig: Lauf %(batch)s)",
+  "the damaged library copy was not replaced: %(exc)s": "das beschädigte Release in der Bibliothek wurde nicht ersetzt: %(exc)s",
   "Import started.": "Import gestartet."
 }
