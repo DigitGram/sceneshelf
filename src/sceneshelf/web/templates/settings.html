@@ -102,7 +102,7 @@
   {{ text('sort_template', _('Folder template'), _('Built from tokens such as <code>{year}</code> and <code>{genre}</code>.')) }}
   {{ text('sort_unknown_date', _('When the date is unknown'), _('Used when a release lacks the date the template needs.')) }}
   {{ text('sort_unknown_genre', _('When the genre is unknown'), _('Folder name for <code>{genre}</code> until a genre is known.')) }}
-  {{ text('genre_slash', _('Replace “/” in genres with'), _('A “/” would start a new folder: with <code>-</code>, “Black/Death Metal” becomes “Black-Death Metal”.')) }}
+  {{ text('genre_slash', _('Replace “/” in genres with'), _('A “/” would start a new folder: with <code>-</code>, “Pop/Rock” becomes “Pop-Rock”.')) }}
 </fieldset>
 <fieldset><legend>{% trans %}Unwanted releases{% endtrans %}</legend>
   {{ check('unwanted_enabled', _('Sort them elsewhere'), _('Releases that match no watch rule go to their own template.')) }}
@@ -110,7 +110,7 @@
 </fieldset>
 <fieldset><legend>{% trans %}Genres{% endtrans %}</legend>
   {% call row('genre_aliases', _('Genre spellings'), _('One per line: <code>spelling = genre</code>.')) %}<input type="hidden" name="has_genre_aliases" value="1">
-    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="{{ _("BM = Black Metal") }}">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
+    <textarea id="f-genre_aliases" name="genre_aliases" rows="3" placeholder="{{ _("HR = Hard Rock") }}">{% for k, v in s.genre_aliases.items() %}{{ k }} = {{ v }}
 {% endfor %}</textarea>{% endcall %}
 </fieldset>
 

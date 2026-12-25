@@ -247,7 +247,7 @@ def exact_release_name(text: str) -> str:
     if not name:
         return ""
     if any(c.isspace() for c in name) or "/" in name or "\\" in name:
-        raise ValueError(_("a scene release name has no spaces or slashes, such as Mgla-Age_Of_Excuse-WEB-2019-GRP"))
+        raise ValueError(_("a scene release name has no spaces or slashes, such as Michael_Jackson-Thriller_40-WEB-2022-GRP"))
     if not names.is_music_name(name):
         raise ValueError(_("%(name)s does not look like a scene release name (artist, title, year and group)",
                            name=name))

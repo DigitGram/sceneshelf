@@ -23,18 +23,18 @@
 {%- elif key == 'sort_unknown_genre' -%}
 <p class="lead">{% trans %}The folder name for <code>{genre}</code> while a release has no genre yet.{% endtrans %}</p>
 <ul class="ticks">
-  <li>{% trans %}<code>{genre}</code> is always one of the 192 ID3 genres: “Atmospheric Black Metal” becomes “Black Metal”.{% endtrans %}</li>
+  <li>{% trans %}<code>{genre}</code> is always one of the 192 ID3 genres: “Melodic Hard Rock” becomes “Hard Rock”.{% endtrans %}</li>
   <li>{% trans %}<code>{genre_full}</code> keeps the genre exactly as the NFO states it.{% endtrans %}</li>
 </ul>
 <p>{% trans %}Once a genre is known, the sorting preview offers to move the release.{% endtrans %}</p>
 {%- elif key == 'genre_aliases' -%}
 <p class="lead">{% trans %}Your own spellings of a genre, mapped to the genre you want in folder names and filters.{% endtrans %}</p>
 <p>{% trans %}NFOs spell genres in many ways. SceneShelf already knows the common ones; add the rest here, one per line.{% endtrans %}</p>
-<div class="example-box">{% trans %}<code>BM = Black Metal</code><code>DnB = Drum &amp; Bass</code><code>Melodeath = Melodic Death Metal</code>{% endtrans %}</div>
+<div class="example-box">{% trans %}<code>HR = Hard Rock</code><code>DnB = Drum &amp; Bass</code><code>Charts = Pop</code>{% endtrans %}</div>
 <ul class="ticks">
-  <li>{% trans %}Upper or lower case does not matter. The genre is always written the usual way, such as “Black Metal”.{% endtrans %}</li>
+  <li>{% trans %}Upper or lower case does not matter. The genre is always written the usual way, such as “Hard Rock”.{% endtrans %}</li>
   <li>{% trans %}Used for the genre of releases in your library, read from their NFO or tags.{% endtrans %}</li>
-  <li>{% trans %}Matches whole words, so <code>bm</code> does not change “Bmx”.{% endtrans %}</li>
+  <li>{% trans %}Matches whole words, so <code>hr</code> does not change “Christmas”.{% endtrans %}</li>
   <li>{% trans %}Takes effect for releases whose genre is read from now on.{% endtrans %}</li>
 </ul>
 {%- elif key == 'unknown_files' -%}
@@ -163,8 +163,8 @@
 {%- elif key == 'genre_from_pre_field' -%}
 <p class="lead">{% trans %}Where genres come from when a release has no NFO.{% endtrans %}</p>
 <dl class="opts">
-  <dt>{% trans %}Off{% endtrans %}</dt><dd>{% trans %}Genres come only from NFOs, so “Atmospheric Black Metal” stays exact.{% endtrans %}</dd>
-  <dt>{% trans %}On{% endtrans %}</dt><dd>{% trans %}Releases without an NFO get the pre list's own tags. These are loose (“Tribalhouse/Electroacoustic”) or only the main genre.{% endtrans %}</dd>
+  <dt>{% trans %}Off{% endtrans %}</dt><dd>{% trans %}Genres come only from NFOs, so “Melodic Hard Rock” stays exact.{% endtrans %}</dd>
+  <dt>{% trans %}On{% endtrans %}</dt><dd>{% trans %}Releases without an NFO get the pre list's own tags. These are loose (“Pop/Rock”) or only the main genre.{% endtrans %}</dd>
 </dl>
 <p>{% trans %}An NFO genre always wins. Turning it on takes effect at the next import of <code>predb.sql</code>.{% endtrans %}</p>
 {%- elif key == 'nfo_store' -%}
