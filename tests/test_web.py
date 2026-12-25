@@ -437,6 +437,7 @@ def test_backup_and_restore_bring_back_settings_and_library_but_not_the_predb(cl
         mem = sqlite3.connect(":memory:")
         mem.deserialize(zf.read("sceneshelf.db"))
         assert mem.execute("SELECT name FROM releases").fetchone()[0] == NAME
+        assert not mem.execute("SELECT 1 FROM settings WHERE key='_state.session_secret'").fetchone()
 
     # things change after the backup
     core.db.execute("DELETE FROM releases")

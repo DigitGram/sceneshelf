@@ -74,7 +74,9 @@ def build(db_path: Path) -> tuple[bytes, dict]:
         for table in tables(src):
             sql = src.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()[0]
             dst.execute(sql)
-            cursor = src.execute(f'SELECT * FROM "{table}"')
+            # The session secret stays out: whoever holds it can sign in as the user.
+            where, args = ("WHERE key != ?", (STATE_PREFIX + "session_secret",)) if table == "settings" else ("", ())
+            cursor = src.execute(f'SELECT * FROM "{table}" {where}', args)
             marks = ",".join("?" * len(cursor.description))
             counts[table] = 0
             while rows := cursor.fetchmany(5000):
