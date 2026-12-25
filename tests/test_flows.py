@@ -2,6 +2,9 @@ import json
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from sceneshelf.library import organize, release_info, scanner
 from sceneshelf.library.health import HealthChecker
@@ -1712,3 +1715,15 @@ def test_a_check_whose_folder_moves_meanwhile_repairs_nothing(tmp_path, release)
     core.checker = Moving
     assert core.check_release(row["id"]) is None
     assert not release.exists() and (release.parent / "Moved").is_dir()
+
+
+@pytest.mark.parametrize("sections, accepted", [
+    (["FLAC", "FLAC-WEB", "MP3"], True),  # one oddly filed pre
+    (["TV", "XXX", "FLAC"], False),  # the filter was ignored
+    ([], False),
+])
+def test_predatabase_key_check(monkeypatch, sections, accepted):
+    client = PreDatabase("test-key")
+    entries = [SimpleNamespace(section=s) for s in sections]
+    monkeypatch.setattr(client, "search", lambda filters: (entries, None, len(entries)))
+    assert client.validate_key()[0] is accepted

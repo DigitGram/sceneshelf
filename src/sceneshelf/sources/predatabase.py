@@ -163,6 +163,7 @@ class PreDatabase:
             entries, _unused, found = self.search(["section:flac"])
         except (httpx.HTTPError, PreDatabaseError) as exc:
             return False, str(exc)
-        if entries and all(e.section.startswith("FLAC") for e in entries):
+        # An ignored filter returns every section. A few oddly filed FLAC pres are no sign of that.
+        if sum("FLAC" in e.section for e in entries) > len(entries) / 2:
             return True, _("key works (%(found)s FLAC releases)", found=found)
         return False, _("predataba.se ignored the filter; the key is not accepted")
