@@ -1,5 +1,6 @@
 """One test per bug found in the audit of 0.8.0: each fails without its fix."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -105,6 +106,26 @@ def test_on_disk_keeps_the_given_spelling_for_what_is_not_there(tmp_path):
 
 # -- damaged releases ------------------------------------------------------------------
 GOOD = {"01-eiskalt.mp3": MP3, "00-nordlicht.nfo": NFO}
+
+
+# -- inbox without a reference ----------------------------------------------------------
+def test_a_download_without_reference_waits_for_your_ok(core, tmp_path, web):
+    put(tmp_path / "inbox" / NAME, {"01-eiskalt.mp3": MP3})
+    core.import_folder(tmp_path / "inbox" / NAME)
+    assert not (tmp_path / "music" / NAME).exists()
+    rid = release_id(core, "inbox")
+    assert f"/release/{rid}/import" in web.get("/inbox").text
+    core.jobs.start()
+    web.post(f"/release/{rid}/import", follow_redirects=False)
+    until(lambda: not core.jobs.running())
+    assert (tmp_path / "music" / NAME / "01-eiskalt.mp3").exists()
+
+
+def until(done, seconds=10):
+    end = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end
+        time.sleep(0.02)
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------

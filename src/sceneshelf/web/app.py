@@ -671,6 +671,11 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             plans = core.plan([release_id], location=row["location"])
             start(request, _("Sorting started."), "sort", _("Sort %(name)s", name=name),
                   lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"), key=str(release_id))
+        elif action == "import":
+            folder = Path(row["path"])
+            start(request, _("Import started."), "import", _("Import %(name)s", name=name),
+                  lambda job: core.import_folder(folder, job, approved=True), key=str(folder),
+                  args={"folder": str(folder), "approved": True})
         elif action == "rename":
             try:
                 new_name = core.rename_to_release_name(release_id)

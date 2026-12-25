@@ -1849,5 +1849,8 @@
   "%(read)s music pres read": "%(read)s Musik-Pres gelesen",
   "Comparing with the PreDB": "Abgleich mit der PreDB",
   "no torrent client is set up; add it again to undo this move": "Kein Torrent-Client eingerichtet. Richte ihn wieder ein, um dieses Verschieben rückgängig zu machen.",
-  "you have hidden its findings": "du hast die Befunde ausgeblendet"
+  "Import anyway": "Trotzdem importieren",
+  "nothing to compare it with (no SFV, not on srrdb); import it by hand when it is complete": "kein Vergleich möglich (keine SFV, nicht auf srrdb); importiere es von Hand, wenn es vollständig ist",
+  "you have hidden its findings": "du hast die Befunde ausgeblendet",
+  "Import started.": "Import gestartet."
 }

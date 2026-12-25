@@ -1018,8 +1018,11 @@ class SceneShelf:
         return problems
 
     # -- inbox ---------------------------------------------------------------------
-    def import_folder(self, folder: Path, job: Job | None = None) -> str:
-        """Check, enrich and sort one finished download from the inbox."""
+    def import_folder(self, folder: Path, job: Job | None = None, approved: bool = False) -> str:
+        """Check, enrich and sort one finished download from the inbox.
+
+        ``approved``: you said it is complete, although there is nothing to compare it with.
+        """
         with self._inbox_lock:
             s = self.settings
             if not folder.is_dir():
@@ -1039,9 +1042,16 @@ class SceneShelf:
                 return _("already in the library")
             self.enrich_release(row["id"])
             result = self.check_release(row["id"], apply_repairs=False)
-            if result and s.inbox_require_complete and any(f.action == "redownload" for f in result.findings):
+            broken = result is not None and any(f.action == "redownload" for f in result.findings)
+            unproven = result is None or result.reference == "none"
+            if s.inbox_require_complete and broken:
                 self.event("warn", "inbox", _("incomplete or damaged audio; not imported yet"), name)
                 return "incomplete"
+            if s.inbox_require_complete and unproven and not approved:
+                message = _("nothing to compare it with (no SFV, not on srrdb); import it by hand when it is complete")
+                self.db.execute("UPDATE releases SET status_detail=? WHERE id=?", (message, row["id"]))
+                self.event("warn", "inbox", message, name)
+                return message
             plans = self.plan([row["id"]], location="inbox")
             message = self.apply_plans(plans, job, from_inbox=True)
             # Repairs happen on the library copy, never on the seeding download.
@@ -1859,7 +1869,7 @@ class SceneShelf:
                     func = lambda job, before=row["created_at"]: self.check_all(job, before=before)
             elif kind == "import" and args.get("folder"):
                 if Path(args["folder"]).is_dir():
-                    func = lambda job, f=Path(args["folder"]): self.import_folder(f, job)
+                    func = lambda job, f=Path(args["folder"]), ok=bool(args.get("approved")): self.import_folder(f, job, ok)
             elif kind == "import":
                 func = self.import_inbox
             if func is None:
