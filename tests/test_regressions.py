@@ -3,12 +3,14 @@
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from sceneshelf.core import SceneShelf
 from sceneshelf.library import repair
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
 from sceneshelf.sources.srrdb import SrrdbFile, SrrdbRelease
+from sceneshelf.web.app import create_app
 from tests.conftest import NAME, NFO_TEXT
 
 MP3 = b"\xff\xfb\x90\x00" + bytes(range(256)) * 40
@@ -75,6 +77,13 @@ def release_id(core, location="library") -> int:
     return core.db.scalar("SELECT id FROM releases WHERE location=?", (location,))
 
 
+@pytest.fixture
+def web(core):
+    with TestClient(create_app(core), raise_server_exceptions=False) as client:
+        client.post("/setup", data={"username": "u", "password": "password-123"}, follow_redirects=False)
+        yield client
+
+
 # -- names in mixed case ---------------------------------------------------------------
 def test_repairs_find_files_whatever_their_case(core, tmp_path):
     use_srrdb(core, {"01-Eiskalt.mp3": MP3, "00-Nordlicht.nfo": NFO, "CD1/00-Cover.m3u": b"x.mp3\r\n"})
@@ -112,3 +121,12 @@ def test_a_hidden_finding_stays_hidden(core, tmp_path):
     core.check_release(rid)
     assert core.db.scalar("SELECT status FROM releases") == "unverified"
     assert [tuple(r) for r in core.db.query("SELECT filename, resolved FROM findings")] == [("00-Cover.nfo", 1)]
+
+
+# -- settings and buttons -------------------------------------------------------------------------
+def test_a_second_click_says_that_the_task_is_already_running(core, web, tmp_path):
+    put(tmp_path / "music" / NAME, GOOD)
+    core.scan()
+    url = f"/release/{release_id(core)}/check"
+    assert "Check started." in web.post(url).text
+    assert "Already running" in web.post(url).text

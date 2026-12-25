@@ -392,6 +392,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     def flash(request: Request, message: str, kind: str = "ok") -> None:
         request.session["flash"] = {"message": redact(message), "kind": kind}
 
+    def start(request: Request, message: str, kind: str, title: str, func, **options) -> None:
+        """Start a job and say so, or that the same one is already waiting or running."""
+        if core.jobs.submit(kind, title, func, **options) is None:
+            message = _("Already running: %(title)s.", title=title)
+        flash(request, message)
+
     def back(request: Request, default: str = "/") -> RedirectResponse:
         referer = request.headers.get("referer")
         target = default
@@ -534,8 +540,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if action not in titles:
             raise HTTPException(404)
         kind, title, func = titles[action]
-        job_id = core.jobs.submit(kind, title, func, args={"only_unchecked": action == "check"})
-        flash(request, _("Started: %(title)s.", title=title) if job_id else _("Already running: %(title)s.", title=title))
+        start(request, _("Started: %(title)s.", title=title), kind, title, func, args={"only_unchecked": action == "check"})
         return back(request)
 
     # -- library ----------------------------------------------------------------------
@@ -651,23 +656,21 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             raise HTTPException(404)
         name = row["name"]
         if action == "check":
-            core.jobs.submit("check-one", _("Check %(name)s", name=name), lambda job: (core.enrich_release(release_id),
-                             core.check_release(release_id, apply_repairs=False), _("checked"))[-1], key=str(release_id))
-            flash(request, _("Check started."))
+            start(request, _("Check started."), "check-one", _("Check %(name)s", name=name),
+                  lambda job: (core.enrich_release(release_id), core.check_release(release_id, apply_repairs=False),
+                               _("checked"))[-1], key=str(release_id))
         elif action == "repair":
-            core.jobs.submit("check-one", _("Repair %(name)s", name=name),
-                             lambda job: (core.check_release(release_id, apply_repairs=True), _("repaired"))[-1],
-                             key=str(release_id))
-            flash(request, _("Repair started. Replaced files are backed up."))
+            start(request, _("Repair started. Replaced files are backed up."), "check-one", _("Repair %(name)s", name=name),
+                  lambda job: (core.check_release(release_id, apply_repairs=True), _("repaired"))[-1],
+                  key=f"repair {release_id}")  # a waiting check must not swallow it
         elif action == "regenre":
             core.db.execute("UPDATE releases SET genre=NULL, genre_exact=NULL, genre_source=NULL WHERE id=?", (release_id,))
             core.enrich_release(release_id)
             flash(request, _("The genre was read again."))
         elif action == "sort":
             plans = core.plan([release_id], location=row["location"])
-            core.jobs.submit("sort", _("Sort %(name)s", name=name),
-                             lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"))
-            flash(request, _("Sorting started."))
+            start(request, _("Sorting started."), "sort", _("Sort %(name)s", name=name),
+                  lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"), key=str(release_id))
         elif action == "rename":
             try:
                 new_name = core.rename_to_release_name(release_id)
@@ -791,8 +794,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if save:
             core.settings_store.save({"sort_template": template})
         plans = core.plan(template=template)
-        core.jobs.submit("sort", _("Sort library"), lambda job: core.apply_plans(plans, job))
-        flash(request, _("Sorting %(n)s releases. You can undo the whole run.", n=sum(p.changes for p in plans)))
+        start(request, _("Sorting %(n)s releases. You can undo the whole run.", n=sum(p.changes for p in plans)),
+              "sort", _("Sort library"), lambda job: core.apply_plans(plans, job))
         return RedirectResponse("/sorting", status_code=303)
 
     @app.post("/sorting/undo/{batch}")
@@ -915,8 +918,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                             "ON CONFLICT(name) DO UPDATE SET state='ignored', updated_at=excluded.updated_at", (name, now))
             flash(request, _("Ignoring %(name)s.", name=name))
         elif action == "usenet":
-            core.jobs.submit("grab", _("Usenet: %(name)s", name=name), lambda job: core.grab_usenet(name), key=name)
-            flash(request, _("Searching the indexers for %(name)s.", name=name))
+            start(request, _("Searching the indexers for %(name)s.", name=name), "grab", _("Usenet: %(name)s", name=name),
+                  lambda job: core.grab_usenet(name), key=name)
         elif action == "reset":
             core.db.execute("UPDATE wanted SET state='wanted', attempts=0, updated_at=? WHERE name=?", (now, name))
         elif action == "add":
@@ -1255,25 +1258,16 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                   "the sidebar."))
         return back(request)
 
-    def start_dump_import(kind: str, dump: Path) -> None:
-        if kind == "predb":
-            core.jobs.submit("predb-import", _("Import %(name)s", name=dump.name), lambda job: core.import_predb_dump(dump, job),
-                             args={"path": str(dump)})
-        elif kind == "files":
-            core.jobs.submit("files-import", _("Read file lists from %(name)s", name=dump.name),
-                             lambda job: core.import_files_dump(dump, job), args={"path": str(dump)})
-        elif kind == "nukes":
-            core.jobs.submit("nuke-import", _("Read nuke history from %(name)s", name=dump.name),
-                             lambda job: core.import_nuke_dump(dump, job), args={"path": str(dump)})
-        elif kind == "nzedb":
-            core.jobs.submit("nzedb-import", _("Add pres and exact times from %(name)s", name=dump.name),
-                             lambda job: core.import_nzedb(dump, job), args={"path": str(dump)})
-        elif kind == "oldpre":
-            core.jobs.submit("oldpre-import", _("Fill gaps from %(name)s", name=dump.name),
-                             lambda job: core.import_old_pres(dump, job), args={"path": str(dump)})
-        else:
-            core.jobs.submit("nfo-import", _("Read genres from %(name)s", name=dump.name), lambda job: core.import_nfo_dump(dump, job),
-                             args={"path": str(dump)})
+    def start_dump_import(request: Request, message: str, kind: str, dump: Path) -> None:
+        name = dump.name
+        job_kind, title, read = {
+            "predb": ("predb-import", _("Import %(name)s", name=name), core.import_predb_dump),
+            "files": ("files-import", _("Read file lists from %(name)s", name=name), core.import_files_dump),
+            "nukes": ("nuke-import", _("Read nuke history from %(name)s", name=name), core.import_nuke_dump),
+            "nzedb": ("nzedb-import", _("Add pres and exact times from %(name)s", name=name), core.import_nzedb),
+            "oldpre": ("oldpre-import", _("Fill gaps from %(name)s", name=name), core.import_old_pres),
+        }.get(kind, ("nfo-import", _("Read genres from %(name)s", name=name), core.import_nfo_dump))
+        start(request, message, job_kind, title, lambda job: read(dump, job), args={"path": str(dump)})
 
     @app.post("/predb/import")
     def predb_import(request: Request, kind: str = Form(...), path: str = Form(...)):
@@ -1281,8 +1275,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         if not dump.is_file():
             flash(request, _("File not found inside the container: %(path)s", path=dump), "error")
             return back(request)
-        start_dump_import(kind, dump)
-        flash(request, _("Import started. Large dumps take a while; progress is shown in the sidebar."))
+        start_dump_import(request, _("Import started. Large dumps take a while; progress is shown in the sidebar."), kind, dump)
         return back(request)
 
     DUMP_UPLOAD_MAX = 1024 ** 3  # the pre list (about 400 MB) and the file lists fit; the NFO packs go via the folder
@@ -1333,11 +1326,10 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except OSError as exc:
             flash(request, _("%(name)s could not be saved: %(exc)s", name=name, exc=exc), "error")
             return done()
-        start_dump_import(kind, target)
         label = {"predb": _("pre list"), "nfo": _("NFO pack"), "files": _("file lists"), "nukes": _("nuke history"),
                  "oldpre": _("older pre list"), "nzedb": _("nZEDb lists")}[kind]
-        flash(request, _("%(name)s is saved and recognised as the %(label)s; its import has started.",
-                         name=name, label=label))
+        start_dump_import(request, _("%(name)s is saved and recognised as the %(label)s; its import has started.",
+                                     name=name, label=label), kind, target)
         return done()
 
     # -- activity ------------------------------------------------------------------------
@@ -1430,18 +1422,17 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             raise HTTPException(404)
         return FileResponse(path, media_type="application/zip", filename=name)
 
-    def start_predb_restore(path: Path) -> None:
-        core.jobs.submit("predb-restore", _("Restore the PreDB from %(name)s", name=path.name),
-                         lambda job: core.restore_predb_backup(path, job), key=path.name)
+    def start_predb_restore(request: Request, message: str, path: Path) -> None:
+        start(request, message, "predb-restore", _("Restore the PreDB from %(name)s", name=path.name),
+              lambda job: core.restore_predb_backup(path, job), key=path.name)
 
     @app.post("/predb-backups/{name}/restore")
     def predb_backup_restore(request: Request, name: str):
         path = core.predb_backup_path(name)
         if path is None:
             raise HTTPException(404)
-        start_predb_restore(path)
-        flash(request, _("Restoring the PreDB from %(name)s. Its pres are added to yours; nothing is removed.",
-                         name=name))
+        start_predb_restore(request, _("Restoring the PreDB from %(name)s. Its pres are added to yours; nothing is removed.",
+                                       name=name), path)
         return back(request)
 
     @app.post("/predb-backups/upload")
@@ -1477,8 +1468,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         except OSError as exc:
             flash(request, _("The backup could not be saved: %(exc)s", exc=exc), "error")
             return done()
-        start_predb_restore(target)
-        flash(request, _("Saved as %(name)s. Its pres are being added to your PreDB.", name=target.name))
+        start_predb_restore(request, _("Saved as %(name)s. Its pres are being added to your PreDB.", name=target.name), target)
         return done()
 
     @app.post("/settings")
