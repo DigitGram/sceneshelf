@@ -19,7 +19,7 @@
       <span class="spacer"></span>{% if not report.problem %}<b>{{ pct|num }}%</b>{% endif %}</div>
     {% if report.problem %}<div class="flash error small" style="margin:8px 0 10px">{{ icon('alert') }} {{ report.problem }}</div>{% else %}
     <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin:8px 0"><span style="width:{{ pct }}%"></span></div>
-    <p class="small muted" style="margin:0 0 10px">{% trans owned=report.owned|num, total=report.total|num, missing=report.missing|length|num %}You own {{ owned }} of {{ total }}; <b>{{ missing }} are missing</b>.{% endtrans %}
+    <p class="small muted" style="margin:0 0 10px">{% trans owned=report.owned|num, total=report.total|num, missing=report.missing|num %}You own {{ owned }} of {{ total }}; <b>{{ missing }} are missing</b>.{% endtrans %}
       {% if report.unknown_genre %}{% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}
       {% trans source={'off': _('off'), 'usenet': 'Usenet', 'slskd': 'Soulseek'}.get(report.rule.auto_grab, report.rule.auto_grab) %}Automatic download: {{ source }}.{% endtrans %}</p>{% endif %}
     <div class="row">

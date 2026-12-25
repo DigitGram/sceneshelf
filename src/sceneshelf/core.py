@@ -91,6 +91,7 @@ class SceneShelf:
         self._cover_lock = threading.Lock()
         self._counting_lock = threading.Lock()
         self._counting: set[str] = set()  # see kept()
+        self._recount_turn = threading.Lock()
         self._cover_queue: list[tuple[str, str]] = []
         self.started_at = time.time()
 
@@ -131,39 +132,40 @@ class SceneShelf:
         self.db.execute("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                         (f"_state.{key}", json.dumps(value)))
 
-    def kept(self, key: str, count: Callable[[], object]):
+    def kept(self, key: str, count: Callable[[], object], shape: object = KEPT_SHAPE):
         """What ``count`` finds in the PreDB, without a page waiting for it.
 
         Counting millions of pres takes seconds while the disk is cold. A big PreDB shows the last count,
         also after a restart, and renews it in the background once it is a minute old. It is counted at
         once while the PreDB is small, after it grew a lot, such as by an import, and after an update
-        that changed what is kept (KEPT_SHAPE).
+        that changed what is kept (KEPT_SHAPE). ``shape``: another JSON value that must be the same.
         """
         size = self.db.scalar("SELECT MAX(id) FROM pre") or 0
         last = self.state_get(f"kept.{key}") or {}
-        if (size < KEPT_FROM or last.get("shape") != KEPT_SHAPE
+        if (size < KEPT_FROM or last.get("shape") != shape
                 or abs(size - last.get("size", 0)) > size / 100):
-            return self._count_and_keep(key, count, size)
+            return self._count_and_keep(key, count, size, shape)
         if last["at"] < time.time() - 60:
             with self._counting_lock:
                 due = key not in self._counting
                 self._counting.add(key)
             if due:
-                threading.Thread(target=self._recount, args=(key, count, size), name="sceneshelf-count", daemon=True).start()
+                threading.Thread(target=self._recount, args=(key, count, size, shape), name="sceneshelf-count", daemon=True).start()
         return last["value"]
 
-    def _count_and_keep(self, key: str, count: Callable[[], object], size: int):
+    def _count_and_keep(self, key: str, count: Callable[[], object], size: int, shape: object):
         value = count()
         if size >= KEPT_FROM:
             try:
-                self.state_set(f"kept.{key}", {"at": time.time(), "size": size, "shape": KEPT_SHAPE, "value": value})
+                self.state_set(f"kept.{key}", {"at": time.time(), "size": size, "shape": shape, "value": value})
             except sqlite3.OperationalError:
                 pass  # a long import holds the database: the next page counts again
         return value
 
-    def _recount(self, key: str, count: Callable[[], object], size: int) -> None:
+    def _recount(self, key: str, count: Callable[[], object], size: int, shape: object) -> None:
         try:
-            self._count_and_keep(key, count, size)
+            with self._recount_turn:  # one after the other: a NAS has little memory and one disk
+                self._count_and_keep(key, count, size, shape)
         finally:
             self._counting.discard(key)
 
@@ -1130,6 +1132,16 @@ class SceneShelf:
     def report(self, rule_id: int) -> MissingReport | None:
         row = self.db.one("SELECT * FROM rules WHERE id=?", (rule_id,))
         return find_missing(self.db, Rule.from_row(row)) if row else None
+
+    def rule_numbers(self, rule: Rule) -> dict:
+        """How complete a watch rule is, for the pages that list all rules: kept, because comparing takes seconds."""
+        def count() -> dict:
+            report = find_missing(self.db, rule)
+            return {"owned": report.owned, "total": report.total, "missing": len(report.missing),
+                    "unknown_genre": report.unknown_genre, "coverage": report.coverage}
+        shape = [KEPT_SHAPE, rule.genre, rule.match_mode, rule.sections, rule.date_from, rule.date_to, rule.exclude,
+                 rule.include_nuked, rule.skip_dupes]
+        return {"rule": rule, "problem": rule.problem(), **self.kept(f"rule.{rule.id}", count, shape)}
 
     def refresh_missing(self, job: Job) -> str:
         self.nfodbru_for_rules(job)  # only fills the PreDB, so it needs no library

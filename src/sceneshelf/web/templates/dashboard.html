@@ -41,7 +41,7 @@
         {% if not report.problem %}<span class="small muted">{% trans owned=report.owned|num, total=report.total|num %}{{ owned }} of {{ total }} ({{ pct }}%){% endtrans %}</span>{% endif %}</div>
       {% if report.problem %}<div class="flash error small" style="margin:6px 0 0">{{ icon('alert') }} {{ report.problem }}</div>{% else %}
       <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin-top:6px"><span style="width:{{ pct }}%"></span></div>
-      <div class="small muted" style="margin-top:4px">{% trans missing=report.missing|length|num %}{{ missing }} missing.{% endtrans %}{% if report.unknown_genre %} {% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}</div>{% endif %}
+      <div class="small muted" style="margin-top:4px">{% trans missing=report.missing|num %}{{ missing }} missing.{% endtrans %}{% if report.unknown_genre %} {% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}</div>{% endif %}
     </div>
     {% else %}
     <p class="empty">{% trans %}No watch rules yet. <a href="{{ base }}/missing">Create one</a> to find missing releases.{% endtrans %}</p>

@@ -512,11 +512,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         recent_jobs = core.db.query("SELECT * FROM jobs WHERE state NOT IN ('queued','running') ORDER BY id DESC LIMIT 6")
         attention = core.db.query("SELECT * FROM releases WHERE location='library' AND status IN ('attention','error') "
                                   "ORDER BY checked_at DESC LIMIT 8")
-        rules = []
-        for rule in core.rules():
-            if rule.enabled:
-                report = core.report(rule.id)
-                rules.append(report)
+        rules = [core.rule_numbers(rule) for rule in core.rules() if rule.enabled]
         s = core.settings
         return render(request, "dashboard.html", stats=core.stats(), events=events, recent_jobs=recent_jobs,
                       attention=attention, reports=rules, settings=s)
@@ -817,7 +813,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     # -- missing ----------------------------------------------------------------------
     @app.get("/missing", response_class=HTMLResponse)
     def missing(request: Request):
-        reports = [core.report(r.id) for r in core.rules()]
+        reports = [core.rule_numbers(rule) for rule in core.rules()]
         wanted = core.db.query("SELECT w.*, r.name AS rule FROM wanted w LEFT JOIN rules r ON r.id=w.rule_id "
                                "WHERE state NOT IN ('done','ignored') ORDER BY w.updated_at DESC LIMIT 200")
         s = core.settings
@@ -893,6 +889,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     @app.post("/rules/{rule_id}/delete")
     def rule_delete(request: Request, rule_id: int):
         core.db.execute("DELETE FROM rules WHERE id=?", (rule_id,))
+        core.db.execute("DELETE FROM settings WHERE key=?", (f"_state.kept.rule.{rule_id}",))
         flash(request, _("Watch rule deleted."))
         return RedirectResponse("/missing", status_code=303)
 

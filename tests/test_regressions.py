@@ -11,6 +11,7 @@ from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair
+from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
 from sceneshelf.settings import Env
@@ -242,6 +243,18 @@ def test_a_broken_rule_is_refused_and_a_stored_one_breaks_no_page(core, web, bad
                     row)
     for page in ("/", "/missing", "/missing/1", "/missing/1/export.txt"):
         assert web.get(page).status_code == 200
+
+
+def test_rule_numbers_are_kept_until_the_rule_changes(core, monkeypatch):
+    from sceneshelf import core as core_mod
+    monkeypatch.setattr(core_mod, "KEPT_FROM", 0)
+    counted = []
+    monkeypatch.setattr(core_mod, "find_missing", lambda db, rule: counted.append(rule.genre) or find_missing(db, rule))
+    rule = Rule(1, "r", "Pop", "contains", ["MP3"], None, None, [], False, True, "off", True)
+    assert core.rule_numbers(rule) == core.rule_numbers(rule)
+    rule.genre = "Rock"
+    core.rule_numbers(rule)
+    assert counted == ["Pop", "Rock"]
 
 
 # -- undo, repairs, findings --------------------------------------------------------------------

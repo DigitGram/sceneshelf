@@ -124,8 +124,9 @@ def find_missing(db: Database, rule: Rule) -> MissingReport:
             genre_clause = " AND " + any_of("(" + " AND ".join("genre LIKE ?" for _w in words) + ")"
                                             for words in spellings)
             genre_params = [f"%{w}%" for words in spellings for w in words]
-    rows = db.query(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
-                    f"{genre_clause} ORDER BY pretime", params + genre_params)
+    # Read row by row: a common genre has hundreds of thousands of pres.
+    rows = db.execute(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
+                      f"{genre_clause} ORDER BY pretime", params + genre_params)
 
     excludes = [re.compile(e[3:], re.I) if e.startswith("re:") else e.lower() for e in rule.exclude]
     exact, albums = owned_sets(db)
