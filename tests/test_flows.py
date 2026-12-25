@@ -11,6 +11,7 @@ from sceneshelf.library.health import HealthChecker
 from sceneshelf.library.safefs import SafeFS
 from sceneshelf.predb.missing import Rule, find_missing
 from sceneshelf.predb.store import PreStore
+from sceneshelf.scheduler import Scheduler
 from sceneshelf.scene import sfv, srr
 from sceneshelf.scene.names import music_section
 from sceneshelf.settings import SettingsStore
@@ -1727,3 +1728,21 @@ def test_predatabase_key_check(monkeypatch, sections, accepted):
     entries = [SimpleNamespace(section=s) for s in sections]
     monkeypatch.setattr(client, "search", lambda filters: (entries, None, len(entries)))
     assert client.validate_key()[0] is accepted
+
+
+def test_switching_the_watcher_off_drops_waiting_imports(tmp_path):
+    folder = tmp_path / "release"
+    folder.mkdir()
+    jobs = []
+    settings = SimpleNamespace(inbox_watch=False, inbox_paths=[str(tmp_path)], inbox_settle_seconds=0)
+    scheduler = Scheduler(SimpleNamespace(settings=settings,
+                                          jobs=SimpleNamespace(submit=lambda *a, **k: jobs.append(a))))
+    scheduler.notice(folder)
+    scheduler._flush_inbox()
+    assert not jobs
+    settings.inbox_watch = True
+    scheduler._flush_inbox()
+    assert not jobs  # the folder was forgotten, not just held back
+    scheduler.notice(folder)
+    scheduler._flush_inbox()
+    assert len(jobs) == 1

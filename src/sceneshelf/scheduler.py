@@ -112,7 +112,11 @@ class Scheduler:
     def _flush_inbox(self) -> None:
         settle = self.app.settings.inbox_settle_seconds
         now = time.monotonic()
+        s = self.app.settings
+        roots = {Path(p) for p in s.inbox_paths} if s.inbox_watch else set()
         with self._lock:
+            for folder in [f for f in self._pending if f.parent not in roots]:
+                del self._pending[folder]  # watching was switched off, or this inbox removed
             ready = [f for f, t in self._pending.items() if now - t >= settle]
             for folder in ready:
                 del self._pending[folder]
