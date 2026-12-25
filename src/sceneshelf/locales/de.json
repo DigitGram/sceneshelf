@@ -1860,6 +1860,7 @@
   "the library folder is missing or empty": "der Bibliotheksordner fehlt oder ist leer",
   "you have hidden its findings": "du hast die Befunde ausgeblendet",
   "the damaged library copy was replaced; it is in the trash folder (undo: batch %(batch)s)": "das beschädigte Release in der Bibliothek wurde ersetzt; es liegt im Papierkorb (rückgängig: Lauf %(batch)s)",
+  "repair failed: %(exc)s": "Reparatur fehlgeschlagen: %(exc)s",
   "the damaged library copy was not replaced: %(exc)s": "das beschädigte Release in der Bibliothek wurde nicht ersetzt: %(exc)s",
   "“%(pattern)s” is not a valid regular expression: %(exc)s": "„%(pattern)s“ ist kein gültiger regulärer Ausdruck: %(exc)s",
   "a date is not valid; write it like 2023-06-30": "ein Datum ist ungültig; schreib es wie 2023-06-30",

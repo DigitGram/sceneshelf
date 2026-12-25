@@ -370,6 +370,29 @@ def test_undo_goes_on_when_the_torrent_client_is_down(db, tmp_path):
     assert (tmp_path / "music" / NAME / "01-a.mp3").exists()
 
 
+def test_repair_all_goes_on_after_an_unreadable_release(core, tmp_path, monkeypatch):
+    use_srrdb(core, GOOD)
+    for name in (NAME, OTHER):
+        put(tmp_path / "music" / name, {"01-eiskalt.mp3": MP3})
+    core.scan()
+    for row in core.db.query("SELECT id FROM releases"):
+        core.db.execute("INSERT INTO findings(release_id, filename, kind, action, detail) VALUES(?,'x.nfo','missing','replace','')",
+                        (row["id"],))
+    seen, real = [], core.check_release
+
+    def check(rid, **kwargs):
+        seen.append(rid)
+        if len(seen) == 1:
+            raise PermissionError("denied")
+        return real(rid, **kwargs)
+    monkeypatch.setattr(core, "check_release", check)
+
+    class Job:
+        progress = staticmethod(lambda *a: None)
+    core.repair_all(Job)
+    assert len(seen) == 2
+
+
 def test_a_hidden_finding_stays_hidden(core, tmp_path):
     use_srrdb(core, {**GOOD, "00-Cover.nfo": NFO + b"x"})
     core.srrdb().download_file = core.srrdb().download_srr = lambda *a: (_ for _ in ()).throw(FileNotFoundError())

@@ -360,7 +360,12 @@ class SceneShelf:
         done = 0
         for index, release_id in enumerate(ids):
             job.progress(index / max(1, len(ids)), _("%(done)s of %(total)s", done=index + 1, total=len(ids)))
-            result = self.check_release(release_id, apply_repairs=True)
+            try:
+                result = self.check_release(release_id, apply_repairs=True)
+            except Exception as exc:  # one release that cannot be read must not stop the others
+                self.event("error", "health", _("repair failed: %(exc)s", exc=exc),
+                           self.db.scalar("SELECT name FROM releases WHERE id=?", (release_id,)))
+                continue
             done += bool(result and any(f.kind.startswith("repaired:") for f in result.findings))
         return _("%(done)s of %(total)s releases repaired", done=done, total=len(ids))
 
