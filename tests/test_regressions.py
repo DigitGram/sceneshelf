@@ -848,15 +848,18 @@ def with_cover(core) -> tuple[int, Path]:
     return core.db.scalar("SELECT id FROM releases"), folder / "00-front.jpg"
 
 
+def kept_preview(core) -> Path:
+    return next(core.env.thumb_dir.glob("*.jpg"))
+
+
 def test_a_cover_being_sent_stays_whole_when_it_is_made_again(core):
     """The browser got an empty cover, and kept it for a day."""
     release_id, cover = with_cover(core)
-    thumb = core.cover_thumb(release_id)
-    before = thumb.read_bytes()
-    with thumb.open("rb") as sending:
+    before = core.cover_thumb(release_id)
+    with kept_preview(core).open("rb") as sending:
         Image.new("RGB", (400, 400)).save(cover)
         os.utime(cover, (time.time() + 60,) * 2)
-        assert core.cover_thumb(release_id).read_bytes() != before
+        assert core.cover_thumb(release_id) != before
         assert sending.read() == before
 
 
@@ -865,7 +868,7 @@ def test_browsers_opening_the_cover_grid_at_once_all_get_covers(core, monkeypatc
     everyone, make = threading.Barrier(8), release_info.thumbnail
     monkeypatch.setattr(release_info, "thumbnail", lambda data: (everyone.wait(10), make(data))[1])
     with ThreadPoolExecutor(8) as browsers:
-        covers = list(browsers.map(lambda _: core.cover_thumb(release_id).read_bytes(), range(8)))
+        covers = list(browsers.map(lambda _: core.cover_thumb(release_id), range(8)))
     assert len(set(covers)) == 1 and covers[0].endswith(b"\xff\xd9")
 
 
@@ -882,17 +885,18 @@ def test_a_cut_cover_gets_a_preview_without_loosening_the_check(monkeypatch):
 def test_a_new_cover_with_an_old_date_gets_a_new_preview(core):
     """Unpackers keep the dates from the archive, so a new cover can look older than its preview."""
     release_id, cover = with_cover(core)
-    before = core.cover_thumb(release_id).read_bytes()
+    before = core.cover_thumb(release_id)
     Image.new("RGB", (400, 400)).save(cover)
     os.utime(cover, (1_000_000_000,) * 2)
-    after = core.cover_thumb(release_id).read_bytes()
-    assert after != before and core.cover_thumb(release_id).read_bytes() == after
+    after = core.cover_thumb(release_id)
+    assert after != before and core.cover_thumb(release_id) == after
 
 
 def test_an_empty_preview_left_by_a_crash_is_made_again(core):
     release_id, _cover = with_cover(core)
-    core.cover_thumb(release_id).write_bytes(b"")
-    assert core.cover_thumb(release_id).read_bytes()
+    core.cover_thumb(release_id)
+    kept_preview(core).write_bytes(b"")
+    assert core.cover_thumb(release_id)
 
 
 def test_a_preview_is_made_only_once(core, monkeypatch):
@@ -900,3 +904,10 @@ def test_a_preview_is_made_only_once(core, monkeypatch):
     core.cover_thumb(release_id)
     monkeypatch.setattr(release_info, "thumbnail", lambda data: pytest.fail("made again"))
     assert core.cover_thumb(release_id)
+
+
+def test_covers_show_even_when_no_preview_can_be_kept(core):
+    release_id, _cover = with_cover(core)
+    core.env.thumb_dir.parent.mkdir(parents=True, exist_ok=True)
+    core.env.thumb_dir.write_text("a file where the folder should be")
+    assert core.cover_thumb(release_id).startswith(b"\xff\xd8")

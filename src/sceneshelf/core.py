@@ -263,7 +263,7 @@ class SceneShelf:
         filename = f"{name}{'.sceneshelf.srr' if own else '.srr'}"
         return next((d / filename for d in self.srr_dirs() if (d / filename).is_file()), None)
 
-    def cover_thumb(self, release_id: int) -> Path | None:
+    def cover_thumb(self, release_id: int) -> bytes | None:
         """A small cached copy of a release's cover for the library grid; made on first view, renewed when
         the cover changes. One file per release name, so the cache never grows beyond the library."""
         row = self.db.one("SELECT name, path FROM releases WHERE id=?", (release_id,))
@@ -275,14 +275,16 @@ class SceneShelf:
         try:
             changed = cover.stat().st_ctime_ns  # not mtime: unpackers set that to the date in the archive
             if target.is_file() and target.stat().st_mtime_ns == changed:
-                return target
+                return target.read_bytes()
             data = release_info.thumbnail(cover.read_bytes())
         except OSError:
             return None
-        if data is None:
-            return None
-        self._cache_picture(target, data, changed)
-        return target
+        if data:
+            try:
+                self._cache_picture(target, data, changed)
+            except OSError as exc:  # a full disk, say: the cover still shows, it is just made again next time
+                log.warning("cover preview not kept: %s", exc)
+        return data
 
     def _cache_picture(self, target: Path, data: bytes, mtime_ns: int | None = None) -> None:
         """Swap a picture in complete: another browser may be loading the old one, or making the same one."""

@@ -1173,7 +1173,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         thumb = core.cover_thumb(release_id)
         if thumb is None:
             raise HTTPException(404)
-        return FileResponse(thumb, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+        return Response(thumb, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.get("/release/{release_id}/artist", response_class=HTMLResponse)
     def release_artist(request: Request, release_id: int):
