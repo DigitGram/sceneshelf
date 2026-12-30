@@ -2,8 +2,8 @@
 
 Templates use ``{tokens}``; the first library path is the root. Example::
 
-    {genre}/{year}/{month}/{release}        ->  Black Metal/2023/06/Some-Release-2023-GRP
-    {year}/{month}/{day}/{genre}/{release}  ->  2023/06/08/Black Metal/Some-Release-2023-GRP
+    {genre}/{year}/{month}/{release}        ->  Hard Rock/2023/06/Some-Release-2023-GRP
+    {year}/{month}/{day}/{genre}/{release}  ->  2023/06/08/Hard Rock/Some-Release-2023-GRP
 
 Tokens: release, artist, title, group, year, month, day, date, genre (main genre
 from the ID3 list, folder-safe), genre_full (exact genre), family (Metal, Rock, ...),
@@ -25,7 +25,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zoneinfo import ZoneInfo
 
 from ..i18n import _
@@ -222,7 +222,9 @@ class Mover:
                 torrent = self.client.find(str(src)) if self.client else None
                 if torrent is None:
                     raise TransferError(_("torrent client does not know this folder"))
-                if torrent.name != dst.name:
+                content = PurePosixPath(torrent.content_path)
+                # The client moves what lies in its save path: that must be exactly this folder.
+                if content.name != dst.name or content.parent != PurePosixPath(torrent.save_path):
                     raise TransferError(_("torrent name differs from the folder name; cannot move via client"))
                 self.client.move(torrent, str(dst.parent))
                 self._journal(batch, op, src, dst)  # the client has it: Undo must work even while it moves
@@ -244,14 +246,14 @@ class Mover:
     def _choose(self, mode: str, src: Path, dst: Path, from_inbox: bool) -> str:
         if not from_inbox:
             # Reorganising the library: a plain rename, unless the client still seeds it.
-            if self.client and self.client.find(str(src)):
+            if self.client and self.client.seeds(str(src)):
                 return "client"
             return "move"
         if mode != "auto":
             return mode
         if self.fs.probe_hardlink(src.parent, dst.parent):
             return "hardlink"
-        if self.client and self.client.find(str(src)):
+        if self.client and self.client.seeds(str(src)):
             return "client"
         return "copy"  # never break seeding silently
 
@@ -292,7 +294,7 @@ class Mover:
                         self.fs.to_trash(dst)
                 self.db.execute("UPDATE journal SET undone=1 WHERE id=?", (row["id"],))
                 self.fs.remove_empty_dirs(dst.parent)
-            except (OSError, TransferError, SafetyError) as exc:
+            except Exception as exc:  # also a torrent client that does not answer: the other rows still go back
                 problems.append(f"{dst.name}: {exc}")
         return problems
 

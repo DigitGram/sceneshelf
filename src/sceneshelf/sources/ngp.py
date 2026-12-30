@@ -47,7 +47,7 @@ class Entry:
 
 
 def clean_genre(value: str | None) -> str | None:
-    """NGP.re writes ID3 genres with a slash for the space: "Black/Metal", "Rock/Roll"."""
+    """NGP.re writes ID3 genres with a slash for the space: "Hard/Rock", "Rock/Roll"."""
     if not value or "/" not in value:
         return value or None
     for candidate in (value.replace("/", " "), value.replace("/", " & ")):

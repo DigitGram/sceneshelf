@@ -89,9 +89,14 @@ class Srrdb:
             response = self._http.get(f"{API}/details/{quote(name)}")
         except httpx.HTTPError as exc:
             raise SrrdbUnavailable(str(exc)) from exc
-        if response.status_code >= 500:
-            raise SrrdbUnavailable(f"HTTP {response.status_code}")
-        payload = response.json() if response.content.strip().startswith(b"{") else {}
+        payload = {}
+        if response.status_code != 404:  # srrdb answers [] with status 200 for a release it does not have
+            if response.status_code != 200:
+                raise SrrdbUnavailable(f"HTTP {response.status_code}")
+            try:
+                payload = response.json() or {}
+            except ValueError as exc:  # an error page: no answer, so nothing to remember
+                raise SrrdbUnavailable(_("srrdb sent no proper answer")) from exc
         found = bool(payload.get("name") and payload.get("files"))
         self.db.execute(
             "INSERT INTO srrdb_cache(name, found, payload, fetched_at) VALUES(?,?,?,?) "
@@ -170,11 +175,14 @@ class Srrdb:
     def _ensure_login(self) -> None:
         if self._logged_in or not (self.username and self.password):
             return
-        response = self._http.post(
-            f"{SITE}/account/login",
-            data={"username": self.username, "password": self.password, "login": "Login"},
-            headers={"Referer": SITE + "/"},
-        )
+        try:
+            response = self._http.post(
+                f"{SITE}/account/login",
+                data={"username": self.username, "password": self.password, "login": "Login"},
+                headers={"Referer": SITE + "/"},
+            )
+        except httpx.HTTPError as exc:
+            raise SrrdbUnavailable(str(exc)) from exc
         self._logged_in = f"{self.username} - " in response.text or "logged-in-links" in response.text
         if not self._logged_in:
             raise PermissionError(_("srrdb login failed: check user name and password"))

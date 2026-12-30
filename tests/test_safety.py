@@ -116,7 +116,7 @@ def make_release(parent: Path, name: str, tracks: int = 3) -> Path:
     folder.mkdir(parents=True)
     for n in range(1, tracks + 1):
         (folder / f"{n:02d}-track.mp3").write_bytes(os.urandom(2048) + name.encode())
-    (folder / f"00-{name.lower()}.nfo").write_bytes(b"Genre: Black Metal\r\n")
+    (folder / f"00-{name.lower()}.nfo").write_bytes(b"Genre: Hard Rock\r\n")
     (folder / f"00-{name.lower()}.sfv").write_bytes(b"; sfv\r\n")
     return folder
 
@@ -142,7 +142,7 @@ def lib(tmp_path):
     data = tmp_path / "data"
     music, downloads = data / "music", data / "downloads"
     for i in range(6):
-        make_release(music / "Black Metal" / "2016" / f"{i + 1:02d}", f"Artist{i}-Album{i}-WEB-2016-GRP")
+        make_release(music / "Hard Rock" / "2016" / f"{i + 1:02d}", f"Artist{i}-Album{i}-WEB-2016-GRP")
     downloads.mkdir(parents=True)
     return music, downloads
 
@@ -273,25 +273,25 @@ def test_a_new_empty_library_is_usable_but_a_vanished_one_is_not(tmp_path, db):
     music.mkdir()
     assert scanner.root_available(str(music), db)  # first start: nothing there yet, nothing known
     assert not scanner.root_available(str(tmp_path / "nowhere"), db)  # missing folder
-    make_release(music / "Black Metal", "Band-Record-WEB-2017-GRP")
+    make_release(music / "Hard Rock", "Band-Record-WEB-2017-GRP")
     scanner.sync(db, [str(music)])
-    (music / "Black Metal").rename(tmp_path / "away")  # the share is unmounted: empty, but releases were there
+    (music / "Hard Rock").rename(tmp_path / "away")  # the share is unmounted: empty, but releases were there
     assert not scanner.root_available(str(music), db)
 
 
 def test_mass_disappearance_is_held(lib, tmp_path, db):
     music, _ = lib
     for i in range(40):
-        make_release(music / "Doom Metal", f"Band{i}-Record{i}-WEB-2017-GRP")
+        make_release(music / "Punk Rock", f"Band{i}-Record{i}-WEB-2017-GRP")
     scanner.sync(db, [str(music)])
-    (music / "Doom Metal").rename(tmp_path / "moved-away")
+    (music / "Punk Rock").rename(tmp_path / "moved-away")
     result = scanner.sync(db, [str(music)])
     assert result["held"] == 40 and result["gone"] == 0
 
 
 def test_stray_audio_never_turns_a_genre_folder_into_a_release(lib, db):
     music, _ = lib
-    year = music / "Black Metal" / "2016"
+    year = music / "Hard Rock" / "2016"
     (year / "stray.mp3").write_bytes(b"x")
     found = {p.path.name for p in scanner.walk(music)}
     assert "2016" not in found and len(found) == 6
@@ -320,7 +320,7 @@ def test_sorting_keeps_folders_without_a_scene_name(tmp_path, lib):
 
 def test_template_cannot_escape_the_library(tmp_path):
     plan = organize.plan_for(tmp_path / "music", tmp_path / "music" / "A-B-WEB-2016-GRP", "../../{release}",
-                             "_U/{release}", "Black Metal", 1460000000, "UTC", "_U", "-")
+                             "_U/{release}", "Hard Rock", 1460000000, "UTC", "_U", "-")
     assert not plan.changes
 
 
@@ -494,7 +494,7 @@ def test_srs_without_fpcalc_has_no_fingerprint(tmp_path, monkeypatch):
 def test_a_crash_while_hardlinking_leaves_no_half_release(tmp_path):
     lib, inbox = tmp_path / "music", tmp_path / "downloads"
     src = make_release(inbox, "Band-Record-WEB-2017-GRP")
-    dst = lib / "Black Metal" / "2017" / "01" / src.name
+    dst = lib / "Hard Rock" / "2017" / "01" / src.name
     fs = SafeFS([str(lib)], [str(inbox)])
     # what a crash in the middle leaves behind: a hidden, unfinished folder
     stage = fs.staging(dst)

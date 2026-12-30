@@ -114,9 +114,6 @@ class HealthChecker:
     def has_own_srr(self, name: str) -> bool:
         return any((d / f"{name}.sceneshelf.srr").is_file() for d in self.srr_dirs)
 
-    def cached_srr(self, name: str, folder: Path, include_own: bool = False) -> srr.Srr | None:
-        return self._find_srr(name, folder, include_own)[0]
-
     def _find_srr(self, name: str, folder: Path, include_own: bool) -> tuple[srr.Srr | None, bool]:
         """An SRR for the release: srrdb's (in the folder or cached), or SceneShelf's own.
 
@@ -185,51 +182,12 @@ class HealthChecker:
                     if not f.name.lower().endswith((".srs", ".srr"))} if details else {}
 
         # Reference: name -> (size or None, CRC or None)
-        reference: dict[str, tuple[int | None, str | None]] = {}
-        source = "none"
         if details:
             source = "srrdb"
             # .srs/.srr entries are SRR contents, never files of the release folder.
-            reference = {f.name.lower(): (f.size, f.crc) for f in details.files
-                         if not f.name.lower().endswith((".srs", ".srr"))}
-        elif srr_obj and not cached_is_own:
-            source = "srr"
-            reference = self._srr_reference(srr_obj)
-        elif listed := (self.file_list(name) if self.file_list else []):
-            # Every released file with its exact size, as listed at pre time. The CRCs come from
-            # the release's own SFV (audio) and SceneShelf's own SRR (small files of the same size).
-            source = "files"
-            # A file listed without its folder (CD1/...) is matched by name, when that name is unique here.
-            by_base: dict[str, list[str]] = {}
-            for key in local:
-                by_base.setdefault(key.rsplit("/", 1)[-1], []).append(key)
-            for fname, size in listed:
-                key = fname.lower()
-                if key not in local and "/" not in key and len(by_base.get(key, [])) == 1:
-                    key = by_base[key][0]
-                reference[key] = (size, None)
-            known: dict[str, tuple[int | None, str | None]] = {}
-            if srr_obj:
-                known.update(self._srr_reference(srr_obj))
-            for key, path in local.items():
-                if key.endswith(".sfv"):
-                    prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
-                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
-                        known.setdefault((prefix + fname).lower(), (None, crc))
-            for key, (size, _unused) in reference.items():
-                ref_size, crc = known.get(key, (None, None))
-                if crc and ref_size in (None, size):
-                    reference[key] = (size, crc)
-        elif srr_obj:
-            source = "srr"
-            reference = self._srr_reference(srr_obj)
+            reference = {key: (f.size, f.crc) for key, f in official.items()}
         else:
-            for key, path in local.items():
-                if key.endswith(".sfv"):
-                    source = "sfv"
-                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
-                        prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
-                        reference[(prefix + fname).lower()] = (None, crc)
+            source, reference = self._own_reference(name, local, srr_obj, cached_is_own)
 
         # A sub-folder the reference lists files in belongs to the release after all.
         listed_dirs = {k.split("/", 1)[0] for k in reference if "/" in k}
@@ -443,6 +401,66 @@ class HealthChecker:
                 and not any(f.action in ISSUE_ACTIONS for f in findings)):
             srr_data, origin = self.build_srr(folder, local, name), "own"
 
+        # Everything above compares names in lower case. What it reports carries the real spelling: the
+        # file's own, or the reference's for a missing one, so a repair or upload finds the right file.
+        spelled = {item.name.lower(): item.name for item in srr_obj.stored} if srr_obj else {}
+        spelled |= {key: f.name for key, f in official.items()}
+        spelled |= {key: path.relative_to(folder).as_posix() for key, path in local_all.items()}
+        for finding in findings:
+            finding.filename = spelled.get(finding.filename, finding.filename)
+
+        status, detail = self._verdict(source, cached_is_own, reference, findings, srrdb_error)
+        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched, right)
+
+    def _own_reference(self, name: str, local: dict[str, Path], srr_obj: srr.Srr | None,
+                       is_own: bool) -> tuple[str, dict[str, tuple[int | None, str | None]]]:
+        """What to compare a release with that srrdb does not have: (source, name -> (size or None, CRC or None))."""
+        reference: dict[str, tuple[int | None, str | None]] = {}
+        source = "none"
+        if srr_obj and not is_own:
+            source = "srr"
+            reference = self._srr_reference(srr_obj)
+        elif listed := (self.file_list(name) if self.file_list else []):
+            # Every released file with its exact size, as listed at pre time. The CRCs come from
+            # the release's own SFV (audio) and SceneShelf's own SRR (small files of the same size).
+            source = "files"
+            # A file listed without its folder (CD1/...) is matched by name, when that name is unique here.
+            by_base: dict[str, list[str]] = {}
+            for key in local:
+                by_base.setdefault(key.rsplit("/", 1)[-1], []).append(key)
+            for fname, size in listed:
+                key = fname.lower()
+                if key not in local and "/" not in key and len(by_base.get(key, [])) == 1:
+                    key = by_base[key][0]
+                reference[key] = (size, None)
+            known: dict[str, tuple[int | None, str | None]] = {}
+            if srr_obj:
+                known.update(self._srr_reference(srr_obj))
+            for key, path in local.items():
+                if key.endswith(".sfv"):
+                    prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
+                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
+                        known.setdefault((prefix + fname).lower(), (None, crc))
+            for key, (size, _unused) in reference.items():
+                ref_size, crc = known.get(key, (None, None))
+                if crc and ref_size in (None, size):
+                    reference[key] = (size, crc)
+        elif srr_obj:
+            source = "srr"
+            reference = self._srr_reference(srr_obj)
+        else:
+            for key, path in local.items():
+                if key.endswith(".sfv"):
+                    source = "sfv"
+                    for fname, crc in sfv.parse_bytes(path.read_bytes()).items():
+                        prefix = key.rsplit("/", 1)[0] + "/" if "/" in key else ""
+                        reference[(prefix + fname).lower()] = (None, crc)
+        return source, reference
+
+    @staticmethod
+    def _verdict(source: str, cached_is_own: bool, reference: dict, findings: list[Finding],
+                 srrdb_error: str) -> tuple[str, str]:
+        """Status and detail of a finished check."""
         issues = [f for f in findings if f.action in ISSUE_ACTIONS]
         if issues:
             status = "attention"
@@ -461,7 +479,7 @@ class HealthChecker:
             status, detail = "unverified", _("SFV checks out; release not on srrdb") + (f" ({srrdb_error})" if srrdb_error else "")
         else:
             status, detail = "unverified", _("no SFV and no srrdb entry")
-        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched, right)
+        return status, detail
 
     @staticmethod
     def _srrdb_lacks(key: str, path: Path, reference: dict, release: str,
@@ -493,14 +511,17 @@ class HealthChecker:
     def _standalone(self, key: str, path: Path, local: dict[str, Path]) -> list[Finding]:
         """Checks that need no reference at all."""
         ext = os.path.splitext(key)[1]
+        if ext not in {".jpg", ".jpeg", ".nfo", ".txt", ".m3u", ".m3u8"}:
+            return []  # a track or a video of some GB is not read into memory for nothing
         data = path.read_bytes()
         if ext in {".jpg", ".jpeg"}:
             result = jpeg.check(data)
             if not result.ok:
                 return [Finding(key, f"jpeg_{result.status}", "review", result.detail)]
-        elif ext in {".nfo", ".txt"} and b"\x00" * 64 in data:
-            return [Finding(key, "zero_filled", "review", _("contains zero-filled blocks"))]
-        elif ext in {".m3u", ".m3u8"}:
+        elif ext in {".nfo", ".txt"}:
+            if b"\x00" * 64 in data:
+                return [Finding(key, "zero_filled", "review", _("contains zero-filled blocks"))]
+        else:
             missing = [e for e in m3u.entries(data) if e not in local]
             if missing:
                 return [Finding(key, "playlist_broken", "info", _n("%(n)s playlist entry not found", "%(n)s playlist entries not found",

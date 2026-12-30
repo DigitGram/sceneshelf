@@ -23,7 +23,6 @@ log = logging.getLogger(__name__)
 class Scheduler:
     def __init__(self, app: SceneShelf):
         self.app = app
-        self._stop = threading.Event()
         self._pending: dict[Path, float] = {}  # inbox folder -> last change (monotonic)
         self._lock = threading.Lock()
 
@@ -31,9 +30,6 @@ class Scheduler:
         threading.Thread(target=self._timer_loop, name="sceneshelf-timer", daemon=True).start()
         threading.Thread(target=self._watch_loop, name="sceneshelf-watch", daemon=True).start()
         threading.Thread(target=self._live_loop, name="sceneshelf-live", daemon=True).start()
-
-    def stop(self) -> None:
-        self._stop.set()
 
     # -- timers ------------------------------------------------------------------
     def _due(self, key: str, hours: int) -> bool:
@@ -47,24 +43,24 @@ class Scheduler:
 
     def _timer_loop(self) -> None:
         time.sleep(15)  # let the web server come up first
-        while not self._stop.is_set():
+        while True:
             try:
                 self.tick()
             except Exception:
                 log.exception("scheduler tick failed")
-            self._stop.wait(60)
+            time.sleep(60)
 
     def _live_loop(self) -> None:
         """Every minute the newest pres, in a thread of its own so a slow answer delays nothing else."""
-        self._stop.wait(30)
-        while not self._stop.is_set():
-            s = self.app.settings
-            if s.predb_live and (s.ngp_key or s.predatabase_key):
-                try:
+        time.sleep(30)
+        while True:
+            try:
+                s = self.app.settings
+                if s.predb_live and (s.ngp_key or s.predatabase_key):
                     self.app.live_predb()
-                except Exception:
-                    log.exception("live PreDB round failed")
-            self._stop.wait(60)
+            except Exception:
+                log.exception("live PreDB round failed")
+            time.sleep(60)
 
     def tick(self) -> None:
         app, s = self.app, self.app.settings
@@ -137,31 +133,35 @@ class Scheduler:
         return None
 
     def _watch_loop(self) -> None:
+        while True:
+            try:
+                self._watch_inbox()
+            except Exception:  # the share went away, for example
+                log.exception("inbox watcher failed; retrying in 60 s")
+                time.sleep(60)
+
+    def _watch_inbox(self) -> None:
+        """Note every change in the inbox until its settings change."""
         from watchfiles import watch
 
-        while not self._stop.is_set():
-            s = self.app.settings
-            roots = [Path(p) for p in s.inbox_paths if Path(p).is_dir()]
-            if not s.inbox_watch or not roots:
-                self._stop.wait(30)
-                continue
-            # Existing folders that were never imported get picked up on start.
-            for root in roots:
-                for child in root.iterdir():
-                    if child.is_dir() and not self.app.db.one(
-                            "SELECT 1 FROM releases WHERE path=? AND status='imported'", (str(child),)):
-                        self.notice(child)
-            force = os.environ.get("SCENESHELF_FORCE_POLLING", "").lower() in ("1", "true", "yes")
-            try:
-                for changes in watch(*roots, stop_event=self._stop, force_polling=force or None,
-                                     poll_delay_ms=30000, rust_timeout=60000, yield_on_timeout=True):
-                    for _change, raw in changes:
-                        top = self._top_folder(Path(raw), roots)
-                        if top is not None:
-                            self.notice(top)
-                    current = self.app.settings
-                    if current.inbox_paths != s.inbox_paths or not current.inbox_watch:
-                        break  # settings changed: restart the watcher
-            except Exception:
-                log.exception("inbox watcher failed; retrying in 60 s")
-                self._stop.wait(60)
+        s = self.app.settings
+        roots = [Path(p) for p in s.inbox_paths if Path(p).is_dir()]
+        if not s.inbox_watch or not roots:
+            time.sleep(30)
+            return
+        # Existing folders that were never imported get picked up on start.
+        for root in roots:
+            for child in root.iterdir():
+                if child.is_dir() and not self.app.db.one(
+                        "SELECT 1 FROM releases WHERE path=? AND status='imported'", (str(child),)):
+                    self.notice(child)
+        force = os.environ.get("SCENESHELF_FORCE_POLLING", "").lower() in ("1", "true", "yes")
+        for changes in watch(*roots, force_polling=force or None, poll_delay_ms=30000, rust_timeout=60000,
+                             yield_on_timeout=True):
+            for _change, raw in changes:
+                top = self._top_folder(Path(raw), roots)
+                if top is not None:
+                    self.notice(top)
+            current = self.app.settings
+            if current.inbox_paths != s.inbox_paths or not current.inbox_watch:
+                return

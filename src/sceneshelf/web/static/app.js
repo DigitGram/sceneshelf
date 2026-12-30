@@ -252,8 +252,10 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
 })();
 
 
-// Tooltips: any element with data-tip. Shown on hover and keyboard focus, read out by screen readers.
+// Tooltips: any element with data-tip, and icon buttons, which show their aria-label. Shown on hover and
+// keyboard focus, read out by screen readers.
 (() => {
+  const TIPS = "[data-tip], .btn[aria-label], .icon-btn[aria-label], .info-btn[aria-label]";
   const tip = document.createElement("div");
   tip.className = "tooltip";
   tip.setAttribute("role", "tooltip");
@@ -270,7 +272,7 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
     if (!el.matches("a, button, input, select, textarea, [tabindex]")) el.tabIndex = 0;
   });
   const show = (el) => {
-    tip.textContent = el.dataset.tip;
+    tip.textContent = el.dataset.tip || el.getAttribute("aria-label");
     tip.hidden = false;
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
     let left = r.left + r.width / 2 - t.width / 2;
@@ -280,10 +282,11 @@ document.querySelectorAll("[data-pills]").forEach((box) => {
     tip.style.top = `${above > 8 ? above : r.bottom + 8}px`;
   };
   const hide = () => { tip.hidden = true; };
-  document.addEventListener("mouseover", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
-  document.addEventListener("mouseout", (e) => { if (e.target.closest("[data-tip]")) hide(); });
-  document.addEventListener("focusin", (e) => { const el = e.target.closest("[data-tip]"); if (el) show(el); });
+  document.addEventListener("mouseover", (e) => { const el = e.target.closest(TIPS); if (el) show(el); });
+  document.addEventListener("mouseout", (e) => { if (e.target.closest(TIPS)) hide(); });
+  document.addEventListener("focusin", (e) => { const el = e.target.closest(TIPS); if (el) show(el); });
   document.addEventListener("focusout", hide);
+  document.addEventListener("click", (e) => { if (e.target.closest("button")) hide(); });  // it may close what it is in
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   window.addEventListener("scroll", hide, true);
 })();
@@ -502,7 +505,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   const picked = document.getElementById("genre-picked"), apply = document.getElementById("genre-ok");
   const key = (genre) => genre.toLowerCase().replace(/[\s.\-_]/g, "");  // as genres.spelling_key()
   const split = (text) => text.split(",").map((part) => part.trim()).filter(Boolean);
-  // As genres.matches(): "Metal" also finds "Black Metal", so ticking it ticks that one as well.
+  // As genres.matches(): "Rock" also finds "Hard Rock", so ticking it ticks that one as well.
   const words = (genre) => new Set(genre.toLowerCase().replace("dance hall", "dancehall").split(/[^a-z0-9&]+/).filter(Boolean));
   const finds = (a, b) => key(a) === key(b)
     || (!exact && (words(b).has(key(a)) || [...words(a)].every((word) => words(b).has(word))));
@@ -522,7 +525,7 @@ document.querySelectorAll("[data-when]").forEach((box) => {
   }
 
   function remove(genres) {
-    // Without "Black Metal", "Metal" has to go too: the other genres it found stay, each on its own.
+    // Without "Hard Rock", "Rock" has to go too: the other genres it found stay, each on its own.
     const gone = (genre) => genres.some((one) => key(one) === key(genre));
     const before = boxes().map((box) => box.value).filter((genre) => isOn(genre) && !gone(genre));
     [...chosen].forEach(([id, one]) => { if (genres.some((genre) => finds(one, genre))) chosen.delete(id); });

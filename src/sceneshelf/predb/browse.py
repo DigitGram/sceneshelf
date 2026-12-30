@@ -85,7 +85,7 @@ def fts_query(text: str) -> str:
 @dataclass
 class Filters:
     q: str = ""
-    genre: str = ""  # one genre or several, split by commas: "House, Black Metal"
+    genre: str = ""  # one genre or several, split by commas: "House, Hard Rock"
     no_genre: str = ""  # "1": only releases whose genre is still unknown
     section: str = ""  # "MP3" includes MP3-WEB etc.; "MP3-WEB" is exact; "MUSIC" is all but audiobooks
     group: str = ""

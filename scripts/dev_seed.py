@@ -27,10 +27,10 @@ from sceneshelf.scene import sfv  # noqa: E402
 
 DEV = ROOT / "dev"
 DEV_USER, DEV_PASSWORD = "dev", "dev-password-123"  # test account of the throw-away dev setup
-GENRES = ["Black Metal", "Atmospheric Black Metal", "Raw Black Metal", "Black/Death Metal", "Death Metal",
-          "Doom Metal", "Melodic Black Metal", "Thrash Metal", "Depressive Black Metal", "Techno", "Pop"]
-WORDS = ["Frost", "Grab", "Nebel", "Wald", "Nacht", "Eis", "Asche", "Sturm", "Schatten", "Dunkel", "Mond", "Kalt",
-         "Tod", "Wolf", "Rabe", "Fels", "Hain", "Moor", "Gruft", "Stern"]
+GENRES = ["Hard Rock", "Melodic Hard Rock", "Classic Hard Rock", "Hard/Classic Rock", "Punk Rock",
+          "Blues Rock", "Pop", "Dance Pop", "Disco", "Techno", "House"]
+WORDS = ["Sommer", "Nacht", "Tanz", "Herz", "Mond", "Fluss", "Traum", "Stadt", "Licht", "Feuer", "Gold", "Stern",
+         "Regen", "Himmel", "Wind", "Morgen", "Insel", "Welle", "Sonne", "Garten"]
 
 
 def cover(text: str, seed: int) -> bytes:

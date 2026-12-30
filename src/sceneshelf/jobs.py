@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import sqlite3
 import threading
 import time
 import traceback
@@ -39,8 +40,11 @@ class Job:
         if now - self._last_write < 0.5 and fraction < 1:
             return
         self._last_write = now
-        self.db.execute("UPDATE jobs SET progress=?, message=? WHERE id=?",
-                        (max(0.0, min(1.0, fraction)), message[:300], self.id))
+        try:
+            self.db.execute("UPDATE jobs SET progress=?, message=? WHERE id=?",
+                            (max(0.0, min(1.0, fraction)), message[:300], self.id))
+        except sqlite3.OperationalError as exc:  # a busy database costs a progress note, not the job
+            log.warning("progress of job %s not written: %s", self.title, exc)
 
     @property
     def cancelled(self) -> bool:
@@ -54,7 +58,7 @@ class Job:
 # Long imports and syncs get their own worker, so inbox imports, checks and sorting never wait behind
 # a dump that takes an hour.
 BULK_KINDS = {"predb-import", "nfo-import", "files-import", "oldpre-import", "nzedb-import", "nuke-import", "predb-sync",
-              "search-index", "predb-backup", "predb-restore", "genre-repair"}
+              "search-index", "predb-backup", "predb-restore", "genre-repair", "genre-policy"}
 # Small lookups for the Discover page: a lane of their own, so they never wait behind an hour-long import.
 WEB_KINDS = {"discover", "covers", "requests"}
 # Long, slowly paced crawls (m2v.ru at one page every 3 s): their own lane, so a gap check over
@@ -122,7 +126,7 @@ class JobRunner:
             if job.cancelled:
                 self._finish(job, "cancelled", _("cancelled before start"))
                 continue
-            self.db.execute("UPDATE jobs SET state='running', started_at=? WHERE id=?", (int(time.time()), job.id))
+            self._write("UPDATE jobs SET state='running', started_at=? WHERE id=?", (int(time.time()), job.id))
             try:
                 message = job.func(job) or _("done")
                 self._finish(job, "done", message)
@@ -132,9 +136,21 @@ class JobRunner:
                 log.error("job %s failed: %s\n%s", job.title, exc, traceback.format_exc())  # redacted by the log format
                 self._finish(job, "failed", f"{type(exc).__name__}: {exc}")
 
+    WRITE_TRIES = 5
+
+    def _write(self, sql: str, params: tuple) -> None:
+        """Write a job's own row. A database that stays locked is logged: it must never end the worker."""
+        for attempt in range(1, self.WRITE_TRIES + 1):
+            try:
+                self.db.execute(sql, params)
+                return
+            except sqlite3.OperationalError as exc:
+                log.warning("job row not written (try %d of %d): %s", attempt, self.WRITE_TRIES, exc)
+                time.sleep(1)
+
     def _finish(self, job: Job, state: str, message: str) -> None:
-        self.db.execute("UPDATE jobs SET state=?, message=?, progress=CASE WHEN ?='done' THEN 1 ELSE progress END, "
-                        "finished_at=? WHERE id=?", (state, redact(message)[:300], state, int(time.time()), job.id))
+        self._write("UPDATE jobs SET state=?, message=?, progress=CASE WHEN ?='done' THEN 1 ELSE progress END, "
+                    "finished_at=? WHERE id=?", (state, redact(message)[:300], state, int(time.time()), job.id))
         with self._lock:
             for key, active in list(self._active.items()):
                 if active is job:

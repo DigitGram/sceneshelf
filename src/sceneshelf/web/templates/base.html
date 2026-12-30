@@ -57,7 +57,10 @@
     <span class="sub">{% block sub %}{% endblock %}</span>
     <div class="actions">{% block actions %}{% endblock %}</div>
   </div>{% endblock %}
-  {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}</div>{% endif %}
+  {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.message }}
+    {% if flash.lines %}<ul>{% for ok, label, detail in flash.lines %}
+      <li class="{{ 'yes' if ok else 'neutral' if ok is none else 'no' }}">{{ icon('check' if ok else 'info' if ok is none else 'x') }}<b>{{ label }}</b>{% if detail %}<span>{{ detail }}</span>{% endif %}</li>{% endfor %}
+    </ul>{% endif %}</div>{% endif %}
   {% block content %}{% endblock %}
 </main>
 {% if nav in ('predb', 'library', 'missing') %}
@@ -70,7 +73,7 @@
   </div>
   <div id="genre-options"></div>
   <div class="genre-foot">
-    <span class="small muted" id="genre-hint">{% trans %}“Black Metal” also finds “Raw Black Metal”.{% endtrans %}</span><span class="spacer"></span>
+    <span class="small muted" id="genre-hint">{% trans %}“Hard Rock” also finds “Melodic Hard Rock”.{% endtrans %}</span><span class="spacer"></span>
     <button type="button" class="btn" id="genre-clear">{% trans %}Clear{% endtrans %}</button>
     <button type="button" class="btn primary" id="genre-ok">{% trans %}Apply{% endtrans %}</button>
   </div>

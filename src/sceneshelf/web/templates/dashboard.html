@@ -11,13 +11,17 @@
 {% if not stats.library_ok %}
 <div class="flash error" style="margin-bottom:14px">{% trans %}<b>The library folder is missing or empty.</b> Is the share mounted? Until it is back, SceneShelf moves and repairs nothing, and every release stays in its list.{% endtrans %}</div>
 {% endif %}
+{% if stats.held %}
+<div class="flash error" style="margin-bottom:14px"><span>{% trans n=stats.held|num %}<b>{{ n }} releases are no longer where they were.</b> If a share is not mounted, mount it and scan again. If you moved or deleted them yourself, take them off the list.{% endtrans %}</span>
+  <form class="inline" method="post" action="{{ base }}/actions/drop-gone" data-confirm="{{ _("Take the vanished releases off the list?") }}" data-confirm-text="{{ _("Only SceneShelf's list changes, no file is touched.") }}" data-confirm-ok="{{ _("Take them off") }}"><button class="btn small">{% trans %}They are really gone{% endtrans %}</button></form></div>
+{% endif %}
 {% if not settings.library_paths or stats.releases == 0 %}
 <div class="card" style="margin-bottom:18px">
   <h2>{% trans %}Getting started{% endtrans %}</h2>
   <ol class="small" style="margin:0;padding-left:18px;line-height:1.9">
     <li>{% trans %}Check the <a href="{{ base }}/settings/library">folders</a> (library and inbox, as mounted into the container), then press <b>Scan folders</b>.{% endtrans %}</li>
     <li>{% trans %}Optional: in return for a donation, <a href="https://predataba.se" target="_blank" rel="noopener">predataba.se</a> gives you an API key and dumps of its whole database. Import them under <a href="{{ base }}/predb/sources">PreDB → Sources &amp; import</a>. Without them, SceneShelf uses predb.net and nfodb.ru.{% endtrans %}</li>
-    <li>{% trans %}Create a watch rule such as “all MP3 Black Metal since 2014” on the <a href="{{ base }}/missing">Wanted</a> page.{% endtrans %}</li>
+    <li>{% trans %}Create a watch rule such as “all MP3 Hard Rock since 2014” on the <a href="{{ base }}/missing">Wanted</a> page.{% endtrans %}</li>
   </ol>
 </div>
 {% endif %}
@@ -38,9 +42,10 @@
     <div style="margin-bottom:14px">
       <div class="row"><a href="{{ base }}/missing/{{ report.rule.id }}"><b>{{ report.rule.name }}</b></a>
         {{ genre_chips(report.rule.genres) }}<span class="spacer"></span>
-        <span class="small muted">{% trans owned=report.owned|num, total=report.total|num %}{{ owned }} of {{ total }} ({{ pct }}%){% endtrans %}</span></div>
+        {% if not report.problem %}<span class="small muted">{% trans owned=report.owned|num, total=report.total|num %}{{ owned }} of {{ total }} ({{ pct }}%){% endtrans %}</span>{% endif %}</div>
+      {% if report.problem %}<div class="flash error small" style="margin:6px 0 0">{{ icon('alert') }} {{ report.problem }}</div>{% else %}
       <div class="meter {{ 'ok' if pct >= 95 else 'warn' if pct >= 70 else 'bad' }}" style="margin-top:6px"><span style="width:{{ pct }}%"></span></div>
-      <div class="small muted" style="margin-top:4px">{% trans missing=report.missing|length|num %}{{ missing }} missing.{% endtrans %}{% if report.unknown_genre %} {% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}</div>
+      <div class="small muted" style="margin-top:4px">{% trans missing=report.missing|num %}{{ missing }} missing.{% endtrans %}{% if report.unknown_genre %} {% trans unknown_genre=report.unknown_genre|num %}{{ unknown_genre }} releases in this range have no known genre yet.{% endtrans %}{% endif %}</div>{% endif %}
     </div>
     {% else %}
     <p class="empty">{% trans %}No watch rules yet. <a href="{{ base }}/missing">Create one</a> to find missing releases.{% endtrans %}</p>

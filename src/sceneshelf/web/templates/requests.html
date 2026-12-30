@@ -13,7 +13,7 @@
     <h2>{{ icon('plus') }} {% trans %}New request{% endtrans %}</h2>
     <form method="post" action="{{ base }}/requests" class="request-form">
       <div class="fields two">
-        <label class="field by-album"><span>{% trans %}Artist{% endtrans %}</span><input type="text" name="artist" value="{{ prefill_artist }}" placeholder="Mgła" autocomplete="off"></label>
+        <label class="field by-album"><span>{% trans %}Artist{% endtrans %}</span><input type="text" name="artist" value="{{ prefill_artist }}" placeholder="Michael Jackson" autocomplete="off"></label>
         <label class="field by-album"><span>{% trans %}Album{% endtrans %}</span><input type="text" name="title" value="{{ prefill_title }}" placeholder="{{ _("Empty: the next album") }}" autocomplete="off"></label>
         <label class="field"><span>{% trans %}Source{% endtrans %}</span><select name="source" data-tip="{{ _("Scene or P2P: whichever comes first") }}">
           {% for key, label in sources.items() %}<option value="{{ key }}">{{ label|t }}</option>{% endfor %}
@@ -22,7 +22,7 @@
           {% for f in formats %}<option>{{ f }}</option>{% endfor %}
         </select></label>
       </div>
-      <label class="field"><span>{% trans %}Or exactly this release{% endtrans %}</span><input type="text" name="exact" placeholder="Mgla-Age_Of_Excuse-WEB-2019-GRP" autocomplete="off" spellcheck="false">
+      <label class="field"><span>{% trans %}Or exactly this release{% endtrans %}</span><input type="text" name="exact" placeholder="Michael_Jackson-Thriller_40-WEB-2022-GRP" autocomplete="off" spellcheck="false">
         <small>{% trans %}Only a release of this very name counts, on Usenet and on Soulseek. Artist, album and format come from the name.{% endtrans %}</small></label>
       <label class="check by-album"><input type="checkbox" name="keep_scene" value="1" checked><span>{% trans %}Replace a P2P copy with the scene release{% endtrans %}<small>{% trans %}The P2P copy goes to the trash folder as soon as the scene release is in the library.{% endtrans %}</small></span></label>
       <button class="btn primary">{{ icon('plus') }} {% trans %}Add request{% endtrans %}</button>

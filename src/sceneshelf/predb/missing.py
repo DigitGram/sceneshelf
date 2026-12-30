@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from ..db import Database, any_of
+from ..i18n import _
 from ..scene import genres, names
 
 
@@ -31,6 +32,19 @@ class Rule:
     def genres(self) -> list[str]:
         """A rule may name several genres, split by commas; a regular expression stays whole."""
         return [self.genre] if self.match_mode == "regex" else genres.split(self.genre)
+
+    def problem(self) -> str:
+        """Why this rule cannot be compared, or an empty string."""
+        try:
+            for pattern in [e[3:] for e in self.exclude if e.startswith("re:")] + self.genres * (self.match_mode == "regex"):
+                re.compile(pattern)
+        except re.error as exc:
+            return _("“%(pattern)s” is not a valid regular expression: %(exc)s", pattern=pattern, exc=exc)
+        try:
+            _epoch(self.date_from), _epoch(self.date_to)
+        except ValueError:
+            return _("a date is not valid; write it like 2023-06-30")
+        return ""
 
     @classmethod
     def from_row(cls, row) -> "Rule":
@@ -59,6 +73,7 @@ class MissingReport:
     owned: int = 0
     unknown_genre: int = 0
     by_month: dict[str, list[int]] = field(default_factory=dict)  # "YYYY-MM" -> [total, owned]
+    problem: str = ""  # the rule cannot be compared; see Rule.problem()
 
     @property
     def coverage(self) -> float:
@@ -80,12 +95,14 @@ def owned_sets(db: Database) -> tuple[set[str], set[str]]:
 
 
 def find_missing(db: Database, rule: Rule) -> MissingReport:
-    report = MissingReport(rule)
+    report = MissingReport(rule, problem=rule.problem())
+    if report.problem:
+        return report
     clauses = ["pretime > 0"]
     params: list = []
     if rule.sections:
         # "MP3" also covers sub-sections such as "MP3-WEB".
-        clauses.append("(" + " OR ".join("section=? OR section LIKE ?" for _ in rule.sections) + ")")
+        clauses.append("(" + " OR ".join("section=? OR section LIKE ?" for _s in rule.sections) + ")")
         for section in rule.sections:
             params += [section, section + "-%"]
     if (start := _epoch(rule.date_from)) is not None:
@@ -104,11 +121,12 @@ def find_missing(db: Database, rule: Rule) -> MissingReport:
     if rule.match_mode == "contains":
         spellings = [sorted(words) for words in genres.word_sets(rule.genre)]
         if spellings:
-            genre_clause = " AND " + any_of("(" + " AND ".join("genre LIKE ?" for _ in words) + ")"
+            genre_clause = " AND " + any_of("(" + " AND ".join("genre LIKE ?" for _w in words) + ")"
                                             for words in spellings)
             genre_params = [f"%{w}%" for words in spellings for w in words]
-    rows = db.query(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
-                    f"{genre_clause} ORDER BY pretime", params + genre_params)
+    # Read row by row: a common genre has hundreds of thousands of pres.
+    rows = db.execute(f"SELECT name, pretime, genre, grp, section, nuked FROM pre WHERE {where} AND genre IS NOT NULL"
+                      f"{genre_clause} ORDER BY pretime", params + genre_params)
 
     excludes = [re.compile(e[3:], re.I) if e.startswith("re:") else e.lower() for e in rule.exclude]
     exact, albums = owned_sets(db)
@@ -143,7 +161,12 @@ def refresh_wanted(db: Database, report: MissingReport) -> tuple[int, int]:
         cur = db.execute("INSERT OR IGNORE INTO wanted(name, rule_id, state, updated_at) VALUES(?,?,?,?)",
                          (item.name, report.rule.id, "wanted", now))
         added += cur.rowcount
-    exact, _ = owned_sets(db)
+    exact, _albums = owned_sets(db)
+    # A release whose every library copy has damaged audio is still wanted, and one you want a new copy of.
+    exact -= {r["name"].lower() for r in db.query(
+        "SELECT name FROM wanted WHERE renew=1 UNION "
+        "SELECT name FROM releases WHERE location='library' GROUP BY lower(name) HAVING MIN(id IN "
+        "(SELECT release_id FROM findings WHERE action='redownload' AND resolved=0))")}
     done = 0
     for row in db.query("SELECT id, name FROM wanted WHERE state NOT IN ('done','ignored')"):
         if row["name"].lower() in exact:

@@ -18,7 +18,7 @@
       <input type="date" name="to" aria-label="{{ _("To") }}" value="{{ period.end.isoformat() if period.kind == 'range' }}"></div></div>
     <label><span>{% trans %}Section{% endtrans %}</span><select name="section" onchange="this.form.submit()"><option value="">{% if 'AUDIOBOOK' in facets.sections %}{% trans %}music without audiobooks{% endtrans %}{% else %}{% trans %}all{% endtrans %}{% endif %}</option>
       {% for sec in facets.sections %}<option value="{{ sec }}" {{ 'selected' if f.section|upper == sec }}>{% if '-' in sec %}{{ sec }}{% else %}{% trans %}{{ sec }} and subsections{% endtrans %}{% endif %}</option>{% endfor %}</select></label>
-    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{% if f.section|upper|truncate(9, True, '') == 'AUDIOBOOK' %}{{ genre_field(f.genre, _('any, or several: Crime, Romance'), of='audiobooks', submit=True) }}{% else %}{{ genre_field(f.genre, _('any, or several: House, Black Metal'), submit=True) }}{% endif %}</div>
+    <div class="genre"><span>{% trans %}Genre{% endtrans %}</span>{% if f.section|upper|truncate(9, True, '') == 'AUDIOBOOK' %}{{ genre_field(f.genre, _('any, or several: Crime, Romance'), of='audiobooks', submit=True) }}{% else %}{{ genre_field(f.genre, _('any, or several: House, Hard Rock'), submit=True) }}{% endif %}</div>
     <div class="go"><button class="btn primary">{% trans %}Show{% endtrans %}</button>
     {% if f.active or period.kind != 'year' %}<a class="btn" href="{{ base }}/predb/stats">{% trans %}Clear{% endtrans %}</a>{% endif %}</div>
   </div>

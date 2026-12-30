@@ -21,7 +21,7 @@ from ..scene import genres, nfo
 from ..scene.names import in_sections, is_audiobook, music_section
 from . import timefix
 from ..sources import dumps
-from ..sources.predatabase import PreDatabase, PreEntry
+from ..sources.predatabase import PreDatabase, PreDatabaseError, PreEntry
 from ..sources.predbnet import PredbNet
 
 log = logging.getLogger(__name__)
@@ -236,6 +236,21 @@ class PreStore:
             merged += 1
         return merged, top
 
+    TWIN_CHUNK = 20_000  # pres per transaction: other tasks never wait long for the database
+
+    def merge_twin_steps(self, since_id: int = 0, note: Callable[[int, int], object] | None = None) -> int:
+        """merge_twins() for every pre after ``since_id``, in short transactions. ``note`` gets (id reached, last id)."""
+        top = int(self.db.scalar("SELECT MAX(id) FROM pre") or 0)
+        merged = 0
+        while since_id < top:
+            end = min(since_id + self.TWIN_CHUNK, top)
+            with self.db.tx():
+                merged += self.merge_twins(since_id, end)[0]
+            since_id = end
+            if note:
+                note(end, top)
+        return merged
+
     def fix_times(self) -> int:
         """Correct predataba.se times not corrected yet (from before this fix, or an older backup)."""
         marks = ",".join("?" * len(CORRECTED))
@@ -287,7 +302,7 @@ class PreStore:
     def add_ngp(self, entries: list, sections: set[str]) -> int:
         """Pres from NGP.re with their exact time, in the sections SceneShelf keeps.
 
-        Its genre is an ID3 genre ("Black Metal"), kept as a first guess: an NFO genre replaces it,
+        Its genre is an ID3 genre ("Hard Rock"), kept as a first guess: an NFO genre replaces it,
         and m2v.ru still reads the NFO for the exact one.
         """
         rows = []
@@ -512,8 +527,8 @@ class PreStore:
             if len(batch) >= 20000:
                 flush()
         flush()
-        with self.db.tx():
-            self.merge_twins()
+        self.merge_twin_steps(note=lambda done, top: progress and progress(
+            1.0, _("matching names without brackets (%(done)s of %(total)s)", done=done, total=top)))
         self.clear_false_times()
         return count
 
@@ -772,6 +787,8 @@ class PreStore:
         self._store_entries(batch, genre)
         return count + len(batch)
 
+    NFO_FAILURES = 5  # failed answers in a row that end a run: the site is down
+
     def enrich_from_nfos(self, client: PreDatabase, sections: list[str], limit: int,
                          progress: Progress | None = None,
                          other_nfos: Callable[[str, int], Iterable[tuple[str, str]]] | None = None,
@@ -791,9 +808,17 @@ class PreStore:
             "SELECT name, ext_id, pretime FROM pre WHERE nfo_tried=0 AND ext_id GLOB '[0-9]*:*' "
             f"AND (genre_source IS NULL OR genre_source='search') AND ({clauses}) "
             "ORDER BY genre_source IS NULL, pretime DESC LIMIT ?", (*params, limit))
-        found = 0
+        found = failed = 0
         for index, row in enumerate(rows):
-            text = client.nfo(row["ext_id"])
+            try:
+                text = client.nfo(row["ext_id"])
+                failed = 0
+            except PreDatabaseError as exc:  # no answer is not "no NFO": this pre is asked again next time
+                failed += 1
+                if failed < self.NFO_FAILURES:
+                    continue
+                log.warning("predataba.se gives no NFOs right now, the next run goes on: %s", exc)
+                break
             if text and keep is not None:
                 keep(row["name"], text, "predataba.se")
             hit = nfo.extract_genre(text) if text else None

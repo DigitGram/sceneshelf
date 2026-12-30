@@ -70,7 +70,7 @@ SCHEMA = [
     CREATE INDEX pre_time ON pre(pretime);
     CREATE INDEX pre_genre ON pre(genre);
 
-    -- Watch rules ("all MP3 Black Metal since 2014") and their wanted list.
+    -- Watch rules ("all MP3 Hard Rock since 2014") and their wanted list.
     CREATE TABLE rules (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -212,6 +212,10 @@ SCHEMA = [
         name TEXT,
         fetched_at INTEGER NOT NULL
     );
+    """,
+    """
+    -- 1: you asked for a new copy of a release you have; a download that checks out replaces it
+    ALTER TABLE wanted ADD COLUMN renew INTEGER NOT NULL DEFAULT 0;
     """,
 ]
 

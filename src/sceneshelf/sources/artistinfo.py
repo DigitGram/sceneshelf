@@ -73,7 +73,7 @@ class ArtistInfo:
 
 
 def fold(text: str) -> str:
-    """Compare names loosely: "Mgła" == "mgla", "Wind_of_Eternity" == "Wind of Eternity"."""
+    """Compare names loosely: "Beyoncé" == "beyonce", "Wind_of_Eternity" == "Wind of Eternity"."""
     text = text.replace("_", " ").replace("ł", "l").replace("Ł", "L").replace("ø", "o").replace("Ø", "O")
     text = unicodedata.normalize("NFKD", text)
     return re.sub(r"[^0-9a-z]+", "", "".join(c for c in text if not unicodedata.combining(c)).casefold())

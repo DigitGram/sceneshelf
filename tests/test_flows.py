@@ -149,11 +149,11 @@ def test_scan_finds_release(db, release):
 
 def test_template_rendering():
     pretime = 1686225600  # 2023-06-08 12:00 UTC
-    out = organize.render("{year}/{month}/{day}/{genre}/{release}", NAME, "Black/Death Metal", pretime,
+    out = organize.render("{year}/{month}/{day}/{genre}/{release}", NAME, "Hard/Classic Rock", pretime,
                           "Europe/Berlin", "_Unknown")
-    assert out == f"2023/06/08/Black-Death Metal/{NAME}"
-    assert organize.render("{family}/{initial}/{artist}", NAME, "Raw Black Metal", None, "UTC", "_U") == \
-        "Metal/N/Nordlicht"
+    assert out == f"2023/06/08/Hard-Classic Rock/{NAME}"
+    assert organize.render("{family}/{initial}/{artist}", NAME, "Classic Hard Rock", None, "UTC", "_U") == \
+        "Rock/N/Nordlicht"
 
 
 def test_missing_pretime_uses_fallback(tmp_path):
@@ -164,7 +164,7 @@ def test_missing_pretime_uses_fallback(tmp_path):
 
 def test_hardlink_transfer_and_undo(db, release, tmp_path):
     inbox_copy = release
-    target = tmp_path / "music" / "Black Metal" / NAME
+    target = tmp_path / "music" / "Hard Rock" / NAME
     plan = organize.Plan(None, NAME, inbox_copy, target)
     mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(release.parent)]))
     assert mover.transfer(plan, "auto", "b1", from_inbox=True) == "hardlink"
@@ -199,7 +199,7 @@ def test_the_inbox_is_not_watched_on_a_fresh_install(db):
 def test_dump_import_and_nfo_genres(db, tmp_path):
     nfo_blob = mysql_compress(NFO_TEXT.encode("cp437")).hex().upper().encode()
     predb = (b"INSERT INTO `predb` VALUES\n(10,'MP3','" + NAME.encode() + b"','GRP',0,NULL,NULL,1686225600,12,4,"
-             b"'Metal'),\n(11,'0DAY','Tool.v1-X','X',0,NULL,NULL,1,NULL,NULL,NULL),\n(12,'MP3','Other-"
+             b"'Rock'),\n(11,'0DAY','Tool.v1-X','X',0,NULL,NULL,1,NULL,NULL,NULL),\n(12,'MP3','Other-"
              b"Album-WEB-2023-GRP','GRP',1,'dupe',NULL,1686225700,5,3,NULL);\n")
     nfos = b"INSERT INTO `nfosdb` VALUES\n(1,10,'x.nfo',0x" + nfo_blob + b"),(2,11,'y.nfo',0x00);\n"
     (tmp_path / "predb.sql").write_bytes(predb)
@@ -208,7 +208,7 @@ def test_dump_import_and_nfo_genres(db, tmp_path):
     assert store.import_predb_dump(tmp_path / "predb.sql", {"MP3"}) == 2
     assert store.import_nfo_dump(tmp_path / "nfosdb.sql") == 1
     row = db.one("SELECT * FROM pre WHERE name=?", (NAME,))
-    assert row["genre"] == "Atmospheric Black Metal" and row["genre_source"] == "nfo"
+    assert row["genre"] == "Melodic Hard Rock" and row["genre_source"] == "nfo"
     assert db.one("SELECT nuked FROM pre WHERE name LIKE 'Other%'")["nuked"] == 1
     # June 2023: the dump holds German summer time, stored corrected and marked.
     assert (row["pretime"], row["time_fixed"]) == (1686225600 - 7200, 1)
@@ -219,7 +219,7 @@ OLD_PREDB = (b"-- MySQL dump 10.13\nCREATE TABLE `predb` (\n  `name` varchar(150
              b"  `genre` varchar(20) DEFAULT NULL,\n  `nuked` enum('no','nuked','unnuked') NOT NULL DEFAULT 'no',\n"
              b"  `reason` varchar(100) DEFAULT NULL,\n  `nuketime` int(10) DEFAULT '0',\n  PRIMARY KEY (`name`)\n"
              b") ENGINE=MyISAM;\nINSERT INTO `predb` VALUES ('Missing_Artist-Lost_Album-2013-GRP',1365000000,'MP3',12,"
-             b"'81.50','Black Metal','nuked','bad.tags',0),('Known-Album-WEB-2013-GRP',1365000500,'MP3',0,'0.00','',"
+             b"'81.50','Hard Rock','nuked','bad.tags',0),('Known-Album-WEB-2013-GRP',1365000500,'MP3',0,'0.00','',"
              b"'no','',0),('Some.Game-RELOADED',1365000600,'GAMES',0,'0.00','','no','',0),('It\\'s_A-Clip-2013-GRP',"
              b"1365000700,'MVID',1,'50.00',NULL,'unnuked','',0);\n")
 DAY_LIST = (b"2014-03-02;Day_Only-Album-WEB-2014-GRP;MP3;NULL;NULL\n0000-00-00;No_Date-Album-2003-GRP;MP3;NULL;NULL\n"
@@ -249,7 +249,7 @@ def test_older_pre_lists_only_fill_gaps(db, tmp_path):
     row = db.one("SELECT * FROM pre WHERE name='Missing_Artist-Lost_Album-2013-GRP'")
     assert (row["pretime"], row["source"], row["grp"], row["size"], row["files"]) == (1365000000, "olddump", "GRP",
                                                                                        81.5, 12)
-    assert (row["nuked"], row["reason"], row["genre"], row["genre_source"]) == (1, "bad.tags", "Black Metal", "search")
+    assert (row["nuked"], row["reason"], row["genre"], row["genre_source"]) == (1, "bad.tags", "Hard Rock", "search")
     clip = db.one("SELECT * FROM pre WHERE name=?", ("It's_A-Clip-2013-GRP",))
     assert (clip["section"], clip["nuked"], clip["genre"]) == ("MVID", 0, None)
     known = db.one("SELECT pretime, source FROM pre WHERE name='Known-Album-WEB-2013-GRP'")
@@ -392,20 +392,20 @@ def test_newer_nfo_pack_in_base64(db, tmp_path):
     store = PreStore(db)
     store.import_predb_dump(tmp_path / "predb.sql", {"MP3"})
     assert store.import_nfo_dump(tmp_path / "nfodb.sql.gz") == 1
-    assert db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Atmospheric Black Metal"
+    assert db.one("SELECT genre FROM pre WHERE name=?", (NAME,))["genre"] == "Melodic Hard Rock"
 
 
 def test_find_missing(db, release):
     store = PreStore(db)
     t = 1686225600
     store.upsert([
-        (NAME, "MP3", "GRP", t, None, None, 0, None, "Atmospheric Black Metal", None),
-        ("Frostwald-Nebel-WEB-2023-XYZ", "MP3", "XYZ", t + 10, None, None, 0, None, "Black Metal", None),
+        (NAME, "MP3", "GRP", t, None, None, 0, None, "Melodic Hard Rock", None),
+        ("Frostwald-Nebel-WEB-2023-XYZ", "MP3", "XYZ", t + 10, None, None, 0, None, "Hard Rock", None),
         ("Popstar-Hits-WEB-2023-POP", "MP3", "POP", t + 20, None, None, 0, None, "Pop", None),
-        ("Grimm-Nuked-WEB-2023-BAD", "MP3", "BAD", t + 30, None, None, 1, None, "Black Metal", None),
+        ("Grimm-Nuked-WEB-2023-BAD", "MP3", "BAD", t + 30, None, None, 1, None, "Hard Rock", None),
     ], "test")
     scanner.sync(db, [str(release.parent)])
-    db.execute("INSERT INTO rules(name, genre) VALUES('BM', 'Black Metal')")
+    db.execute("INSERT INTO rules(name, genre) VALUES('HR', 'Hard Rock')")
     report = find_missing(db, Rule.from_row(db.one("SELECT * FROM rules")))
     assert [m.name for m in report.missing] == ["Frostwald-Nebel-WEB-2023-XYZ"]
     assert (report.total, report.owned) == (2, 1)
@@ -524,16 +524,16 @@ def test_predatabase_walk_follows_cursor_and_stops_by_page(db):
 
 def test_genre_sync_uses_placeholder_until_nfo_is_read(db):
     pages = [[pdb_item(1, 1460000000), pdb_item(2, 1460000100)]]
-    nfo1 = "  Genre......: Atmospheric Black Metal\r\n".encode("cp437")
+    nfo1 = "  Genre......: Melodic Hard Rock\r\n".encode("cp437")
     client = fake_predatabase(pages, {"1": nfo1})
     store = PreStore(db)
-    assert store.sync_genre(client, "Black Metal", ["MP3"], 0) == 2
+    assert store.sync_genre(client, "Hard Rock", ["MP3"], 0) == 2
     assert db.scalar("SELECT genre_source FROM pre WHERE name='Artist1-Album-WEB-2016-GRP'") == "search"
-    rule = Rule(1, "BM", "Black Metal", "contains", ["MP3"], "2016-01-01", None, [], False, True, "off", True)
+    rule = Rule(1, "HR", "Hard Rock", "contains", ["MP3"], "2016-01-01", None, [], False, True, "off", True)
     assert find_missing(db, rule).total == 2  # the placeholder already counts
     assert store.enrich_from_nfos(client, ["MP3"], 10) == 1
     row = db.one("SELECT genre, genre_source, nfo_tried FROM pre WHERE name='Artist1-Album-WEB-2016-GRP'")
-    assert (row["genre"], row["genre_source"], row["nfo_tried"]) == ("Atmospheric Black Metal", "nfo", 1)
+    assert (row["genre"], row["genre_source"], row["nfo_tried"]) == ("Melodic Hard Rock", "nfo", 1)
     # No NFO for the second one: it keeps the placeholder and is not asked for again.
     assert db.scalar("SELECT nfo_tried FROM pre WHERE name='Artist2-Album-WEB-2016-GRP'") == 1
     assert store.enrich_from_nfos(client, ["MP3"], 10) == 0
@@ -579,8 +579,8 @@ def test_predbnet_nfo_is_filed_by_first_letter():
 
 def test_rule_section_covers_sub_sections(db):
     store = PreStore(db)
-    store.upsert([("A-B-WEB-2016-GRP", "MP3-WEB", "GRP", 1460000000, 1, 1, 0, None, "Black Metal", None)], "test")
-    rule = Rule(1, "BM", "Black Metal", "contains", ["MP3"], None, None, [], False, True, "off", True)
+    store.upsert([("A-B-WEB-2016-GRP", "MP3-WEB", "GRP", 1460000000, 1, 1, 0, None, "Hard Rock", None)], "test")
+    rule = Rule(1, "HR", "Hard Rock", "contains", ["MP3"], None, None, [], False, True, "off", True)
     assert find_missing(db, rule).total == 1
 
 
@@ -597,9 +597,9 @@ def test_state_round_trip(tmp_path):
 
 def test_release_date_tokens_and_fallback(tmp_path):
     pretime = 1686225600  # pre 2023-06-08
-    out = organize.render("{genre}/{rel_year}/{rel_month}/{release}", NAME, "Black Metal", pretime, "UTC", "_U",
+    out = organize.render("{genre}/{rel_year}/{rel_month}/{release}", NAME, "Hard Rock", pretime, "UTC", "_U",
                           release_date="2023-05-19")
-    assert out == f"Black Metal/2023/05/{NAME}"
+    assert out == f"Hard Rock/2023/05/{NAME}"
     plan = organize.plan_for(tmp_path, tmp_path / NAME, "{rel_year}/{rel_month}/{release}", "_Unsorted/{release}",
                              None, pretime, "UTC", "_U", "-", release_date="2023")
     assert plan.dst == tmp_path / "_Unsorted" / NAME and "no month" in plan.reason
@@ -616,7 +616,7 @@ def test_release_date_read_from_folder(release):
 
 def test_dump_import_continues_where_it_stopped(tmp_path):
     from sceneshelf.sources import dumps
-    rows = b",".join(b"(%d,'MP3','Band%d-Album-WEB-2020-GRP','GRP',0,NULL,NULL,1600000000,50,10,'Black Metal')" % (i, i)
+    rows = b",".join(b"(%d,'MP3','Band%d-Album-WEB-2020-GRP','GRP',0,NULL,NULL,1600000000,50,10,'Hard Rock')" % (i, i)
                      for i in range(1, 4001))
     dump = tmp_path / "predb.sql"
     dump.write_bytes(b"INSERT INTO `predb` VALUES " + rows + b";\n")
@@ -660,7 +660,7 @@ def test_pre_browser_index_and_filters(db):
     from sceneshelf.predb.store import PreStore
     store = PreStore(db)
     rows = [(f"Band{i}-Album_Of_Night-WEB-2020-GRP", "MP3-WEB" if i % 2 else "MP3", "GRP", 1600000000 + i * 3600,
-             50, 10, int(i == 3), "dupe" if i == 3 else None, "Black Metal" if i < 5 else "Techno", f"x:{i}")
+             50, 10, int(i == 3), "dupe" if i == 3 else None, "Hard Rock" if i < 5 else "Techno", f"x:{i}")
             for i in range(8)]
     store.upsert(rows, "test")
     assert not browse.index_ready(db)
@@ -670,7 +670,7 @@ def test_pre_browser_index_and_filters(db):
     store.upsert([("Late-Comer-WEB-2021-GRP", "MP3", "GRP", 1700000000, 1, 1, 0, None, None, None)], "test")
     days, _, used = browse.search(db, browse.Filters(q="late comer"), 1, "UTC")
     assert used and [r["name"] for d in days for r in d.rows] == ["Late-Comer-WEB-2021-GRP"]  # trigger keeps it current
-    f = browse.Filters(q="night", genre="black", section="MP3", nuked="no")
+    f = browse.Filters(q="night", genre="hard", section="MP3", nuked="no")
     names = [r["name"] for d in browse.search(db, f, 1, "UTC")[0] for r in d.rows]
     assert names == [f"Band{i}-Album_Of_Night-WEB-2020-GRP" for i in (4, 2, 1, 0)]
     assert browse.build_index(db) == "search index is ready"
@@ -681,22 +681,22 @@ def test_nfodbru_merge_keeps_dates_out_of_sorting(db):
     from sceneshelf.predb.store import PreResolver, PreStore
     from sceneshelf.sources.nfodbru import Entry
     store = PreStore(db)
-    store.upsert([("Mgla-Age_Of_Excuse-CD-2019-GRP", "MP3", "GRP", 1567000000, 1, 1, 0, None, None, None)], "dump")
+    store.upsert([("Beyonce-Dangerously_In_Love-CD-2019-GRP", "MP3", "GRP", 1567000000, 1, 1, 0, None, None, None)], "dump")
     known, new = store.merge_nfodbru([
-        Entry(1, "Mgla-Age_Of_Excuse-CD-2019", date(2019, 9, 3), "Black Metal"),  # group missing on nfodb.ru
-        Entry(2, "Kriegsmaschine-Apocalypticists-WEB-2018", date(2018, 6, 1), "Black Metal"),
+        Entry(1, "Beyonce-Dangerously_In_Love-CD-2019", date(2019, 9, 3), "Hard Rock"),  # group missing on nfodb.ru
+        Entry(2, "Kylie_Minogue-Golden-WEB-2018", date(2018, 6, 1), "Hard Rock"),
         Entry(3, "Noise-Track-WEB-2018", date(2018, 6, 1), "Other"),
     ])
     assert (known, new) == (1, 1)
-    row = db.one("SELECT genre, genre_source, pretime FROM pre WHERE name='Mgla-Age_Of_Excuse-CD-2019-GRP'")
-    assert (row["genre"], row["genre_source"], row["pretime"]) == ("Black Metal", "nfodbru", 1567000000)
+    row = db.one("SELECT genre, genre_source, pretime FROM pre WHERE name='Beyonce-Dangerously_In_Love-CD-2019-GRP'")
+    assert (row["genre"], row["genre_source"], row["pretime"]) == ("Hard Rock", "nfodbru", 1567000000)
     resolver = PreResolver(store, ["local"])
-    assert resolver.resolve("Kriegsmaschine-Apocalypticists-WEB-2018") is None  # a day is no pre time
-    assert store.get("Kriegsmaschine-Apocalypticists-WEB-2018").genre == "Black Metal"
+    assert resolver.resolve("Kylie_Minogue-Golden-WEB-2018") is None  # a day is no pre time
+    assert store.get("Kylie_Minogue-Golden-WEB-2018").genre == "Hard Rock"
     # A real pre time later replaces the approximate one.
-    store.upsert([("Kriegsmaschine-Apocalypticists-WEB-2018", None, None, 1527840000, None, None, 0, None, None,
+    store.upsert([("Kylie_Minogue-Golden-WEB-2018", None, None, 1527840000, None, None, 0, None, None,
                    None)], "predbnet")
-    assert resolver.resolve("Kriegsmaschine-Apocalypticists-WEB-2018").pretime == 1527840000
+    assert resolver.resolve("Kylie_Minogue-Golden-WEB-2018").pretime == 1527840000
 
 
 def test_file_lists_check_a_release_without_srrdb(db, release, tmp_path):
@@ -810,10 +810,10 @@ def test_srrdb_downloads_until_srrdb_reports_its_limit(db):
 
 def test_main_genre_comes_from_the_id3_list():
     from sceneshelf.scene import genres
-    assert genres.main("super duper evil Black Metal") == "Black Metal"
-    assert genres.main("black metal") == "Black Metal"  # original spelling, not "Black metal"
-    assert genres.main("Black/Death Metal") == "Black Metal"
-    assert genres.main("Melodic Death Metal, Folk") == "Death Metal"
+    assert genres.main("super duper loud Hard Rock") == "Hard Rock"
+    assert genres.main("hard rock") == "Hard Rock"  # original spelling, not "Hard rock"
+    assert genres.main("Hard/Classic Rock") == "Hard Rock"
+    assert genres.main("Melodic Punk Rock, Folk") == "Punk Rock"
     assert genres.main("Post-Rock") == "Post-Rock" and genres.main("Experimental Rock") == "Rock"
     assert genres.main("Synthwave") == "Electronic" and genres.main("Schranz") == "Other"
     assert all(genres.main(g) in genres.ID3_GENRES for g in ("Doom Metal", "Hip Hop", "Dnb", "Psy Trance", "Blackgaze"))
@@ -829,7 +829,7 @@ def test_moves_keep_crcs_and_housekeeping_trims_old_data(tmp_path, release):
     track = next(release.glob("*.mp3"))
     core.db.execute("INSERT INTO crc_cache VALUES(?,?,?,?)", (str(track), 1, 2, "ABCD1234"))
     core.db.execute("INSERT INTO crc_cache VALUES(?,?,?,?)", ("/gone/Old-Release-2001-X/01.mp3", 1, 2, "00000000"))
-    moved = release.parent / "Black Metal" / release.name
+    moved = release.parent / "Hard Rock" / release.name
     core._carry_crc_cache(release, moved, copy=False)
     assert core.db.scalar("SELECT crc FROM crc_cache WHERE path=?", (str(moved / track.name),)) == "ABCD1234"
     assert core.db.scalar("SELECT COUNT(*) FROM crc_cache WHERE path=?", (str(track),)) == 0
@@ -922,11 +922,11 @@ def test_pre_browser_takes_several_genres_and_counts_the_unknown_ones(db):
     store = PreStore(db)
     day = 1420070400  # 2015-01-01
     store.upsert([("A-House_One-WEB-2015-GRP", "MP3", "GRP", day + 3600, 1, 1, 0, None, "Deep House", None),
-                  ("B-Black_One-WEB-2015-GRP", "MP3", "GRP", day + 7200, 1, 1, 0, None, "Black Metal", None),
+                  ("B-Black_One-WEB-2015-GRP", "MP3", "GRP", day + 7200, 1, 1, 0, None, "Hard Rock", None),
                   ("C-Techno_One-WEB-2015-GRP", "MP3", "GRP", day + 9000, 1, 1, 0, None, "Techno", None),
                   ("D-Unknown-WEB-2015-GRP", "MP3", "GRP", day + 9500, 1, 1, 0, None, None, None),
                   ("E-Unknown-WEB-2016-GRP", "MP3", "GRP", day + 400 * 86400, 1, 1, 0, None, None, None)], "test")
-    f = browse.Filters(genre="House, Black Metal", date_from="2015-01-01", date_to="2015-12-31")
+    f = browse.Filters(genre="House, Hard Rock", date_from="2015-01-01", date_to="2015-12-31")
     names = [r["name"] for d in browse.search(db, f, 1, "UTC")[0] for r in d.rows]
     assert names == ["B-Black_One-WEB-2015-GRP", "A-House_One-WEB-2015-GRP"]
     assert browse.without_genre(db, f, "UTC") == 1  # only the one inside the dates
@@ -969,8 +969,8 @@ def test_m2v_pages_are_read():
     assert [(e.site_id, e.name, e.group, e.size_mb, e.files, e.day, e.section) for e in entries] == [
         (11, "Known-Album-CD-FLAC-2015-GRP", "GRP", 251, 15, date(2015, 3, 10), "FLAC"),
         (12, "Missing-Album_(Deluxe)-WEB-2015-GRP", "GRP", 1044, 20, date(2015, 3, 10), "MP3")]
-    page = '<h2>NFO</h2>\n  <pre class="nfo">  GENRE    : Black Metal &amp; Doom\n</pre>'
-    assert m2v.parse_nfo(page) == "  GENRE    : Black Metal & Doom\n"
+    page = '<h2>NFO</h2>\n  <pre class="nfo">  GENRE    : Hard Rock &amp; Blues\n</pre>'
+    assert m2v.parse_nfo(page) == "  GENRE    : Hard Rock & Blues\n"
     assert m2v.M2v()._http.follow_redirects  # a release page answers /r/ID with a redirect
 
 
@@ -1015,7 +1015,7 @@ def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, 
     core = SceneShelf(Env(config_dir=tmp_path / "config"))
     core.pre.upsert([("Known-Album-CD-FLAC-2015-GRP", "FLAC", "GRP", 1425990000, 251, 15, 0, None, "Hardcore",
                       "dump:1")], "dump")
-    fake = FakeM2v({"2015-03-10": M2V_DAY}, {12: "ARTIST : Missing\nGENRE  : Black Metal\n"})
+    fake = FakeM2v({"2015-03-10": M2V_DAY}, {12: "ARTIST : Missing\nGENRE  : Hard Rock\n"})
     monkeypatch.setattr(core_mod, "M2v", lambda: fake)
     monkeypatch.setattr(core_mod, "NfodbRu", lambda: FakeNfodb())  # nfodb.ru lacks it: m2v.ru reads it
 
@@ -1025,7 +1025,7 @@ def test_m2v_adds_missing_pres_with_a_day_only_and_reads_their_genres(tmp_path, 
     message = core.check_m2v_range("2015-03-10", "2015-03-10", Job())
     assert "1 missing pres added, 1 genres" in message
     row = core.db.one("SELECT * FROM pre WHERE name='Missing-Album_(Deluxe)-WEB-2015-GRP'")
-    assert (row["source"], row["genre"], row["genre_source"], row["ext_id"]) == ("m2v", "Black Metal", "nfo", "m2v:12")
+    assert (row["source"], row["genre"], row["genre_source"], row["ext_id"]) == ("m2v", "Hard Rock", "nfo", "m2v:12")
     assert row["pretime"] == 1425988800  # noon UTC of the listed day
     known = core.db.one("SELECT pretime, source FROM pre WHERE name='Known-Album-CD-FLAC-2015-GRP'")
     assert tuple(known) == (1425990000, "dump")  # an exact time is never replaced by a day
@@ -1056,10 +1056,10 @@ def test_m2v_and_nfodbru_look_up_genres_side_by_side(tmp_path, monkeypatch):
              4: "Nowhere-WEB-2015-GRP", 5: "Nfo-There-WEB-2015-GRP", 6: "Lossless-Album-CD-FLAC-2015-GRP"}
     m2v = FakeM2v({"2015-03-10": m2v_rows("2015-03-10", names), "2023-03-10": m2v_rows("2023-03-10", {
         9: "Too-New-WEB-2023-GRP"})},
-        {1: "GENRE : Black Metal\n", 2: "no genre line\n", 3: "GENRE : Doom Metal\n", 6: "GENRE : Jazz\n", 9: "GENRE : House\n"})
-    nfodb = FakeNfodb({"Both-Know-WEB-2015-GRP": (11, "Black Metal"), "Listed-Only-WEB-2015-GRP": (12, "Hardcore"),
+        {1: "GENRE : Hard Rock\n", 2: "no genre line\n", 3: "GENRE : Punk Rock\n", 6: "GENRE : Jazz\n", 9: "GENRE : House\n"})
+    nfodb = FakeNfodb({"Both-Know-WEB-2015-GRP": (11, "Hard Rock"), "Listed-Only-WEB-2015-GRP": (12, "Hardcore"),
                        "Nowhere-WEB-2015-GRP": (14, "Other"), "Lossless-Album-CD-FLAC-2015-GRP": (16, "Rock"), "Nfo-There-WEB-2015-GRP": (15, "Rock")},
-                      {11: b"GENRE : Black Metal\n", 12: b"no genre line\n", 15: b"GENRE : Thrash Metal\n"})
+                      {11: b"GENRE : Hard Rock\n", 12: b"no genre line\n", 15: b"GENRE : Disco\n"})
     monkeypatch.setattr(core_mod, "M2v", lambda: m2v)
     monkeypatch.setattr(core_mod, "NfodbRu", lambda: nfodb)
 
@@ -1071,11 +1071,11 @@ def test_m2v_and_nfodbru_look_up_genres_side_by_side(tmp_path, monkeypatch):
     got = {r["name"]: (r["genre"], r["genre_source"], r["m2v_tried"]) for r in core.db.query(
         "SELECT name, genre, genre_source, m2v_tried FROM pre")}
     assert got == {
-        "Both-Know-WEB-2015-GRP": ("Black Metal", "nfo", 1),
+        "Both-Know-WEB-2015-GRP": ("Hard Rock", "nfo", 1),
         "Listed-Only-WEB-2015-GRP": ("Hardcore", "nfodbru", 1),  # no NFO genre anywhere: the listed one
-        "M2v-Only-WEB-2015-GRP": ("Doom Metal", "nfo", 1),  # not on nfodb.ru: m2v.ru reads it
+        "M2v-Only-WEB-2015-GRP": ("Punk Rock", "nfo", 1),  # not on nfodb.ru: m2v.ru reads it
         "Nowhere-WEB-2015-GRP": (None, None, 1),  # "Other" is no genre
-        "Nfo-There-WEB-2015-GRP": ("Thrash Metal", "nfo", 1),  # the NFO wins over the listed genre
+        "Nfo-There-WEB-2015-GRP": ("Disco", "nfo", 1),  # the NFO wins over the listed genre
         "Lossless-Album-CD-FLAC-2015-GRP": ("Jazz", "nfo", 1)}
     assert "Lossless-Album-CD-FLAC-2015-GRP" not in nfodb.asked  # nfodb.ru has no FLAC
     assert m2v.nfo_reads >= 1 and nfodb.finds >= 1  # both sites took a share
@@ -1098,7 +1098,7 @@ def test_m2v_follow_up_stops_at_its_nfo_budget_and_goes_on_later(tmp_path, monke
     start = today - timedelta(days=3)
     core.state_set("m2v.synced_to", start.isoformat())
     page = M2V_DAY.replace("2015-03-10", start.isoformat())
-    fake = FakeM2v({start.isoformat(): page}, {11: "GENRE : Hardcore\n", 12: "GENRE : Black Metal\n"})
+    fake = FakeM2v({start.isoformat(): page}, {11: "GENRE : Hardcore\n", 12: "GENRE : Hard Rock\n"})
     monkeypatch.setattr(core_mod, "M2v", lambda: fake)
 
     class Job:
@@ -1300,8 +1300,8 @@ def test_ngp_pages_follow_the_cursor_down_to_the_last_run():
     assert ngp.queries(["MP3", "FLAC"]) == ["AUDIO"]
     assert ngp.queries(["MP3", "MVID", "MBLURAY"]) == ["AUDIO", "MBLURAY,MViD"]
     assert ngp.queries(["MVID"]) == ["MViD"]
-    assert [ngp.clean_genre(g) for g in ("Black/Metal", "Rock/Roll", "Drum&Bass", "Hip-Hop/Rap", "", None)] == \
-        ["Black Metal", "Rock & Roll", "Drum&Bass", "Hip-Hop/Rap", None, None]
+    assert [ngp.clean_genre(g) for g in ("Hard/Rock", "Rock/Roll", "Drum&Bass", "Hip-Hop/Rap", "", None)] == \
+        ["Hard Rock", "Rock & Roll", "Drum&Bass", "Hip-Hop/Rap", None, None]
 
 
 class FakeNgp:
@@ -1512,7 +1512,7 @@ def test_live_rounds_read_the_genres_of_fresh_pres(tmp_path, monkeypatch):
     core.pre.upsert([row("Fresh-Album-WEB-2026-GRP", now - 300, "11:aa"), row("Late-Nfo-WEB-2026-GRP", now - 200, "12:bb"),
                      row("Just-Pred-WEB-2026-GRP", now - 10, "13:cc"), row("Old-Album-WEB-2026-GRP", now - 8 * 3600, "14:dd")],
                     "predatabase")
-    nfos = {"11:aa": "Genre ....: Black Metal\n"}
+    nfos = {"11:aa": "Genre ....: Hard Rock\n"}
     asked = []
 
     class Client:
@@ -1524,7 +1524,7 @@ def test_live_rounds_read_the_genres_of_fresh_pres(tmp_path, monkeypatch):
     monkeypatch.setattr(core.pre, "sync_latest", lambda *a, **k: 0)
     core.live_predb()
     assert sorted(asked) == ["11:aa", "12:bb"]  # not the pre of ten seconds ago, not the one of eight hours
-    assert core.pre.get("Fresh-Album-WEB-2026-GRP").genre == "Black Metal"
+    assert core.pre.get("Fresh-Album-WEB-2026-GRP").genre == "Hard Rock"
     asked.clear()
     core.live_predb()
     assert asked == []  # the missing NFO is asked for again in two minutes, not every round
@@ -1592,6 +1592,9 @@ def test_a_client_move_counts_only_once_the_client_is_done(db, tmp_path, release
                 self.at = Path(folder)
             return Torrent("h", self.at.name, str(self.at.parent), 1.0) if Path(folder) == self.at else None
 
+        def seeds(self, folder):
+            return self.find(folder) is not None
+
         def move(self, t, new_save_path):
             def run():
                 new = Path(new_save_path) / t.name
@@ -1605,7 +1608,7 @@ def test_a_client_move_counts_only_once_the_client_is_done(db, tmp_path, release
                 threading.Timer(self.start_after, run).start()
 
     (release / "Thumbs.db").write_bytes(b"x")
-    target = tmp_path / "music" / "Black Metal" / NAME
+    target = tmp_path / "music" / "Hard Rock" / NAME
     mover = organize.Mover(db, SafeFS([str(tmp_path / "music")], [str(release.parent)]), SlowClient(0.3))
     mover.poll = 0.05
     assert mover.transfer(organize.Plan(None, NAME, release, target), "client", "b1", from_inbox=True) == "client"

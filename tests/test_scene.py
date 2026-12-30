@@ -6,11 +6,11 @@ from .conftest import NFO_TEXT, make_jpeg
 
 
 @pytest.mark.parametrize("raw,artist,title,year,group,source", [
-    ("Abigail-Beatrix--Sacrificial_Black_Metal_Bitch-Split-2023-BERC", "Abigail-Beatrix",
-     "Sacrificial Black Metal Bitch", 2023, "BERC", ""),
+    ("Queen-Abba--Greatest_Hard_Rock_Hits-Split-2023-BERC", "Queen-Abba",
+     "Greatest Hard Rock Hits", 2023, "BERC", ""),
     ("Echosilence-Distorted_Horizon-CDM-2005-NNB", "Echosilence", "Distorted Horizon", 2005, "NNB", "CDM"),
     ("PMM-Rap_Stresy_Hulana_Interesy-WEB-PL-2010-TNMY", "PMM", "Rap Stresy Hulana Interesy", 2010, "TNMY", "WEB"),
-    ("Mgla-Exercises_In_Futility-(NH062)-LP-2015-GRP", "Mgla", "Exercises In Futility", 2015, "GRP", "LP"),
+    ("Beyonce-Cowboy_Carter-(NH062)-LP-2015-GRP", "Beyonce", "Cowboy Carter", 2015, "GRP", "LP"),
 ])
 def test_parse_names(raw, artist, title, year, group, source):
     rel = names.parse(raw)
@@ -18,18 +18,18 @@ def test_parse_names(raw, artist, title, year, group, source):
 
 
 def test_album_key_ignores_group():
-    a = names.parse("Mgla-Age_Of_Excuse-WEB-2019-GRP1")
-    b = names.parse("Mgla-Age_Of_Excuse-2019-GRP2")
+    a = names.parse("Beyonce-Dangerously_In_Love-WEB-2019-GRP1")
+    b = names.parse("Beyonce-Dangerously_In_Love-2019-GRP2")
     assert a.album_key == b.album_key
 
 
 @pytest.mark.parametrize("line,expected", [
-    ("  Genre.....: Atmospheric Black Metal          Year: 2023", "Atmospheric Black Metal"),
+    ("  Genre.....: Melodic Hard Rock          Year: 2023", "Melodic Hard Rock"),
     ("║       Genre.............►     Psychedelic Rock                   ║", "Psychedelic Rock"),
-    ("  GENRE : black metal   BITRATE : 320", "Black Metal"),
-    ("  G e n r e : B l a c k   M e t a l", "Black Metal"),
+    ("  GENRE : hard rock   BITRATE : 320", "Hard Rock"),
+    ("  G e n r e : H a r d   R o c k", "Hard Rock"),
     ("$$    genre       $$$    House                                         $$", "House"),
-    ("  Style: Raw Black Metal", "Raw Black Metal"),
+    ("  Style: Classic Hard Rock", "Classic Hard Rock"),
     ("  Genre: Blackmetal", "Black Metal"),
     ("  Genre (ID3): Metal", "Metal"),
 ])
@@ -40,12 +40,12 @@ def test_genre_lines(line, expected):
 
 def test_type_needs_genre_word():
     assert nfo.extract_genre("  Type .... : EP") is None
-    assert nfo.extract_genre("  Type .... : Death Metal").genre == "Death Metal"
+    assert nfo.extract_genre("  Type .... : Punk Rock").genre == "Punk Rock"
 
 
 def test_style_refines_broad_genre():
-    text = "Genre : Metal\nStyle : Atmospheric Black Metal\n"
-    assert nfo.extract_genre(text).genre == "Atmospheric Black Metal"
+    text = "Genre : Rock\nStyle : Melodic Hard Rock\n"
+    assert nfo.extract_genre(text).genre == "Melodic Hard Rock"
 
 
 def test_nfo_decoding_keeps_spanish_letters():
@@ -64,12 +64,12 @@ def test_misread_utf8_letters_are_mended_and_art_is_not():
 
 
 @pytest.mark.parametrize("genre,pattern,mode,ok", [
-    ("Raw Black Metal", "Black Metal", "contains", True),
-    ("Black/Death Metal", "Black Metal", "contains", True),
-    ("Blackened Death Metal", "Black Metal", "contains", False),
-    ("Black Metal", "black metal", "exact", True),
-    ("Atmospheric Black Metal", "Black Metal", "exact", False),
-    ("Depressive Black Metal", r"^(depressive|dsbm)", "regex", True),
+    ("Classic Hard Rock", "Hard Rock", "contains", True),
+    ("Hard/Classic Rock", "Hard Rock", "contains", True),
+    ("Hardcore Rock", "Hard Rock", "contains", False),
+    ("Hard Rock", "hard rock", "exact", True),
+    ("Melodic Hard Rock", "Hard Rock", "exact", False),
+    ("Melodic Hard Rock", r"^(melodic|aor)", "regex", True),
 ])
 def test_genre_matching(genre, pattern, mode, ok):
     assert genres.matches(genre, pattern, mode) is ok
@@ -220,7 +220,7 @@ def test_genre_entity_remnants_from_nfo_art():
     ("Gt; Rap", "Rap"), ("&amp;gt; Rap", "Rap"),  # entities, also escaped twice
     ("Ú House", "House"), ("Þþ Electronic", "Electronic"), ("Ÿrap", "Rap"),  # CP437 art read as Windows-1252
     ("Inglθs-Electr≤nico", "Inglés-Electrónico"), ("Électro", "Électro"),  # and the other way round
-    ("Trance ]|[ Encode:........................ Team Se", "Trance"), ("Black/Death Metal", "Black/Death Metal"),
+    ("Trance ]|[ Encode:........................ Team Se", "Trance"), ("Hard/Classic Rock", "Hard/Classic Rock"),
 ])
 def test_genres_from_broken_nfo_copies_come_out_clean(stored, clean):
     assert genres.normalize(stored) == clean
@@ -274,11 +274,11 @@ def test_common_genre_typos(stored, clean):
 
 
 def test_a_rule_may_name_several_genres():
-    rule = "House, Black Metal, house"
-    assert genres.split(rule) == ["House", "Black Metal"]
-    assert genres.matches("Raw Black Metal", rule) and genres.matches("Deep House", rule)
-    assert not genres.matches("Death Metal", rule) and not genres.matches("Metal", " , ")
-    assert genres.matches("Black Metal", rule, "exact") and not genres.matches("Raw Black Metal", rule, "exact")
+    rule = "House, Hard Rock, house"
+    assert genres.split(rule) == ["House", "Hard Rock"]
+    assert genres.matches("Classic Hard Rock", rule) and genres.matches("Deep House", rule)
+    assert not genres.matches("Punk Rock", rule) and not genres.matches("Rock", " , ")
+    assert genres.matches("Hard Rock", rule, "exact") and not genres.matches("Classic Hard Rock", rule, "exact")
     assert genres.matches("Trance", "^(trance|techno){1,2}$", "regex")  # a comma in a pattern stays one
 
 
