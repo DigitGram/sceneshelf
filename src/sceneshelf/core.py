@@ -420,7 +420,8 @@ class SceneShelf:
     KEEP_UNKNOWN = scanner.AUDIO_EXTS | {".dff", ".aif", ".aiff", ".aifc", ".mpc", ".tta", ".mka", ".m4b", ".ac3",
                                          ".dts", ".mp4", ".mkv", ".avi", ".vob", ".m2ts", ".iso", ".bin", ".img"}
 
-    def check_release(self, release_id: int, apply_repairs: bool | None = None) -> CheckResult | None:
+    def check_release(self, release_id: int, apply_repairs: bool | None = None,
+                      verify_audio: bool = False) -> CheckResult | None:
         row = self.db.one("SELECT * FROM releases WHERE id=?", (release_id,))
         if row is None:
             return None
@@ -435,11 +436,14 @@ class SceneShelf:
                             "WHERE id=?", (_("P2P copy from Soulseek"), int(time.time()), release_id))
             return None
         s = self.settings
-        result = self.checker().check(folder)
+        in_inbox = repair.is_inside(folder, s.inbox_paths)
+        checker = self.checker()
+        if in_inbox:
+            checker.create_own_srr = False  # half a download may look complete: the snapshot is taken in the library
+        result = checker.check(folder, verify_audio=verify_audio)
         self._store_srr(folder, result)
 
         repaired: list[str] = []
-        in_inbox = repair.is_inside(folder, s.inbox_paths)
         with self.moving_files():
             # The check ran without the lock: a sort, undo or trash may have moved the folder meanwhile.
             now = self.db.one("SELECT path FROM releases WHERE id=?", (release_id,))
@@ -1069,6 +1073,10 @@ class SceneShelf:
                 row = self.db.one("SELECT id, status FROM releases WHERE path=?", (str(folder),))
             if row is None:
                 return _("not a release folder")
+            # A copy the scan has just found may be damaged without a finding yet.
+            for copy in self.db.query("SELECT id FROM releases WHERE location='library' AND checked_at IS NULL "
+                                      "AND name=? COLLATE NOCASE", (name,)):
+                self.check_release(copy["id"], apply_repairs=False)
             copies = self.db.query(
                 "SELECT id, path, EXISTS(SELECT 1 FROM findings WHERE release_id=releases.id AND action='redownload' "
                 "AND resolved=0) AS damaged FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
@@ -1081,24 +1089,25 @@ class SceneShelf:
                                 (_("already in the library"), row["id"]))
                 return _("already in the library")
             self.enrich_release(row["id"])
-            result = self.check_release(row["id"], apply_repairs=False)
+            result = self.check_release(row["id"], apply_repairs=False, verify_audio=replace)
+            if not organize.sortable_name(name):
+                message = _("kept: not a scene release name")
+                self.db.execute("UPDATE releases SET status_detail=? WHERE id=?", (message, row["id"]))
+                return message
             broken = result is not None and any(f.action == "redownload" for f in result.findings)
-            unproven = result is None or result.reference == "none"
-            # Only a download that checks out, every track of it, may replace the library's copy.
-            if replace and (broken or unproven or any(
-                    f.kind == "unknown_file" and Path(f.filename).suffix.lower() in scanner.AUDIO_EXTS
-                    for f in result.findings)):
-                self.db.execute("UPDATE releases SET status='imported', status_detail=? WHERE id=?",
-                                (_("already in the library"), row["id"]))
-                message = _("this download does not check out, so nothing in the library was replaced")
+            unproven = result is None or result.unproven
+            if replace and (message := self._replace_refusal(folder, result, copies)):
+                self.db.execute("UPDATE releases SET status_detail=? WHERE id=?", (message, row["id"]))
                 self.event("warn", "inbox", message, name)
                 return message
             if s.inbox_require_complete and broken:
                 self.event("warn", "inbox", _("incomplete or damaged audio; not imported yet"), name)
                 return "incomplete"
             if s.inbox_require_complete and unproven and not approved:
-                message = _("nothing to compare it with (no SFV, not on srrdb); import it by hand when it is complete")
-                self.db.execute("UPDATE releases SET status_detail=? WHERE id=?", (message, row["id"]))
+                message = _("not every track can be checked (no SFV, not on srrdb); import it by hand when it is complete")
+                # Not "ok": the right names and sizes prove little, and the inbox offers "Import anyway".
+                self.db.execute("UPDATE releases SET status=CASE status WHEN 'ok' THEN 'unverified' ELSE status END, "
+                                "status_detail=? WHERE id=?", (message, row["id"]))
                 self.event("warn", "inbox", message, name)
                 return message
             plans = self.plan([row["id"]], location="inbox")
@@ -1108,16 +1117,13 @@ class SceneShelf:
                     try:
                         self._make_room([Path(c["path"]) for c in copies], batch)
                     except (OSError, SafetyError) as exc:
-                        self.undo(batch)
                         message = _("the library copy was not replaced: %(exc)s", exc=exc)
                         self.event("error", "inbox", message, name)
-                        return message
+                        return message + self._put_back(batch, name)
                 message = self.apply_plans(plans, job, from_inbox=True, batch=batch)
                 lib = self.db.one("SELECT id FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
                 if lib is None:
-                    if replace:
-                        self.undo(batch)  # the old copy is better than none
-                    return message
+                    return message + (self._put_back(batch, name) if replace else "")
             if replace:
                 self.event("info", "inbox", _("the library copy was replaced; the old one is in the trash folder "
                                               "(undo: batch %(batch)s)", batch=batch), name)
@@ -1130,6 +1136,44 @@ class SceneShelf:
             if refresh.rowcount:
                 self.event("info", "missing", _("wanted release arrived"), name)
             return message
+
+    def _replace_refusal(self, folder: Path, result: CheckResult | None, copies: list) -> str:
+        """Why a download may not replace the library copies; empty when every track of it matches its checksum
+        and none is missing."""
+        if result is None or result.unproven or any(
+                f.action in ("redownload", "retag")
+                or f.kind == "unknown_file" and Path(f.filename).suffix.lower() in scanner.AUDIO_EXTS
+                for f in result.findings):
+            return _("this download does not check out, so nothing in the library was replaced")
+        # Without srrdb the download's own SFV says what belongs to it, and half a download may have only
+        # half of the SFVs: every track the library has, or knows to be missing, must be there.
+        known = {r["filename"].lower() for c in copies for r in self.db.query(
+            "SELECT filename FROM findings WHERE release_id=? AND action='redownload'", (c["id"],))}
+        for copy in copies:
+            path = Path(copy["path"])
+            foreign = {d.lower() for d in scanner.foreign_dirs(path)}
+            known |= {key for key in HealthChecker.local_files(path)
+                      if Path(key).suffix in scanner.AUDIO_EXTS and key.split("/", 1)[0] not in foreign}
+        if known <= HealthChecker.local_files(folder).keys():
+            return ""
+        return _("the library copy has tracks this download lacks, so nothing was replaced; to import it anyway, "
+                 "move the library copy to the trash first")
+
+    def _put_back(self, batch: str, name: str) -> str:
+        """Undo a replacement that failed: the old copy is better than none. Returns a warning when it is not back."""
+        if self.db.one("SELECT 1 FROM journal WHERE batch=? AND op='client' AND undone=0", (batch,)):
+            problems = [_("the torrent client may still move the new copy there; undo later, or remove the torrent in the "
+                          "client first")]
+            # When that copy arrives it ends the search. Until then the library lacks the release anyway.
+            self.db.execute("UPDATE wanted SET renew=0 WHERE name=? COLLATE NOCASE", (name,))
+        else:
+            problems = self.undo(batch)
+        if not problems:
+            return ""
+        message = _("the old copy is in the trash folder, not in the library: %(problems)s (undo: batch %(batch)s)",
+                    problems="; ".join(problems), batch=batch)
+        self.event("error", "inbox", message, name)
+        return f"; {message}"
 
     def _make_room(self, folders: list[Path], batch: str) -> None:
         """Move library copies to the trash folder, as part of the import that replaces them."""
@@ -1362,6 +1406,8 @@ class SceneShelf:
                               (req.exact_name,))
             if row and row["status"] in ("attention", "error"):
                 reqs.update(self.db, req.id, note=_("the check found damaged or missing files: see the inbox"))
+            elif row and row["status"] == "unverified":
+                reqs.update(self.db, req.id, note=_("downloaded; it waits in the inbox for your OK"))
             return req.state
         now = int(time.time())
         due = not req.searched_at or now - req.searched_at >= reqs.SEARCH_EVERY
@@ -1406,8 +1452,6 @@ class SceneShelf:
                     reqs.update(self.db, req.id, note=_("%(name)s is on the wanted list, fetch it by hand (no Usenet set up)",
                                                         name=req.scene_name) if req.exact_name else
                                 _("the pre is out (%(name)s); it is on the wanted list, fetch it by hand (no Usenet set "
-            elif row and row["status"] == "unverified":
-                reqs.update(self.db, req.id, note=_("downloaded; it waits in the inbox for your OK"))
                                   "up)", name=req.scene_name))
             if not pre and req.state == "waiting" and req.note is None:
                 reqs.update(self.db, req.id, note=_("no pre in the PreDB yet"))

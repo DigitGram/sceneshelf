@@ -60,6 +60,7 @@ class CheckResult:
     srr_path: Path | None = None  # the srrdb SRR that srr_data replaces
     fetched: dict[str, bytes] = field(default_factory=dict)  # files downloaded on their own
     name: str = ""  # the release name, when the folder is not named like it
+    unproven: bool = False  # not every track has a checksum to compare it with
 
     @property
     def to_repair(self) -> list[Finding]:
@@ -147,7 +148,9 @@ class HealthChecker:
         return out
 
     # -- main ----------------------------------------------------------------
-    def check(self, folder: Path, allow_download: bool = True) -> CheckResult:
+    def check(self, folder: Path, allow_download: bool = True, verify_audio: bool = False) -> CheckResult:
+        """``verify_audio``: compare the CRC of every track, even when that is switched off in the settings."""
+        verify_audio = verify_audio or self.verify_audio
         name = folder.name
         local_all = self.local_files(folder)
         foreign = foreign_dirs(folder)  # an old script's backup folder and the like: no part of the release
@@ -306,7 +309,7 @@ class HealthChecker:
                 if size is not None and path.stat().st_size != size:
                     kind, detail = "size_mismatch", _("size %(found)s instead of %(size)s",
                                                       found=path.stat().st_size, size=size)
-                elif self.verify_audio and crc and self.crc(path) != crc:
+                elif verify_audio and crc and self.crc(path) != crc:
                     kind, detail = "crc_mismatch", _("audio CRC does not match")
                 else:
                     continue
@@ -410,7 +413,11 @@ class HealthChecker:
             finding.filename = spelled.get(finding.filename, finding.filename)
 
         status, detail = self._verdict(source, cached_is_own, reference, findings, srrdb_error)
-        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched, right)
+        track_crcs = [crc for key, (_size_, crc) in reference.items() if os.path.splitext(key)[1] in AUDIO_EXTS]
+        unproven = not track_crcs or not all(track_crcs)
+        if source != "srrdb":  # a disc whose SFV has not arrived yet is in no reference
+            unproven |= any(os.path.splitext(key)[1] in AUDIO_EXTS and key not in reference for key in local)
+        return CheckResult(status, detail, source, findings, srr_data, origin, replaces, fetched, right, unproven)
 
     def _own_reference(self, name: str, local: dict[str, Path], srr_obj: srr.Srr | None,
                        is_own: bool) -> tuple[str, dict[str, tuple[int | None, str | None]]]:
