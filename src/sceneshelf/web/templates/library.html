@@ -55,7 +55,7 @@
   <a class="cover-card" href="{{ base }}/release/{{ r.id }}">
     <div class="cc-art">
       <div class="cc-empty">{{ icon('music') }}</div>
-      <img src="{{ base }}/release/{{ r.id }}/thumb" alt="" loading="lazy" decoding="async" onerror="this.remove()">
+      <img src="{{ base }}/release/{{ r.id }}/thumb?v={{ r.checked_at or 0 }}" alt="" loading="lazy" decoding="async" onerror="this.remove()">
       {% set src = r.name|source %}{% if src %}<span class="cc-src src-{{ src|lower }}">{{ src }}</span>{% endif %}
       {% set label = {'ok': _('OK, matches srrdb'), 'repaired': _('Repaired'), 'attention': _('Needs attention'), 'unverified': _('Partly verified'), 'new': _('Not checked yet'), 'error': _('Check failed'), 'imported': _('Imported'), 'p2p': _('P2P copy')}.get(r.status, r.status) %}
       <span class="cc-dot {{ r.status }}" data-tip="{{ label }}{% if r.status_detail %}: {{ r.status_detail }}{% endif %}" aria-label="{{ label }}">{% if r.status in ('ok', 'repaired') %}{{ icon('check') }}{% elif r.status in ('attention', 'error') %}{{ icon('alert') }}{% elif r.status == 'new' %}{{ icon('clock') }}{% else %}{{ icon('info') }}{% endif %}</span>

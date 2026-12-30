@@ -911,3 +911,10 @@ def test_covers_show_even_when_no_preview_can_be_kept(core):
     core.env.thumb_dir.parent.mkdir(parents=True, exist_ok=True)
     core.env.thumb_dir.write_text("a file where the folder should be")
     assert core.cover_thumb(release_id).startswith(b"\xff\xd8")
+
+
+def test_the_browser_loads_a_repaired_cover_at_once(web, core):
+    """Previews may stay in the browser for a day, so their address has to change with every check."""
+    release_id, _cover = with_cover(core)
+    core.db.execute("UPDATE releases SET checked_at=1234567890")
+    assert f"/release/{release_id}/thumb?v=1234567890" in web.get("/library?view=covers").text
