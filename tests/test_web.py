@@ -1123,3 +1123,21 @@ def test_test_button_tries_the_typed_key(client, monkeypatch):
     monkeypatch.setattr(core, "ngp", fake)
     r = client.post("/settings?test=ngp", data={"has_ngp_key": "1", "ngp_key": "typed"}, follow_redirects=True)
     assert "Settings saved. NGP.re: tried typed" in r.text and core.settings.ngp_key == "typed"
+
+
+def test_an_empty_reset_password_folder_removes_the_account_once(client):
+    core = client.core
+    marker = core.env.config_dir / "reset-password"
+    assert "reset-password" in client.get("/login").text
+    marker.mkdir()
+    (marker / "keep").touch()
+    core.reset_forgotten_password()
+    assert core.settings.auth_username == "u"  # only an empty folder counts
+    (marker / "keep").unlink()
+    core.reset_forgotten_password()
+    assert not marker.exists() and not core.settings.auth_username
+    assert client.get("/library", follow_redirects=False).headers["location"] == "/setup"
+    client.post("/setup", data={"username": "new", "password": "password-456"})
+    assert client.get("/library", follow_redirects=False).status_code == 200
+    core.reset_forgotten_password()
+    assert core.settings.auth_username == "new"

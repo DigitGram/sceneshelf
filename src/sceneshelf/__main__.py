@@ -28,6 +28,7 @@ def main() -> None:
         handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s"))
     env = Env()
     core = SceneShelf(env)
+    core.reset_forgotten_password()
     core.jobs.start()
     core.clean_genres()
     core.retry_nfo_genres()

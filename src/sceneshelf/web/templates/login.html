@@ -10,6 +10,10 @@
     <label class="field"><span>{% trans %}Username{% endtrans %}</span><input type="text" name="username" autocomplete="username" required autofocus></label>
     <label class="field"><span>{% trans %}Password{% endtrans %}</span><input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn primary" style="width:100%;justify-content:center">{% trans %}Log in{% endtrans %}</button>
+    <details class="muted small" style="margin-top:12px">
+      <summary>{% trans %}Forgot password?{% endtrans %}</summary>
+      <p>{% trans %}Create an empty folder named <code>reset-password</code> in SceneShelf's config folder and restart the container. SceneShelf then asks for a new user name and password. Settings, library and PreDB stay.{% endtrans %}</p>
+    </details>
   </form>
 </div>
 {% endblock %}

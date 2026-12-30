@@ -90,6 +90,8 @@ Two separate mounts such as `/volume1/data/music:/music` and `/volume1/data/down
 
 The download folder is only needed for the automatic import. Without one, SceneShelf checks, repairs and sorts the library alone.
 
+**Forgot the password?** Create an empty folder named `reset-password` in the config folder (`./config` with the compose file above) and restart the container. SceneShelf removes the old account and asks for a new user name and password; settings, library and PreDB stay. Until you have entered them, anyone who can reach SceneShelf could, as on the first start.
+
 ### An existing library
 
 If your music is already sorted, for example as `Genre/YYYY/MM/Release` by pre date, the default template `{genre}/{year}/{month}/{release}` matches it, and **Library → Sorting** shows nothing to move. A first **Scan folders** only reads: it moves nothing. Try any other template there first; it shows every planned move before anything happens.

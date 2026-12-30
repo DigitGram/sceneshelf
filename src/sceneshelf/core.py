@@ -34,7 +34,7 @@ from .jobs import BULK_KINDS, Job, JobRunner
 from .library import organize, release_info, repair, scanner
 from .library.health import CheckResult, HealthChecker
 from .nfostore import NfoStore
-from .library.safefs import SafeFS, SafetyError, replace_own_file, save_under_a_free_name
+from .library.safefs import SafeFS, SafetyError, replace_own_file, save_under_a_free_name, take_empty_folder
 from .predb import browse
 from .predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from .predb import timefix
@@ -110,6 +110,13 @@ class SceneShelf:
     @property
     def settings(self) -> Settings:
         return self.settings_store.get()
+
+    def reset_forgotten_password(self) -> None:
+        """An empty folder "reset-password" in the config folder removes the account; setup asks for a new one."""
+        if take_empty_folder(self.env.config_dir / "reset-password"):
+            self.settings_store.save({"auth_username": "", "auth_password_hash": "",
+                                      "auth_epoch": self.settings.auth_epoch + 1})  # ends every login
+            log.warning("Account removed as asked by reset-password: open SceneShelf to create a new one.")
 
     def event(self, level: str, area: str, message: str, release: str | None = None) -> None:
         message = http.redact(message)

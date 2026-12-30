@@ -53,6 +53,14 @@ def _remove_empty_upwards(folder: Path, allowed: Callable[[Path], bool], levels:
         folder = folder.parent
 
 
+def take_empty_folder(folder: Path) -> bool:
+    """Remove an empty folder a user made to ask for something; False if there is no such folder."""
+    if not folder.is_dir():
+        return False
+    _remove_empty_upwards(folder, lambda f: f == folder, levels=1)
+    return not folder.exists()
+
+
 class SafetyError(RuntimeError):
     """SceneShelf refused a file operation that could lose data."""
 
