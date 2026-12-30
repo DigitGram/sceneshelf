@@ -117,8 +117,9 @@ def test_a_changed_indexer_address_keeps_its_key(client):
     core.settings_store.save({"newznab": [old]})
     assert 'data-was="http://hydra:5076"' in client.get("/settings/indexers").text
     row = {**old, "url": "https://hydra:5076", "api_key": "", "was": old["url"]}
-    client.post("/settings", data={"has_newznab": "1", "newznab": __import__("json").dumps([row])})
-    assert core.settings.newznab == [{**old, "url": "https://hydra:5076"}]
+    for _again in range(2):  # the browser may send the same form once more, with the old address
+        client.post("/settings", data={"has_newznab": "1", "newznab": __import__("json").dumps([row])})
+        assert core.settings.newznab == [{**old, "url": "https://hydra:5076"}]
 
 
 def test_duplicates_are_shown_and_one_copy_can_go_to_the_trash(client, release):

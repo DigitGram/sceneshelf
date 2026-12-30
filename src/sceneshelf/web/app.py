@@ -1518,9 +1518,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 for entry in entries:
                     for k in ("name", "url", "api_key", "categories"):
                         entry[k] = str(entry.get(k) or "").strip()
-                    was = entry.pop("was", None) or entry["url"]  # the address may just have been edited
-                    if not entry["api_key"] and was in stored:
-                        entry["api_key"] = stored[was].get("api_key", "")
+                    was = entry.pop("was", None)  # the address may just have been edited
+                    if not entry["api_key"]:
+                        entry["api_key"] = (stored.get(was) or stored.get(entry["url"]) or {}).get("api_key", "")
                     entry["name"] = entry["name"] or entry["url"]
                     entry["categories"] = entry["categories"] or "3000"
                 changes[key] = entries
