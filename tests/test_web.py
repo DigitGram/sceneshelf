@@ -1,5 +1,6 @@
 """Smoke test: every page renders with real data behind it."""
 import re
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1140,8 +1141,10 @@ def test_an_empty_reset_password_folder_removes_the_account_once(client):
     assert not marker.exists() and not core.settings.auth_username
     assert client.get("/library", follow_redirects=False).headers["location"] == "/setup"
     assert client.get("/login", follow_redirects=False).headers["location"] == "/setup"
-    client.post("/setup", data={"username": "new", "password": "password-456", "password_repeat": "password-456"})
-    assert client.get("/library", follow_redirects=False).status_code == 200
+    fresh = TestClient(create_app(core))
+    fresh.post("/setup", data={"username": "new", "password": "password-456", "password_repeat": "password-456"})
+    assert fresh.get("/library", follow_redirects=False).status_code == 200
+    assert client.get("/library", follow_redirects=False).status_code == 303  # the old login has ended
     core.reset_forgotten_password()
     assert core.settings.auth_username == "new"
 
@@ -1156,3 +1159,11 @@ def test_a_mistyped_new_password_is_not_saved(client):
     r = client.post("/setup", data={"username": "u", "password": "password-123", "password_repeat": "password-124"},
                     follow_redirects=True)
     assert "do not match" in r.text and not core.settings.auth_username
+
+
+def test_startup_looks_for_the_reset_folder(monkeypatch):
+    import sceneshelf.__main__ as entry
+    for name in ("SceneShelf", "Scheduler", "create_app", "uvicorn", "logging"):
+        monkeypatch.setattr(entry, name, MagicMock())
+    entry.main()
+    entry.SceneShelf.return_value.reset_forgotten_password.assert_called_once()
