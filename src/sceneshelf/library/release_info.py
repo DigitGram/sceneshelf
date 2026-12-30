@@ -114,7 +114,8 @@ def thumbnail(picture: bytes, size: int = THUMB_SIZE) -> bytes | None:
     try:
         # With an end marker a cut-off scene JPG still gives a usable preview. Pillow's own switch for
         # that counts for all threads, the picture check included.
-        with Image.open(io.BytesIO(picture + jpeg.EOI)) as image:
+        whole = picture if picture.endswith(jpeg.EOI) else picture + jpeg.EOI  # no second copy of a big cover
+        with Image.open(io.BytesIO(whole)) as image:
             image.draft("RGB", (size * 2, size * 2))  # JPEG: decode at reduced scale, much faster
             image = image.convert("RGB")
             image.thumbnail((size, size), Image.Resampling.LANCZOS)
