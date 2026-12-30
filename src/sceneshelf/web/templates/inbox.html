@@ -25,7 +25,7 @@
       <td>{% if r.genre %}<span class="chip genre">{{ r.genre }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>
       <td class="nowrap small">{{ r.pretime|time('%Y-%m-%d') }}</td>
       <td>{{ chip('waiting' if r.status == 'new' else r.status, r.status) }} <span class="small muted">{{ r.status_detail or '' }}</span>
-        {% if r.status == 'unverified' %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/import"><button class="btn small">{% trans %}Import anyway{% endtrans %}</button></form>{% endif %}</td>
+        {% if r.id in importable %}<form class="inline" method="post" action="{{ base }}/release/{{ r.id }}/import"><button class="btn small">{% trans %}Import anyway{% endtrans %}</button></form>{% endif %}</td>
       <td class="nowrap small muted">{{ r.seen_at|ago }}</td>
     </tr>
     {% else %}

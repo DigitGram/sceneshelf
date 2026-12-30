@@ -691,6 +691,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
             start(request, _("Sorting started."), "sort", _("Sort %(name)s", name=name),
                   lambda job: core.apply_plans(plans, job, from_inbox=row["location"] == "inbox"), key=str(release_id))
         elif action == "import":
+            if row["location"] != "inbox":  # an old inbox page: it has been moved into the library since
+                flash(request, _("%(name)s is in the library already.", name=name))
+                return back(request)
             folder = Path(row["path"])
             start(request, _("Import started."), "import", _("Import %(name)s", name=name),
                   lambda job: core.import_folder(folder, job, approved=True), key=str(folder),
@@ -798,8 +801,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
     # -- inbox ----------------------------------------------------------------------
     @app.get("/inbox", response_class=HTMLResponse)
     def inbox(request: Request):
-        rows = core.db.query("SELECT * FROM releases WHERE location='inbox' ORDER BY status='imported', seen_at DESC LIMIT 300")
-        return render(request, "inbox.html", rows=rows, settings=core.settings)
+        rows = core.db.query(
+            "SELECT r.*, r.status IN ('unverified', 'attention') "
+            "AND NOT EXISTS(SELECT 1 FROM findings WHERE release_id=r.id AND action='redownload' AND resolved=0) "
+            "AND NOT EXISTS(SELECT 1 FROM releases l WHERE l.location='library' AND l.name=r.name COLLATE NOCASE) AS held "
+            "FROM releases r WHERE r.location='inbox' ORDER BY r.status='imported', r.seen_at DESC LIMIT 300")
+        importable = {r["id"] for r in rows if r["held"] and organize.sortable_name(r["name"])}
+        return render(request, "inbox.html", rows=rows, importable=importable, settings=core.settings)
 
     # -- sorting ----------------------------------------------------------------------
     @app.get("/sorting", response_class=HTMLResponse)
