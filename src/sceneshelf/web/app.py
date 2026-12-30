@@ -397,9 +397,12 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         """The message on top of the next page. ``lines``: one row per result; a failed one turns the message red."""
         if any(ok is False for ok, *_rest in lines):
             kind = "error"
-        # It travels in the session cookie, which holds 4 KB.
-        request.session["flash"] = {"message": redact(message), "kind": kind, "lines": [
-            (ok, redact(label)[:120], redact(detail)[:160]) for ok, label, detail in lines[:8]]}
+        # It travels in the session cookie, which holds 4 KB: long texts are cut until everything fits.
+        for width in (160, 80, 40, 20):
+            request.session["flash"] = {"message": redact(message)[:4 * width], "kind": kind, "lines": [
+                (ok, redact(label)[:width], redact(detail)[:width]) for ok, label, detail in lines[:8]]}
+            if len(json.dumps(request.session["flash"])) <= 2500:
+                break
 
     def usenet_ready() -> bool:
         return bool(core.settings.newznab and core.settings.usenet_client != "none")
