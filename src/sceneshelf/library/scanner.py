@@ -203,7 +203,8 @@ def sync(db: Database, roots: list[str], location: str = "library", drop_gone: b
         if guarded and not drop_gone and len(lost) > max(GONE_LIMIT_ABS, GONE_LIMIT_SHARE * len(rows)):
             log.warning("%s: %d of %d releases seem gone; keeping them in the index", root, len(lost), len(rows))
             held += len(lost)
-            missing = [r for r in missing if r not in lost]
+            keep = {r["id"] for r in lost}
+            missing = [r for r in missing if r["id"] not in keep]
         for row in missing:
             db.execute("DELETE FROM releases WHERE id=?", (row["id"],))
             gone += 1
