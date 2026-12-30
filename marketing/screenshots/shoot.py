@@ -27,6 +27,7 @@ PAGES = {  # name: (address, width, height)
     "release": (DAMAGED, 1360, 850),
     "missing": ("/missing/1", 1360, 850),
     "sorting": ("/sorting", 1360, 850),
+    "predb": ("/predb", 1360, 850),
 }
 
 
