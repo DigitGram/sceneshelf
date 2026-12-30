@@ -301,6 +301,9 @@ class Mover:
                         raise TransferError(_("%(src)s is still there: wait until the torrent client has moved the new copy away, "
                                               "move away what it left behind, then undo again", src=src))
                     self.fs.from_trash(dst, src)
+                    # The entry of this path may describe the copy that had taken its place.
+                    self.db.execute("UPDATE releases SET status='new', status_detail=NULL, checked_at=NULL WHERE path=?",
+                                    (row["src"],))
                 elif row["op"] == "replace":
                     if row["backup"]:
                         if self.backup_dir is None:
