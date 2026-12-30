@@ -1076,7 +1076,10 @@ class SceneShelf:
             # A copy the scan has just found may be damaged without a finding yet.
             for copy in self.db.query("SELECT id FROM releases WHERE location='library' AND checked_at IS NULL "
                                       "AND name=? COLLATE NOCASE", (name,)):
-                self.check_release(copy["id"], apply_repairs=False)
+                try:
+                    self.check_release(copy["id"], apply_repairs=False)
+                except OSError as exc:  # an unreadable copy must not stop the import of everything else
+                    log.warning("library copy of %s not checked: %s", name, exc)
             copies = self.db.query(
                 "SELECT id, path, EXISTS(SELECT 1 FROM findings WHERE release_id=releases.id AND action='redownload' "
                 "AND resolved=0) AS damaged FROM releases WHERE location='library' AND name=? COLLATE NOCASE", (name,))
