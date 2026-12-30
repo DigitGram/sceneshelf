@@ -924,6 +924,34 @@ def test_the_browser_loads_a_repaired_cover_at_once(web, core):
     assert f"/release/{release_id}/thumb?v=1234567890" in web.get("/library?view=covers").text
 
 
+# -- undoing a repair ---------------------------------------------------------------------------------
+def test_an_undone_repair_shows_as_damaged_again(core, tmp_path):
+    use_srrdb(core, {"01-eiskalt.mp3": MP3, "CD1/00-nordlicht.nfo": NFO})
+    folder = put(tmp_path / "music" / NAME, {"01-eiskalt.mp3": MP3, "CD1/00-nordlicht.nfo": NFO[:-40]})
+    core.settings.auto_repair = True  # must not repair it again at once
+    core.scan()
+    core.check_release(release_id(core))
+    assert core.db.scalar("SELECT status FROM releases") == "repaired"
+    core.db.execute("UPDATE releases SET checked_at=1")
+    assert core.undo(core.db.scalar("SELECT batch FROM journal WHERE op='replace'")) == []
+    assert core.db.scalar("SELECT status FROM releases") == "new"
+    core.jobs.start()
+    until(lambda: not core.jobs.running())
+    row = core.db.one("SELECT status, checked_at FROM releases")
+    assert row["status"] == "attention" and row["checked_at"] > 1  # a new address for the cover, too
+    assert core.repair_waiting() == [release_id(core)]
+    assert (folder / "CD1/00-nordlicht.nfo").read_bytes() == NFO[:-40]
+
+
+def test_undoing_an_srr_update_does_not_start_a_check(core, tmp_path):
+    """The check would only write the same SRR again."""
+    folder = put(tmp_path / "music" / NAME, {"01-eiskalt.mp3": MP3, f"{NAME}.srr": b"old"})
+    core.scan()
+    repair.replace_file(core.db, core.fs(), folder, f"{NAME}.srr", b"new", core.env.backup_dir, "b")
+    assert core.undo("b") == []
+    assert (folder / f"{NAME}.srr").read_bytes() == b"old" and not core.jobs.running()
+
+
 # -- SRR files ----------------------------------------------------------------------------------------
 def own_srr(core, tmp_path) -> Path:
     put(tmp_path / "music" / NAME, {"01-a.mp3": MP3, "00-a.sfv": sfv.render({"01-a.mp3": sfv.crc32_bytes(MP3)})})

@@ -1059,8 +1059,23 @@ class SceneShelf:
         with self.moving_files(self.PAGE_WAIT):
             problems = organize.Mover(self.db, self.fs(), self.torrent_client(), self.env.backup_dir).undo(batch)
         self.scan()
+        self._check_undone_repairs(batch)
         self.event("info", "sort", _n("undo %(batch)s: %(n)s problem", "undo %(batch)s: %(n)s problems", len(problems), batch=batch))
         return problems
+
+    def _check_undone_repairs(self, batch: str) -> None:
+        """A release whose repair was undone is damaged again: check it anew, without repairing it at once.
+        An SRR in the release folder says nothing about the release, and a check would only renew it."""
+        undone = self.db.query("SELECT dst FROM journal WHERE batch=? AND undone=1 AND op IN ('replace','retag') "
+                               "AND dst NOT LIKE '%.srr'", (batch,))
+        for folder in {str(p) for row in undone for p in Path(row["dst"]).parents}:  # the file may be in CD1/
+            row = self.db.one("SELECT id, name FROM releases WHERE path=?", (folder,))
+            if row is None:
+                continue
+            self.db.execute("UPDATE releases SET status='new', status_detail=NULL, checked_at=NULL WHERE id=?", (row["id"],))
+            self.jobs.submit("check-one", _("Check %(name)s", name=row["name"]),
+                             lambda job, release_id=row["id"]: (self.check_release(release_id, apply_repairs=False),
+                                                                _("checked"))[-1], key=str(row["id"]))
 
     # -- inbox ---------------------------------------------------------------------
     def import_folder(self, folder: Path, job: Job | None = None, approved: bool = False) -> str:
