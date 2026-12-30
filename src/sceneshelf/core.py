@@ -274,7 +274,8 @@ class SceneShelf:
         target = self.env.thumb_dir / f"{key}.jpg"
         try:
             changed = cover.stat().st_ctime_ns  # not mtime: unpackers set that to the date in the archive
-            if target.is_file() and target.stat().st_mtime_ns == changed:
+            # Within a microsecond: some file systems store no nanoseconds.
+            if target.is_file() and abs(target.stat().st_mtime_ns - changed) <= 1000:
                 return target.read_bytes()
             data = release_info.thumbnail(cover.read_bytes())
         except OSError:
