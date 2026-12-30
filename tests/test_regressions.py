@@ -877,3 +877,26 @@ def test_a_cut_cover_gets_a_preview_without_loosening_the_check(monkeypatch):
     monkeypatch.setattr(Image.Image, "convert", lambda *a: (switch.append(ImageFile.LOAD_TRUNCATED_IMAGES), load(*a))[1])
     assert release_info.thumbnail(cut)
     assert switch == [False]
+
+
+def test_a_new_cover_with_an_old_date_gets_a_new_preview(core):
+    """Unpackers keep the dates from the archive, so a new cover can look older than its preview."""
+    release_id, cover = with_cover(core)
+    before = core.cover_thumb(release_id).read_bytes()
+    Image.new("RGB", (400, 400)).save(cover)
+    os.utime(cover, (1_000_000_000,) * 2)
+    after = core.cover_thumb(release_id).read_bytes()
+    assert after != before and core.cover_thumb(release_id).read_bytes() == after
+
+
+def test_an_empty_preview_left_by_a_crash_is_made_again(core):
+    release_id, _cover = with_cover(core)
+    core.cover_thumb(release_id).write_bytes(b"")
+    assert core.cover_thumb(release_id).read_bytes()
+
+
+def test_a_preview_is_made_only_once(core, monkeypatch):
+    release_id, _cover = with_cover(core)
+    core.cover_thumb(release_id)
+    monkeypatch.setattr(release_info, "thumbnail", lambda data: pytest.fail("made again"))
+    assert core.cover_thumb(release_id)

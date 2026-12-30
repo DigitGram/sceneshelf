@@ -273,21 +273,24 @@ class SceneShelf:
         key = hashlib.sha1(row["name"].lower().encode()).hexdigest()[:20]
         target = self.env.thumb_dir / f"{key}.jpg"
         try:
-            if target.is_file() and target.stat().st_mtime >= cover.stat().st_mtime:
+            changed = cover.stat().st_ctime_ns  # not mtime: unpackers set that to the date in the archive
+            if target.is_file() and target.stat().st_mtime_ns == changed:
                 return target
             data = release_info.thumbnail(cover.read_bytes())
         except OSError:
             return None
         if data is None:
             return None
-        self._cache_picture(target, data)
+        self._cache_picture(target, data, changed)
         return target
 
-    def _cache_picture(self, target: Path, data: bytes) -> None:
+    def _cache_picture(self, target: Path, data: bytes, mtime_ns: int | None = None) -> None:
         """Swap a picture in complete: another browser may be loading the old one, or making the same one."""
         with self._picture_lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             replace_own_file(target, lambda handle: handle.write(data))
+            if mtime_ns is not None:
+                os.utime(target, ns=(mtime_ns, mtime_ns))
 
     def disk_use(self) -> dict:
         """What SceneShelf itself stores, so the user sees it never grows into a monster.
