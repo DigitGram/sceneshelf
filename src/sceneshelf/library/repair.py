@@ -11,8 +11,9 @@ import time
 from pathlib import Path
 
 from ..db import Database
+from ..i18n import _
 from ..scene import srs
-from .safefs import SafeFS
+from .safefs import SafeFS, SafetyError
 
 
 def is_inside(path: Path, roots: list[str]) -> bool:
@@ -22,6 +23,8 @@ def is_inside(path: Path, roots: list[str]) -> bool:
 def on_disk(folder: Path, relname: str) -> Path:
     """The path of a release's file with the spelling it has on disk: references often differ in case.
     Parts that are not there keep the spelling of ``relname``."""
+    if Path(relname).is_absolute():
+        raise SafetyError(_("not a file name inside the release: %(relname)s", relname=relname))
     path = folder
     for part in Path(relname).parts:
         exact = path / part
