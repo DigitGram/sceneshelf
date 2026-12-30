@@ -108,12 +108,13 @@ def save_under_a_free_name(data: bytes, folder: Path, names: Iterable[str]) -> s
 
 
 def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
-    """Write one of SceneShelf's own files in /config (a PreDB backup slot) in full, then swap it in.
+    """Write one of SceneShelf's own files in /config (a backup, a cached picture) in full, then swap it in.
 
-    Only for SceneShelf's own rotating backups, never for files in a library or inbox.
+    Only for files SceneShelf can make again or rotates, never for files in a library or inbox.
     ``write`` fills ``<target>.part``; the old file stays untouched until the new one
     is complete and synced, so a failed or stopped backup never costs the last good one.
-    The fixed ``.part`` name means a failed attempt leaves one stale file, not one per try.
+    The fixed ``.part`` name means a failed attempt leaves one stale file, not one per try;
+    two callers must not write the same target at once.
     Backups hold API keys and the login, so only SceneShelf's own user may read them (0600).
     Returns the size of the new file.
     """

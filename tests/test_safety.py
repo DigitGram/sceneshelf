@@ -48,11 +48,9 @@ FORBIDDEN = {
 }
 # Torrent client calls that delete data.
 FORBIDDEN_API = r"torrents/delete|torrent-remove|deleteFiles|delete-local-data|removeTorrent|delete_files"
-# The only writes outside SafeFS, each into SceneShelf's own folders (covers, SRR cache): a new
+# The only writes outside SafeFS, each into SceneShelf's own folders (the SRR cache): a new
 # one fails this test until it is checked and added here.
 WRITES_ALLOWED = {
-    ("core.py", "(self.env.picture_dir / name).write_bytes(data)"),  # artist pictures in /config
-    ("core.py", "target.write_bytes(data)"),  # cover thumbnails in /config
     ("core.py", "target.write_bytes(result.srr_data)"),  # the SRR folder, never inside a library
     ("core.py", "kept.write_bytes(data)"),  # single files from srrdb, beside the SRRs
     ("web/app.py", "target.write_bytes(checker.build_srr(Path(row[\"path\"])))"),  # the same SRR folder

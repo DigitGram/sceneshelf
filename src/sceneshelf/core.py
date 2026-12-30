@@ -90,6 +90,7 @@ class SceneShelf:
         self._files = threading.RLock()
         self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
+        self._picture_lock = threading.Lock()  # see _cache_picture()
         self._counting_lock = threading.Lock()
         self._counting: set[str] = set()  # see kept()
         self._recount_turn = threading.Lock()
@@ -193,8 +194,7 @@ class SceneShelf:
         def save(name: str, data: bytes) -> None:  # band photos, only ever into /config/cache/artists
             if not re.fullmatch(r"[0-9a-z-]+\.(jpg|png|webp)", name):
                 raise ValueError(_("unexpected picture name %(name)s", name=repr(name)))
-            self.env.picture_dir.mkdir(parents=True, exist_ok=True)
-            (self.env.picture_dir / name).write_bytes(data)
+            self._cache_picture(self.env.picture_dir / name, data)
         return ArtistLookup(self.db, save)
 
     def discover(self) -> Discover:
@@ -281,9 +281,14 @@ class SceneShelf:
         data = release_info.thumbnail(cover)
         if data is None:
             return None
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        self._cache_picture(target, data)
         return target
+
+    def _cache_picture(self, target: Path, data: bytes) -> None:
+        """Swap a picture in complete: another browser may be loading the old one, or making the same one."""
+        with self._picture_lock:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            replace_own_file(target, lambda handle: handle.write(data))
 
     def disk_use(self) -> dict:
         """What SceneShelf itself stores, so the user sees it never grows into a monster.

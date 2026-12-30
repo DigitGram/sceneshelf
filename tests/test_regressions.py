@@ -4,17 +4,19 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
 from sceneshelf.integrations import torrent, usenet
 from sceneshelf.jobs import JobRunner
-from sceneshelf.library import organize, repair, scanner
+from sceneshelf.library import organize, release_info, repair, scanner
 from sceneshelf.library.safefs import SafeFS, SafetyError
 from sceneshelf.predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from sceneshelf.predb.store import PreStore
@@ -835,3 +837,32 @@ def test_the_backup_list_does_not_read_whole_backups(core, monkeypatch):
     core.create_backup("manual")
     monkeypatch.setattr(Path, "read_bytes", lambda self: pytest.fail("read the whole file"))
     assert [b["kind"] == "Unreadable" for b in core.backups()] == [False]
+
+
+# -- covers -------------------------------------------------------------------------------------------
+def with_cover(core) -> tuple[int, Path]:
+    folder = put(Path(core.settings.library_paths[0]) / NAME, {"01-a.mp3": MP3})
+    Image.effect_noise((400, 400), 90).save(folder / "00-front.jpg")
+    core.scan()
+    return core.db.scalar("SELECT id FROM releases"), folder / "00-front.jpg"
+
+
+def test_a_cover_being_sent_stays_whole_when_it_is_made_again(core):
+    """The browser got an empty cover, and kept it for a day."""
+    release_id, cover = with_cover(core)
+    thumb = core.cover_thumb(release_id)
+    before = thumb.read_bytes()
+    with thumb.open("rb") as sending:
+        Image.new("RGB", (400, 400)).save(cover)
+        os.utime(cover, (time.time() + 60,) * 2)
+        assert core.cover_thumb(release_id).read_bytes() != before
+        assert sending.read() == before
+
+
+def test_browsers_opening_the_cover_grid_at_once_all_get_covers(core, monkeypatch):
+    release_id, _cover = with_cover(core)
+    everyone, make = threading.Barrier(8), release_info.thumbnail
+    monkeypatch.setattr(release_info, "thumbnail", lambda data: (everyone.wait(10), make(data))[1])
+    with ThreadPoolExecutor(8) as browsers:
+        covers = list(browsers.map(lambda _: core.cover_thumb(release_id).read_bytes(), range(8)))
+    assert len(set(covers)) == 1 and covers[0].endswith(b"\xff\xd9")
