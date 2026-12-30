@@ -49,10 +49,10 @@
 - Checks finished downloads and sorts them into the library. Torrents keep seeding through hardlinks.
 - Swaps a damaged release for a new download once every track matches its checksum.
 
-**Find what you miss**
+**Find what you're missing**
 
 - Your own PreDB: search, filters, NFOs, nukes and statistics.
-- Watch rules such as “all MP3 Hard Rock since 2014” list what you lack and can send it to SABnzbd, NZBGet or Soulseek (slskd).
+- Watch rules such as “all MP3 Hard Rock since 2014” list what you don't have yet and can send it to SABnzbd, NZBGet or Soulseek (slskd).
 - Requests fetch an album as soon as it is out.
 - Discover shows upcoming albums, charts and band info.
 - Works as a filter for [autobrr](docs/api.md#autobrr).
@@ -63,7 +63,7 @@ More on each point: [all features in detail](docs/details.md).
 
 ## Screenshots
 
-Click a picture to see it in full size.
+Click a picture to see it at full size.
 
 <table>
   <tr>
@@ -74,7 +74,7 @@ Click a picture to see it in full size.
           <img src="docs/screenshots/release-light.webp" alt="A release page with one missing track and a button to repair two files">
         </picture>
       </a>
-      <br><b>A damaged release</b><br>One track is missing, two small files can be repaired.
+      <br><b>A damaged release</b><br>One track is missing, and two small files can be repaired.
     </td>
     <td width="50%" valign="top">
       <a href="https://raw.githubusercontent.com/DigitGram/sceneshelf/main/docs/screenshots/missing-dark.webp">
@@ -108,11 +108,11 @@ Click a picture to see it in full size.
   </tr>
 </table>
 
-All artists and releases in these pictures are invented.
+All artists and releases in these pictures are made up.
 
 ## Install
 
-1. Put your music and your downloads below **one** common folder. Hardlinks do not work across two mounts.
+1. Put your music and your downloads inside **one** common folder. Hardlinks do not work across two mounts.
 2. Save this as `compose.yaml` and adjust the IDs, the time zone and the folder:
 
 ```yaml

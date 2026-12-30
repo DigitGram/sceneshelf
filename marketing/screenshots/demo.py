@@ -1,6 +1,6 @@
 """Fill a demo setup for the README screenshots. Every artist, release and group in it is invented.
 
-Runs inside the SceneShelf image; shoot.sh calls it with /demo as an empty folder that holds audio/*.mp3.
+Runs inside the SceneShelf image; run_demo.sh calls it with /demo as an empty folder that holds audio/*.mp3.
 """
 
 import colorsys

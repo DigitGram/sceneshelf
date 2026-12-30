@@ -45,7 +45,7 @@ Still keep backups. On a Synology NAS, Btrfs snapshots of the music share (Snaps
 
 A watch rule describes what you collect: one or several genres, sections, and a date range. Type the genres or tick them in a list. SceneShelf compares it with the pre database and shows:
 
-- a coverage map, one cell per month, with the number of releases you still miss,
+- a coverage map, one cell per month, with the number of releases you are still missing,
 - the list of missing releases, as text or CSV export,
 - buttons to search Usenet (through your indexers) or Soulseek.
 
