@@ -84,7 +84,8 @@ def test_the_page_offers_the_rename(setup):
     core, fake, folder, release_id = setup
     core.check_release(release_id)
     with TestClient(create_app(core)) as client:
-        client.post("/setup", data={"username": "u", "password": "password-123"}, follow_redirects=False)
+        client.post("/setup", data={"username": "u", "password": "password-123",
+                                    "password_repeat": "password-123"}, follow_redirects=False)
         assert f"/release/{release_id}/rename" in client.get(f"/release/{release_id}").text
         assert f"/release/{release_id}" in client.get("/library?status=names").text
         client.post(f"/release/{release_id}/rename", follow_redirects=False)

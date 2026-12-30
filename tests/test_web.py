@@ -24,7 +24,8 @@ def client(tmp_path, release):
     core.db.execute("INSERT INTO rules(name, genre, date_from) VALUES('BM', 'Black Metal', '2023-01-01')")
     app = create_app(core)
     with TestClient(app) as c:
-        assert c.post("/setup", data={"username": "u", "password": "password-123"},
+        assert c.post("/setup", data={"username": "u", "password": "password-123",
+                      "password_repeat": "password-123"},
                       follow_redirects=False).status_code == 303
         c.core = core
         yield c
@@ -780,7 +781,8 @@ def test_forms_from_other_sites_are_refused(client):
     r = client.post(f"/api/v1/autobrr/check?apikey={key}", json={"release": NAME}, headers={"Origin": "http://autobrr.lan"})
     assert "another site" not in r.text
     # the first-run setup cannot be sent from another site either
-    assert client.post("/setup", data={"username": "a", "password": "password-123"},
+    assert client.post("/setup", data={"username": "a", "password": "password-123",
+                       "password_repeat": "password-123"},
                        headers={"Origin": "http://evil.example"}).status_code == 403
 
 
@@ -867,7 +869,7 @@ def test_a_new_password_needs_the_current_one_and_ends_other_logins(client):
     other = TestClient(create_app(client.core))
     assert other.post("/login", data={"username": "u", "password": "password-123"}, follow_redirects=False).status_code == 303
     assert other.get("/library", follow_redirects=False).status_code == 200
-    form = {"has_discover": "1", "new_password": "a-new-password"}
+    form = {"has_discover": "1", "new_password": "a-new-password", "password_repeat": "a-new-password"}
     assert "enter the current one" in client.post("/settings", data=form, follow_redirects=True).text
     assert "at least 8" in client.post("/settings", data={**form, "new_password": "short", "current_password": "password-123"},
                                        follow_redirects=True).text
@@ -908,7 +910,7 @@ def test_sceneshelf_works_behind_a_proxy_at_a_path(tmp_path, release):
     c = TestClient(create_app(core), root_path="/shelf")
     r = c.get("/shelf/library", follow_redirects=False)
     assert r.headers["location"] == "/shelf/setup"
-    r = c.post("/shelf/setup", data={"username": "u", "password": "password-123"}, follow_redirects=False)
+    r = c.post("/shelf/setup", data={"username": "u", "password": "password-123", "password_repeat": "password-123"}, follow_redirects=False)
     assert r.headers["location"] == "/shelf/settings/library"
     assert c.get("/shelf/library", follow_redirects=False).status_code == 200
     c.cookies.clear()
@@ -1137,7 +1139,19 @@ def test_an_empty_reset_password_folder_removes_the_account_once(client):
     core.reset_forgotten_password()
     assert not marker.exists() and not core.settings.auth_username
     assert client.get("/library", follow_redirects=False).headers["location"] == "/setup"
-    client.post("/setup", data={"username": "new", "password": "password-456"})
+    client.post("/setup", data={"username": "new", "password": "password-456", "password_repeat": "password-456"})
     assert client.get("/library", follow_redirects=False).status_code == 200
     core.reset_forgotten_password()
     assert core.settings.auth_username == "new"
+
+
+def test_a_mistyped_new_password_is_not_saved(client):
+    core = client.core
+    old = core.settings.auth_password_hash
+    form = {"new_password": "a-new-password", "password_repeat": "a-new-passwort", "current_password": "password-123"}
+    assert "do not match" in client.post("/settings", data=form, follow_redirects=True).text
+    assert core.settings.auth_password_hash == old
+    core.settings_store.save({"auth_username": "", "auth_password_hash": ""})  # as after a fresh install
+    r = client.post("/setup", data={"username": "u", "password": "password-123", "password_repeat": "password-124"},
+                    follow_redirects=True)
+    assert "do not match" in r.text and not core.settings.auth_username

@@ -272,6 +272,7 @@
 </fieldset>
 <fieldset><legend>{% trans %}Security{% endtrans %}</legend>
   {% call row('new_password', _('New password for %(name)s', name=s.auth_username), _('At least 8 characters. Every other browser is logged out.')) %}<input type="password" id="f-new_password" name="new_password" autocomplete="new-password" placeholder="{{ _("leave empty to keep the current one") }}">{% endcall %}
+  {% call row('password_repeat', _('Repeat password')) %}<input type="password" id="f-password_repeat" name="password_repeat" autocomplete="new-password">{% endcall %}
   {% call row('current_password', _('Current password')) %}<input type="password" id="f-current_password" name="current_password" autocomplete="current-password" placeholder="{{ _("only to set a new one") }}">{% endcall %}
   {{ check('auth_disabled_for_local', _('No login from the local network'), _('Only if nothing outside your LAN can reach SceneShelf. Not through a reverse proxy, unless it is in SCENESHELF_TRUSTED_PROXIES.')) }}
 </fieldset>

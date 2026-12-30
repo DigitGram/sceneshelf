@@ -1850,5 +1850,7 @@
   "Comparing with the PreDB": "Abgleich mit der PreDB",
   "no torrent client is set up; add it again to undo this move": "Kein Torrent-Client eingerichtet. Richte ihn wieder ein, um dieses Verschieben rückgängig zu machen.",
   "Forgot password?": "Passwort vergessen?",
-  "Create an empty folder named <code>reset-password</code> in SceneShelf's config folder and restart the container. SceneShelf then asks for a new user name and password. Settings, library and PreDB stay.": "Lege im Config-Ordner von SceneShelf einen leeren Ordner namens <code>reset-password</code> an und starte den Container neu. Danach fragt SceneShelf nach einem neuen Benutzernamen und Passwort. Einstellungen, Bibliothek und PreDB bleiben erhalten."
+  "Create an empty folder named <code>reset-password</code> in SceneShelf's config folder and restart the container. SceneShelf then asks for a new user name and password. Settings, library and PreDB stay.": "Lege im Config-Ordner von SceneShelf einen leeren Ordner namens <code>reset-password</code> an und starte den Container neu. Danach fragt SceneShelf nach einem neuen Benutzernamen und Passwort. Einstellungen, Bibliothek und PreDB bleiben erhalten.",
+  "Repeat password": "Passwort wiederholen",
+  "The two passwords do not match.": "Die beiden Passwörter stimmen nicht überein."
 }

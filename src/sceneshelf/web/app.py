@@ -469,11 +469,15 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         return render(request, "setup.html")
 
     @app.post("/setup")
-    def setup_save(request: Request, username: str = Form(...), password: str = Form(...)):
+    def setup_save(request: Request, username: str = Form(...), password: str = Form(...),
+                   password_repeat: str = Form("")):
         if core.settings.auth_username:
             raise HTTPException(403)
         if len(password) < 8:
             flash(request, _("Use at least 8 characters for the password."), "error")
+            return RedirectResponse("/setup", status_code=303)
+        if password != password_repeat:
+            flash(request, _("The two passwords do not match."), "error")
             return RedirectResponse("/setup", status_code=303)
         core.settings_store.save({"auth_username": username.strip(), "auth_password_hash": auth.hash_password(password)})
         log_in(request, username.strip())
@@ -1552,6 +1556,9 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                 return back(request)
             if len(new_password) < 8:
                 flash(request, _("Use at least 8 characters for the password."), "error")
+                return back(request)
+            if new_password != str(form.get("password_repeat") or ""):
+                flash(request, _("The two passwords do not match."), "error")
                 return back(request)
             changes["auth_password_hash"] = auth.hash_password(new_password)
             changes["auth_epoch"] = current.auth_epoch + 1
