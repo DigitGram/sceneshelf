@@ -1406,6 +1406,8 @@ class SceneShelf:
                     reqs.update(self.db, req.id, note=_("%(name)s is on the wanted list, fetch it by hand (no Usenet set up)",
                                                         name=req.scene_name) if req.exact_name else
                                 _("the pre is out (%(name)s); it is on the wanted list, fetch it by hand (no Usenet set "
+            elif row and row["status"] == "unverified":
+                reqs.update(self.db, req.id, note=_("downloaded; it waits in the inbox for your OK"))
                                   "up)", name=req.scene_name))
             if not pre and req.state == "waiting" and req.note is None:
                 reqs.update(self.db, req.id, note=_("no pre in the PreDB yet"))
