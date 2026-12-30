@@ -25,6 +25,7 @@ class Scheduler:
         self.app = app
         self._pending: dict[Path, float] = {}  # inbox folder -> last change (monotonic)
         self._lock = threading.Lock()
+        self._forgotten = False  # pending folders were dropped: the watcher has to look at the inbox anew
 
     def start(self) -> None:
         threading.Thread(target=self._timer_loop, name="sceneshelf-timer", daemon=True).start()
@@ -113,6 +114,7 @@ class Scheduler:
         with self._lock:
             for folder in [f for f in self._pending if f.parent not in roots]:
                 del self._pending[folder]  # watching was switched off, or this inbox removed
+                self._forgotten = True
             ready = [f for f, t in self._pending.items() if now - t >= settle]
             for folder in ready:
                 del self._pending[folder]
@@ -149,6 +151,7 @@ class Scheduler:
         if not s.inbox_watch or not roots:
             time.sleep(30)
             return
+        self._forgotten = False
         # Existing folders that were never imported get picked up on start.
         for root in roots:
             for child in root.iterdir():
@@ -163,5 +166,5 @@ class Scheduler:
                 if top is not None:
                     self.notice(top)
             current = self.app.settings
-            if current.inbox_paths != s.inbox_paths or not current.inbox_watch:
+            if current.inbox_paths != s.inbox_paths or not current.inbox_watch or self._forgotten:
                 return
