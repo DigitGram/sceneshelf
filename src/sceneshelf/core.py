@@ -494,6 +494,8 @@ class SceneShelf:
             "SELECT filename, kind FROM findings WHERE release_id=? AND resolved=1", (release_id,))}
         shown = [f for f in result.findings if (f.filename.lower(), f.kind) not in hidden]
         status = result.status
+        if in_inbox and result.unproven and status == "ok":
+            status = "unverified"  # right names and sizes prove little; the inbox offers "Import anyway"
         if repaired and status == "attention" and not any(
                 f.action in ISSUE_ACTIONS for f in shown):
             status = "repaired"
@@ -1108,9 +1110,7 @@ class SceneShelf:
                 return "incomplete"
             if s.inbox_require_complete and unproven and not approved:
                 message = _("not every track can be checked (no SFV, not on srrdb); import it by hand when it is complete")
-                # Not "ok": the right names and sizes prove little, and the inbox offers "Import anyway".
-                self.db.execute("UPDATE releases SET status=CASE status WHEN 'ok' THEN 'unverified' ELSE status END, "
-                                "status_detail=? WHERE id=?", (message, row["id"]))
+                self.db.execute("UPDATE releases SET status_detail=? WHERE id=?", (message, row["id"]))
                 self.event("warn", "inbox", message, name)
                 return message
             plans = self.plan([row["id"]], location="inbox")
