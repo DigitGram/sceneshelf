@@ -17,6 +17,8 @@ from pathlib import PurePosixPath
 from typing import Protocol
 from urllib.parse import urlsplit
 
+import httpx
+
 from ..i18n import _
 from ..sources import http
 
@@ -39,6 +41,18 @@ class TorrentClient(Protocol):
     def seeds(self, folder: str) -> bool: ...
     def move(self, torrent: Torrent, new_save_path: str) -> None: ...
     def test(self) -> str: ...
+
+
+class MoveUnclear(RuntimeError):
+    """The client gave no answer to a move: it may still carry it out."""
+
+
+def may_have_moved(exc: Exception) -> bool:
+    """May a move that ended in ``exc`` still happen? Yes, once the request had reached the client."""
+    if isinstance(exc, httpx.HTTPStatusError):  # from a proxy that gave up waiting for the client
+        return exc.response.status_code in (502, 503, 504)
+    return isinstance(exc, MoveUnclear) or (
+        isinstance(exc, httpx.TransportError) and not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)))
 
 
 def _same(a: str, b: str) -> bool:
@@ -94,6 +108,7 @@ class QBittorrent(_Client):
                 for t in response.json()]
 
     def move(self, torrent: Torrent, new_save_path: str) -> None:
+        self._listed = None
         self._login()
         response = self._http.post(f"{self.url}/api/v2/torrents/setLocation",
                                    data={"hashes": torrent.id, "location": new_save_path})
@@ -108,7 +123,6 @@ class Transmission(_Client):
     def __init__(self, url: str, username: str = "", password: str = ""):
         self.url = url.rstrip("/")
         if not self.url.endswith("/rpc"):
-        self._listed = None
             self.url += "/transmission/rpc"
         auth = (username, password) if username else None
         self._http = http.client(auth=auth)
@@ -134,6 +148,7 @@ class Transmission(_Client):
                 for t in data.get("torrents", [])]
 
     def move(self, torrent: Torrent, new_save_path: str) -> None:
+        self._listed = None
         self._rpc("torrent-set-location", {"ids": [int(torrent.id)], "location": new_save_path, "move": True})
 
     def test(self) -> str:
@@ -148,7 +163,6 @@ class Deluge(_Client):
         if not self.url.endswith("/json"):
             self.url += "/json"
         self.password = password
-        self._listed = None
         self._http = http.client()
         self._ids = itertools.count(1)
         self._ready = False
@@ -180,6 +194,7 @@ class Deluge(_Client):
         return [Torrent(h, t["name"], t["save_path"], float(t.get("progress", 0)) / 100) for h, t in data.items()]
 
     def move(self, torrent: Torrent, new_save_path: str) -> None:
+        self._listed = None
         self._connect()
         self._call("core.move_storage", [torrent.id], new_save_path)
 
@@ -194,7 +209,6 @@ class RTorrent(_Client):
     rTorrent cannot move a torrent's data on its own. To move one, SceneShelf stops it, has rTorrent
     run ``mv`` on its side (the arguments are passed as a list, no shell), points it at the new
     folder and starts it again. The client never deletes anything else.
-        self._listed = None
     """
 
     def __init__(self, url: str, username: str = "", password: str = ""):
@@ -230,6 +244,7 @@ class RTorrent(_Client):
         return torrents
 
     def move(self, torrent: Torrent, new_save_path: str) -> None:
+        self._listed = None
         multi = next((m for t, m in self._with_kind() if t.id == torrent.id), None)
         if multi is None:
             raise RuntimeError(_("rTorrent no longer has this torrent"))
@@ -244,13 +259,12 @@ class RTorrent(_Client):
             # rTorrent answered: mv itself failed. With the data still in its old place, seed on from there.
             if os.path.lexists(source) and not moved():
                 self._call("d.start", torrent.id)
-        self._listed = None
             raise
         except Exception as exc:
             # No answer (a timeout, a proxy's 502/504, a dropped connection): mv may still be running.
             # Starting the torrent at either place could damage the data, so it stays stopped.
             if not moved():
-                raise RuntimeError(_("rTorrent did not report the end of moving %(name)s; the torrent stays stopped. Start it in "
+                raise MoveUnclear(_("rTorrent did not report the end of moving %(name)s; the torrent stays stopped. Start it in "
                                      "rTorrent once the move is done.",
                                      name=torrent.name)) from exc
         # Some mv versions skip an existing target with -n and still report success: SceneShelf sees

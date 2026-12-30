@@ -31,7 +31,7 @@ from zoneinfo import ZoneInfo
 from ..i18n import _
 from ..db import Database
 from .safefs import SafeFS, SafetyError
-from ..integrations.torrent import TorrentClient
+from ..integrations.torrent import TorrentClient, may_have_moved
 from ..scene import dates, genres, names
 
 DATE_TOKENS = {"year", "month", "day", "date"}  # pre time
@@ -226,7 +226,12 @@ class Mover:
                 # The client moves what lies in its save path: that must be exactly this folder.
                 if content.name != dst.name or content.parent != PurePosixPath(torrent.save_path):
                     raise TransferError(_("torrent name differs from the folder name; cannot move via client"))
-                self.client.move(torrent, str(dst.parent))
+                try:
+                    self.client.move(torrent, str(dst.parent))
+                except Exception as exc:
+                    if may_have_moved(exc):
+                        self._journal(batch, op, src, dst)
+                    raise
                 self._journal(batch, op, src, dst)  # the client has it: Undo must work even while it moves
                 self._wait_for_client(src, dst)
                 return op
@@ -260,6 +265,8 @@ class Mover:
     def undo(self, batch: str) -> list[str]:
         problems = []
         rows = self.db.query("SELECT * FROM journal WHERE batch=? AND undone=0 ORDER BY id DESC", (batch,))
+        by_client = {r["dst"] for r in self.db.query("SELECT dst FROM journal WHERE batch=? AND op='client'", (batch,))}
+        awaited = set()  # folders the torrent client may still move something to
         for row in rows:
             src, dst = Path(row["src"]), Path(row["dst"])
             try:
@@ -270,9 +277,13 @@ class Mover:
                         raise TransferError(_("the original %(src)s is gone; keeping %(dst)s", src=src, dst=dst))
                     self.fs.to_trash(dst)  # the original is still there; the trash keeps this one too
                 elif row["op"] == "client":
+                    awaited.add(row["dst"])
                     if not self.client:  # fail, so that Undo stays possible
                         raise TransferError(_("no torrent client is set up; add it again to undo this move"))
                     torrent = self.client.find(str(dst))
+                    if (torrent or self.client.find(str(src)) is None
+                            or time.time() - row["created_at"] > self.CLIENT_FINISH):
+                        awaited.discard(row["dst"])  # it has arrived, or it never will
                     if torrent is None:
                         raise TransferError(_("torrent not found in client"))
                     self.client.move(torrent, str(src.parent))  # not awaited: this runs in a page request
@@ -282,7 +293,13 @@ class Mover:
                         raise TransferError(_("the changed track %(src)s is no longer in the trash", src=src))
                     self.fs.to_trash(dst)
                     self.fs.from_trash(src, dst)
-                elif row["op"] == "trash":  # a duplicate copy: put it back where it was
+                elif row["op"] == "trash":  # a duplicate or replaced copy: put it back where it was
+                    if row["src"] in awaited:
+                        raise TransferError(_("the torrent client may still move the new copy there; undo later, or remove the torrent in "
+                                              "the client first"))
+                    if row["src"] in by_client and os.path.lexists(src):
+                        raise TransferError(_("%(src)s is still there: wait until the torrent client has moved the new copy away, "
+                                              "move away what it left behind, then undo again", src=src))
                     self.fs.from_trash(dst, src)
                 elif row["op"] == "replace":
                     if row["backup"]:
