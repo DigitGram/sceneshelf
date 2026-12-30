@@ -1139,6 +1139,7 @@ def test_an_empty_reset_password_folder_removes_the_account_once(client):
     core.reset_forgotten_password()
     assert not marker.exists() and not core.settings.auth_username
     assert client.get("/library", follow_redirects=False).headers["location"] == "/setup"
+    assert client.get("/login", follow_redirects=False).headers["location"] == "/setup"
     client.post("/setup", data={"username": "new", "password": "password-456", "password_repeat": "password-456"})
     assert client.get("/library", follow_redirects=False).status_code == 200
     core.reset_forgotten_password()

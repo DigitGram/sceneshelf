@@ -486,6 +486,8 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
 
     @app.get("/login", response_class=HTMLResponse)
     def login_page(request: Request, next: str = "/"):
+        if not core.settings.auth_username:  # e.g. the same tab, reloaded after a password reset
+            return RedirectResponse("/setup", status_code=303)
         return render(request, "login.html", next=next)
 
     @app.post("/login")
