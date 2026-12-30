@@ -7,7 +7,7 @@ from pathlib import Path
 import mutagen
 
 from ..i18n import N_
-from ..scene import dates, genres, names, nfo
+from ..scene import dates, genres, jpeg, names, nfo
 from .scanner import AUDIO_EXTS, foreign_dirs
 
 
@@ -106,14 +106,15 @@ def cover_file(folder: Path) -> Path | None:
 THUMB_SIZE = 300  # px; about 15 KB a cover, so even 10,000 covers stay near 150 MB
 
 
-def thumbnail(picture: Path, size: int = THUMB_SIZE) -> bytes | None:
+def thumbnail(picture: bytes, size: int = THUMB_SIZE) -> bytes | None:
     """A small JPEG of a cover for the library grid, or None for a picture Pillow cannot read."""
     import io
 
-    from PIL import Image, ImageFile
-    ImageFile.LOAD_TRUNCATED_IMAGES = True  # a cut-off scene JPG still gives a usable preview
+    from PIL import Image
     try:
-        with Image.open(picture) as image:
+        # With an end marker a cut-off scene JPG still gives a usable preview. Pillow's own switch for
+        # that counts for all threads, the picture check included.
+        with Image.open(io.BytesIO(picture + jpeg.EOI)) as image:
             image.draft("RGB", (size * 2, size * 2))  # JPEG: decode at reduced scale, much faster
             image = image.convert("RGB")
             image.thumbnail((size, size), Image.Resampling.LANCZOS)
@@ -122,8 +123,6 @@ def thumbnail(picture: Path, size: int = THUMB_SIZE) -> bytes | None:
             return out.getvalue()
     except (OSError, ValueError, Image.DecompressionBombError):
         return None
-    finally:
-        ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
 FILE_KINDS = {".nfo": N_("Info"), ".sfv": N_("Checksums"), ".m3u": N_("Playlist"), ".m3u8": N_("Playlist"),

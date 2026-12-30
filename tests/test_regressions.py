@@ -1,5 +1,6 @@
 """Regression tests for the bugs found in the audit of 0.8.0."""
 
+import io
 import os
 import re
 import threading
@@ -10,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageFile
 
 from sceneshelf import jobs as jobs_mod
 from sceneshelf.core import SceneShelf
@@ -866,3 +867,13 @@ def test_browsers_opening_the_cover_grid_at_once_all_get_covers(core, monkeypatc
     with ThreadPoolExecutor(8) as browsers:
         covers = list(browsers.map(lambda _: core.cover_thumb(release_id).read_bytes(), range(8)))
     assert len(set(covers)) == 1 and covers[0].endswith(b"\xff\xd9")
+
+
+def test_a_cut_cover_gets_a_preview_without_loosening_the_check(monkeypatch):
+    """Pillow's "load cut pictures" switch counts for the whole program: other previews and the check too."""
+    out = io.BytesIO()
+    Image.effect_noise((400, 400), 90).save(out, "JPEG")
+    cut, load, switch = out.getvalue()[:-9000], Image.Image.convert, []
+    monkeypatch.setattr(Image.Image, "convert", lambda *a: (switch.append(ImageFile.LOAD_TRUNCATED_IMAGES), load(*a))[1])
+    assert release_info.thumbnail(cut)
+    assert switch == [False]

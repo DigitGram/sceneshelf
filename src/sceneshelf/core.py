@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import logging
 import os
@@ -198,7 +197,7 @@ class SceneShelf:
         return ArtistLookup(self.db, save)
 
     def discover(self) -> Discover:
-        return Discover(self.db, lambda data: release_info.thumbnail(io.BytesIO(data)))
+        return Discover(self.db, release_info.thumbnail)
 
     def queue_cover_lookup(self, artist: str, title: str) -> None:
         """Covers only Apple's iTunes search may have: collected here, fetched one by one in the background."""
@@ -276,9 +275,9 @@ class SceneShelf:
         try:
             if target.is_file() and target.stat().st_mtime >= cover.stat().st_mtime:
                 return target
+            data = release_info.thumbnail(cover.read_bytes())
         except OSError:
             return None
-        data = release_info.thumbnail(cover)
         if data is None:
             return None
         self._cache_picture(target, data)
