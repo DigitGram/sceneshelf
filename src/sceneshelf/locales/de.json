@@ -1859,7 +1859,7 @@
   "the old copy is in the trash folder, not in the library: %(problems)s (undo: batch %(batch)s)": "die alte Kopie liegt im Papierkorb, nicht in der Bibliothek: %(problems)s (rückgängig: Lauf %(batch)s)",
   "%(src)s is still there: wait until the torrent client has moved the new copy away, move away what it left behind, then undo again": "%(src)s ist noch da: Warte, bis der Torrent-Client die neue Kopie weggeschoben hat, verschiebe, was er übrig gelassen hat, und mach den Lauf dann erneut rückgängig",
   "%(name)s is in the library already.": "%(name)s ist schon in der Bibliothek.",
-  "the library copy has tracks this download lacks, so nothing was replaced; to import it anyway, move the library copy to the trash first": "die Kopie in der Bibliothek hat Tracks, die diesem Download fehlen, deshalb wurde nichts ersetzt; um ihn trotzdem zu importieren, verschiebe zuerst die Kopie aus der Bibliothek in den Papierkorb",
+  "the library copy has tracks this download lacks, so nothing was replaced; to import it anyway, move the library copy out of the library folder yourself first": "die Kopie in der Bibliothek hat Tracks, die diesem Download fehlen, deshalb wurde nichts ersetzt; um ihn trotzdem zu importieren, verschiebe zuerst die Kopie von Hand aus dem Bibliotheksordner",
   "downloaded; it waits in the inbox for your OK": "heruntergeladen; es wartet im Eingang auf dein OK",
   "not a file name inside the release: %(relname)s": "kein Dateiname innerhalb des Releases: %(relname)s",
   "the library folder is missing or empty": "der Bibliotheksordner fehlt oder ist leer",

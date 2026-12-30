@@ -1160,7 +1160,7 @@ class SceneShelf:
         if known <= HealthChecker.local_files(folder).keys():
             return ""
         return _("the library copy has tracks this download lacks, so nothing was replaced; to import it anyway, "
-                 "move the library copy to the trash first")
+                 "move the library copy out of the library folder yourself first")
 
     def _put_back(self, batch: str, name: str) -> str:
         """Undo a replacement that failed: the old copy is better than none. Returns a warning when it is not back."""
