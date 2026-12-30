@@ -153,6 +153,7 @@ def test_a_good_download_replaces_a_damaged_copy_and_undo_brings_it_back(core, t
     assert core.db.scalar("SELECT state FROM wanted") == "done"
     assert core.undo(core.state_get("last_batch")) == []
     assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+    assert core.db.scalar("SELECT status FROM releases WHERE location='library'") == "new"  # no longer "ok"
 
 
 @pytest.mark.parametrize("download", ["damaged", "unknown"])
@@ -200,7 +201,10 @@ def test_a_download_with_only_the_right_sizes_waits_for_your_ok(core, tmp_path, 
     folder = put(tmp_path / "inbox" / NAME, {n: bytes(len(d)) for n, d in {**TRACKS, **SFV}.items()})
     core.import_folder(folder)
     assert not (tmp_path / "music" / NAME).exists()
-    assert f"/release/{release_id(core, 'inbox')}/import" in web.get("/inbox").text
+    button = f"/release/{release_id(core, 'inbox')}/import"
+    assert button in web.get("/inbox").text
+    core.check_release(release_id(core, "inbox"))
+    assert button in web.get("/inbox").text
 
 
 def test_a_disc_without_its_sfv_waits_for_your_ok(core, tmp_path):
@@ -223,6 +227,14 @@ def test_a_damaged_copy_nobody_has_checked_yet_is_replaced_too(core, tmp_path, m
     monkeypatch.setattr(organize.Mover, "transfer", real)
     core.import_folder(tmp_path / "inbox" / NAME)
     assert (folder / "01-eiskalt.mp3").read_bytes() == MP3
+
+
+def test_an_unreadable_library_copy_does_not_stop_the_import(core, tmp_path):
+    use_srrdb(core, GOOD)
+    folder = put(tmp_path / "music" / NAME, {"00-nordlicht.nfo": NFO, "02-frost.mp3": MP3})
+    (folder / "01-eiskalt.mp3").symlink_to(tmp_path / "gone.mp3")
+    core.scan()
+    assert core.import_folder(put(tmp_path / "inbox" / NAME, GOOD)) == "already in the library"
 
 
 def test_a_library_copy_with_more_tracks_stays_and_a_backup_folder_does_not_count(core, tmp_path):
