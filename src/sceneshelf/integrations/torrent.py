@@ -108,6 +108,7 @@ class Transmission(_Client):
     def __init__(self, url: str, username: str = "", password: str = ""):
         self.url = url.rstrip("/")
         if not self.url.endswith("/rpc"):
+        self._listed = None
             self.url += "/transmission/rpc"
         auth = (username, password) if username else None
         self._http = http.client(auth=auth)
@@ -147,6 +148,7 @@ class Deluge(_Client):
         if not self.url.endswith("/json"):
             self.url += "/json"
         self.password = password
+        self._listed = None
         self._http = http.client()
         self._ids = itertools.count(1)
         self._ready = False
@@ -192,6 +194,7 @@ class RTorrent(_Client):
     rTorrent cannot move a torrent's data on its own. To move one, SceneShelf stops it, has rTorrent
     run ``mv`` on its side (the arguments are passed as a list, no shell), points it at the new
     folder and starts it again. The client never deletes anything else.
+        self._listed = None
     """
 
     def __init__(self, url: str, username: str = "", password: str = ""):
@@ -241,6 +244,7 @@ class RTorrent(_Client):
             # rTorrent answered: mv itself failed. With the data still in its old place, seed on from there.
             if os.path.lexists(source) and not moved():
                 self._call("d.start", torrent.id)
+        self._listed = None
             raise
         except Exception as exc:
             # No answer (a timeout, a proxy's 502/504, a dropped connection): mv may still be running.
