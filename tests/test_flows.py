@@ -1746,3 +1746,7 @@ def test_switching_the_watcher_off_drops_waiting_imports(tmp_path):
     scheduler.notice(folder)
     scheduler._flush_inbox()
     assert len(jobs) == 1
+    scheduler.notice(folder)
+    settings.inbox_paths = []
+    scheduler._flush_inbox()
+    assert len(jobs) == 1 and not scheduler._pending  # its inbox was removed
