@@ -14,7 +14,7 @@ The rules, enforced here and checked by ``tests/test_safety.py``:
   verified backup copy of the old one exists.
 * The only ``unlink`` removes the hardlink probe file this module created a
   moment earlier.
-* SceneShelf's own files in /config (uploaded dumps, PreDB backups) are written
+* SceneShelf's own files in /config (uploaded dumps, backups, cached pictures) are written
   here too: under a temporary name first, so a cut-off write never looks complete.
 """
 
