@@ -90,6 +90,8 @@ def read(data: bytes) -> Srr:
         # OSO hashes, padding, RAR volume markers and RAR headers carry no data
         # we need. RAR file headers keep ADD_SIZE but the packed data is
         # stripped from SRRs, so only the header is skipped.
+    if first:  # an empty file
+        raise SrrError(_("not an SRR file"))
     return Srr(app_name, stored)
 
 

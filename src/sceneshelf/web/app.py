@@ -43,7 +43,7 @@ from ..predb import browse
 from ..predb import stats as pre_stats
 from ..predb.missing import Rule, export_csv, export_text
 from ..predb.store import uncertain_hours, uncertain_reason
-from ..scene import genres, names
+from ..scene import genres, names, srr
 from ..sources.http import redact
 from ..sources.srrdb import SrrdbUnavailable
 from ..sources import artistinfo
@@ -709,15 +709,13 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
                              core.check_release(release_id, apply_repairs=False), _("checked"))[-1], key=str(release_id))
         elif action == "srr":
             checker = core.checker()
-            target = checker.own_srr_path(name)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(checker.build_srr(Path(row["path"])))
+            core.write_own(checker.own_srr_path(name), checker.build_srr(Path(row["path"])), private=False)
             flash(request, _("SRR created from the local files."))
         elif action == "upload":
             try:
                 message, sent = upload_release(release_id)
                 flash(request, message, lines=[(True, name, "") for name in sent])
-            except (SrrdbUnavailable, PermissionError, httpx.HTTPError) as exc:
+            except (SrrdbUnavailable, PermissionError, httpx.HTTPError, srr.SrrError) as exc:
                 flash(request, _("Not uploaded: %(exc)s", exc=exc), "error")
         elif action == "trash":
             others = core.other_copies(release_id)
@@ -765,6 +763,7 @@ def create_app(core: SceneShelf, scheduler=None) -> FastAPI:
         folder = Path(row["path"])
         if details is None:
             data = core.srr_file(row["name"], own=True).read_bytes()
+            srr.read(data)  # never upload one that is cut off
             result = client.upload_srr(f"{row['name']}.srr", data)
             client.details(row["name"], refresh=True)
             core.event("info", "srrdb", _("SRR upload: %(result)s", result=_(result)), row["name"])

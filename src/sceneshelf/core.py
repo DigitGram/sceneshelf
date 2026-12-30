@@ -89,7 +89,7 @@ class SceneShelf:
         self._files = threading.RLock()
         self._predbnet: PredbNet | None = None
         self._cover_lock = threading.Lock()
-        self._picture_lock = threading.Lock()  # see _cache_picture()
+        self._own_files = threading.Lock()  # see write_own()
         self._counting_lock = threading.Lock()
         self._counting: set[str] = set()  # see kept()
         self._recount_turn = threading.Lock()
@@ -193,7 +193,7 @@ class SceneShelf:
         def save(name: str, data: bytes) -> None:  # band photos, only ever into /config/cache/artists
             if not re.fullmatch(r"[0-9a-z-]+\.(jpg|png|webp)", name):
                 raise ValueError(_("unexpected picture name %(name)s", name=repr(name)))
-            self._cache_picture(self.env.picture_dir / name, data)
+            self.write_own(self.env.picture_dir / name, data)
         return ArtistLookup(self.db, save)
 
     def discover(self) -> Discover:
@@ -282,16 +282,16 @@ class SceneShelf:
             return None
         if data:
             try:
-                self._cache_picture(target, data, changed)
+                self.write_own(target, data, mtime_ns=changed)
             except OSError as exc:  # a full disk, say: the cover still shows, it is just made again next time
                 log.warning("cover preview not kept: %s", exc)
         return data
 
-    def _cache_picture(self, target: Path, data: bytes, mtime_ns: int | None = None) -> None:
-        """Swap a picture in complete: another browser may be loading the old one, or making the same one."""
-        with self._picture_lock:
+    def write_own(self, target: Path, data: bytes, private: bool = True, mtime_ns: int | None = None) -> None:
+        """Swap in a complete picture or SRR: a crash leaves no half of it, and others may be reading the old one."""
+        with self._own_files:
             target.parent.mkdir(parents=True, exist_ok=True)
-            replace_own_file(target, lambda handle: handle.write(data))
+            replace_own_file(target, lambda handle: handle.write(data), private)
             if mtime_ns is not None:
                 os.utime(target, ns=(mtime_ns, mtime_ns))
 
@@ -570,9 +570,7 @@ class SceneShelf:
         name = result.name or folder.name
         # Single files from srrdb: kept, so the repair after the check does not download them again.
         for rel, data in result.fetched.items():
-            kept = self.srr_dir() / "files" / name / rel
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            kept.write_bytes(data)
+            self.write_own(self.srr_dir() / "files" / name / rel, data, private=False)
         if not result.srr_data or self.settings.srr_store == "off":
             return
         old = result.srr_path
@@ -599,10 +597,7 @@ class SceneShelf:
                 except (OSError, SafetyError) as exc:
                     log.warning("SRR not stored in %s: %s", folder, exc)
         own = result.srr_origin != "srrdb"
-        if not own or self.srr_file(name, own) is None:
-            target = self.srr_dir() / f"{name}{'.sceneshelf.srr' if own else '.srr'}"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(result.srr_data)
+        self.write_own(self.srr_dir() / f"{name}{'.sceneshelf.srr' if own else '.srr'}", result.srr_data, private=False)
 
     def _still_seeding(self, folder: Path) -> bool:
         client = self.torrent_client()

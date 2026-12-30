@@ -922,3 +922,49 @@ def test_the_browser_loads_a_repaired_cover_at_once(web, core):
     release_id, _cover = with_cover(core)
     core.db.execute("UPDATE releases SET checked_at=1234567890")
     assert f"/release/{release_id}/thumb?v=1234567890" in web.get("/library?view=covers").text
+
+
+# -- SRR files ----------------------------------------------------------------------------------------
+def own_srr(core, tmp_path) -> Path:
+    put(tmp_path / "music" / NAME, {"01-a.mp3": MP3, "00-a.sfv": sfv.render({"01-a.mp3": sfv.crc32_bytes(MP3)})})
+    core.scan()
+    core.check_release(release_id(core))
+    return core.srr_file(NAME, own=True)
+
+
+@pytest.mark.parametrize("left", [0, 20])
+def test_an_srr_cut_off_by_a_crash_is_made_again(core, tmp_path, left):
+    path = own_srr(core, tmp_path)
+    whole = path.read_bytes()
+    path.write_bytes(whole[:left])
+    core.check_release(release_id(core))
+    assert srr.read_file(path).stored and path.read_bytes() == whole
+
+
+def test_a_full_disk_leaves_the_old_srr_alone(core, tmp_path, monkeypatch):
+    path = own_srr(core, tmp_path)
+    whole = path.read_bytes()
+    monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        core.write_own(path, b"half", private=False)
+    assert path.read_bytes() == whole
+
+
+def test_srr_files_stay_readable_for_others(core, tmp_path):
+    """The SRR folder may be a shared one on the NAS."""
+    old = os.umask(0o022)
+    try:
+        assert own_srr(core, tmp_path).stat().st_mode & 0o777 == 0o644
+    finally:
+        os.umask(old)
+
+
+def test_a_cut_off_srr_is_never_uploaded(core, web, tmp_path):
+    core.settings_store.save({"srrdb_uploads": True})
+    path = own_srr(core, tmp_path)
+    core.db.execute("INSERT INTO srrdb_cache(name, found, fetched_at) VALUES(?, 0, 1)", (NAME,))
+    path.write_bytes(path.read_bytes()[:20])
+    client = core.srrdb()
+    client.upload_srr = lambda name, data: pytest.fail("uploaded")
+    page = web.post(f"/release/{release_id(core)}/upload")
+    assert "Not uploaded" in page.text

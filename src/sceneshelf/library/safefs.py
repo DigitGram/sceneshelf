@@ -14,7 +14,7 @@ The rules, enforced here and checked by ``tests/test_safety.py``:
   verified backup copy of the old one exists.
 * The only ``unlink`` removes the hardlink probe file this module created a
   moment earlier.
-* SceneShelf's own files in /config (uploaded dumps, backups, cached pictures) are written
+* SceneShelf's own files (uploaded dumps, backups, cached pictures, SRRs) are written
   here too: under a temporary name first, so a cut-off write never looks complete.
 """
 
@@ -107,20 +107,22 @@ def save_under_a_free_name(data: bytes, folder: Path, names: Iterable[str]) -> s
     raise FileExistsError(_("no free name for %(name)s; it stays as it is", name=part.name))
 
 
-def replace_own_file(target: Path, write: Callable[[BinaryIO], None]) -> int:
-    """Write one of SceneShelf's own files in /config (a backup, a cached picture) in full, then swap it in.
+def replace_own_file(target: Path, write: Callable[[BinaryIO], None], private: bool = True) -> int:
+    """Write one of SceneShelf's own files (a backup, a cached picture, an SRR) in full, then swap it in.
 
     Only for files SceneShelf can make again or rotates, never for files in a library or inbox.
     ``write`` fills ``<target>.part``; the old file stays untouched until the new one
     is complete and synced, so a failed or stopped backup never costs the last good one.
     The fixed ``.part`` name means a failed attempt leaves one stale file, not one per try;
     two callers must not write the same target at once.
-    Backups hold API keys and the login, so only SceneShelf's own user may read them (0600).
+    Backups hold API keys and the login, so only SceneShelf's own user may read them (0600), unless
+    ``private`` is off: the SRR folder may be a shared one.
     Returns the size of the new file.
     """
     part = target.with_name(target.name + ".part")
-    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as handle:
-        os.fchmod(handle.fileno(), 0o600)  # a stale .part may be older and wider
+    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o666), "wb") as handle:
+        if private:
+            os.fchmod(handle.fileno(), 0o600)  # a stale .part may be older and wider
         write(handle)
         handle.flush()
         os.fsync(handle.fileno())
