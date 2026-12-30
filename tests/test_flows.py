@@ -1710,8 +1710,8 @@ def test_a_check_whose_folder_moves_meanwhile_repairs_nothing(tmp_path, release)
         def __init__(self):
             self.inner = real()
 
-        def check(self, folder):
-            result = self.inner.check(folder)
+        def check(self, folder, **options):
+            result = self.inner.check(folder, **options)
             folder.rename(folder.parent / "Moved")  # an undo or a sort, between the check and the repair
             return result
 

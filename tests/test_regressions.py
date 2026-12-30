@@ -1,4 +1,4 @@
-"""One test per bug found in the audit of 0.8.0: each fails without its fix."""
+"""Regression tests for the bugs found in the audit of 0.8.0."""
 
 import os
 import re
@@ -15,7 +15,7 @@ from sceneshelf.core import SceneShelf
 from sceneshelf.integrations import torrent, usenet
 from sceneshelf.jobs import JobRunner
 from sceneshelf.library import organize, repair, scanner
-from sceneshelf.library.safefs import SafeFS
+from sceneshelf.library.safefs import SafeFS, SafetyError
 from sceneshelf.predb.missing import MissingReport, Rule, find_missing, refresh_wanted
 from sceneshelf.predb.store import PreStore
 from sceneshelf.scene import sfv, srr
@@ -116,6 +116,8 @@ def test_on_disk_keeps_the_given_spelling_for_what_is_not_there(tmp_path):
     assert repair.on_disk(tmp_path, "cd1/a.NFO") == tmp_path / "CD1" / "A.nfo"
     assert repair.on_disk(tmp_path, "cd1/New.nfo") == tmp_path / "CD1" / "New.nfo"
     assert repair.on_disk(tmp_path, "CD2/New.nfo") == tmp_path / "CD2" / "New.nfo"
+    with pytest.raises(SafetyError):
+        repair.on_disk(tmp_path, "/etc/passwd")
 
 
 # -- damaged releases ------------------------------------------------------------------
@@ -163,6 +165,196 @@ def test_a_download_that_does_not_check_out_replaces_nothing(core, tmp_path, dow
     assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
     assert not list((tmp_path / "music").glob(".sceneshelf-trash/*/*"))
     assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+
+
+def crc_line(name: str, data: bytes) -> bytes:
+    return f"{name} {sfv.crc32_bytes(data)}\r\n".encode()
+
+
+ZEROS = bytes(len(MP3))
+TRACKS = {"01-eiskalt.mp3": MP3, "02-frost.mp3": MP3[::-1]}
+SFV = {"00-nordlicht.sfv": b"".join(crc_line(n, d) for n, d in TRACKS.items())}
+
+
+def discs(*wanted: int) -> dict[str, bytes]:
+    return {f"CD{n}/{name}": data for n in wanted for name, data in
+            (("01-a.mp3", MP3 + bytes([n])), (f"00-cd{n}.sfv", crc_line("01-a.mp3", MP3 + bytes([n]))))}
+
+
+def test_a_download_with_only_the_right_sizes_replaces_nothing(core, tmp_path):
+    folder = put(tmp_path / "music" / NAME, {**TRACKS, **SFV, "01-eiskalt.mp3": MP3[:-1] + b"!"})
+    core.pre.file_list = lambda name: [(n, len(d)) for n, d in {**TRACKS, **SFV}.items()]
+    core.settings_store.save({"srr_store": "off"})
+    core.scan()
+    core.check_release(release_id(core))
+    # a stalled torrent with pre-allocated files: everything has its size, and nothing but zeros in it
+    core.import_folder(put(tmp_path / "inbox" / NAME, {n: bytes(len(d)) for n, d in {**TRACKS, **SFV}.items()}))
+    assert (folder / "02-frost.mp3").read_bytes() == TRACKS["02-frost.mp3"]
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**TRACKS, **SFV}))
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3  # the finished download does replace it
+
+
+def test_a_download_with_only_the_right_sizes_waits_for_your_ok(core, tmp_path, web):
+    core.pre.file_list = lambda name: [(n, len(d)) for n, d in {**TRACKS, **SFV}.items()]
+    folder = put(tmp_path / "inbox" / NAME, {n: bytes(len(d)) for n, d in {**TRACKS, **SFV}.items()})
+    core.import_folder(folder)
+    assert not (tmp_path / "music" / NAME).exists()
+    assert f"/release/{release_id(core, 'inbox')}/import" in web.get("/inbox").text
+
+
+def test_a_disc_without_its_sfv_waits_for_your_ok(core, tmp_path):
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**discs(1), "CD2/01-a.mp3": ZEROS}))
+    assert not (tmp_path / "music" / NAME).exists()
+    assert not list((tmp_path / "config").rglob("*.sceneshelf.srr"))  # nor is it taken for the whole release later
+    core.import_folder(put(tmp_path / "inbox" / NAME, discs(2)))
+    assert (tmp_path / "music" / NAME / "CD2/01-a.mp3").exists()
+    assert list((tmp_path / "config").rglob("*.sceneshelf.srr"))
+
+
+def test_a_damaged_copy_nobody_has_checked_yet_is_replaced_too(core, tmp_path, monkeypatch):
+    folder = damaged_library(core, tmp_path)
+    real = organize.Mover.transfer
+
+    def full(*args):
+        raise organize.TransferError("disk full")
+    monkeypatch.setattr(organize.Mover, "transfer", full)
+    core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))  # puts the old copy back, as a new entry
+    monkeypatch.setattr(organize.Mover, "transfer", real)
+    core.import_folder(tmp_path / "inbox" / NAME)
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3
+
+
+def test_a_library_copy_with_more_tracks_stays_and_a_backup_folder_does_not_count(core, tmp_path):
+    folder = damaged_library(core, tmp_path)
+    put(folder, {"Healthcheck_Backup/01-old.mp3": MP3, "02-bonus.mp3": MP3})
+    assert "tracks this download lacks" in core.import_folder(put(tmp_path / "inbox" / NAME, GOOD))
+    (folder / "02-bonus.mp3").unlink()
+    core.import_folder(tmp_path / "inbox" / NAME)
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3
+
+
+@pytest.mark.parametrize("tracks_known_missing", [False, True])
+def test_half_a_release_replaces_nothing(core, tmp_path, tracks_known_missing):
+    """Without srrdb the download's own SFVs are the reference, and a disc that has not started has none."""
+    old = {**discs(1, 2), "CD1/01-a.mp3": MP3 + b"?"}
+    if tracks_known_missing:
+        del old["CD2/01-a.mp3"]
+    folder = put(tmp_path / "music" / NAME, old)
+    core.scan()
+    core.check_release(release_id(core))
+    core.import_folder(put(tmp_path / "inbox" / NAME, discs(1)))
+    assert files_in(folder) == sorted(old)
+    assert core.db.scalar("SELECT state FROM wanted") == "wanted"
+    core.import_folder(put(tmp_path / "inbox" / NAME, discs(2)))  # the second disc arrives
+    assert (folder / "CD1/01-a.mp3").read_bytes() == MP3 + b"\x01"
+    assert core.db.scalar("SELECT state FROM wanted") == "done"
+
+
+def test_a_replacement_is_compared_by_crc_even_when_that_is_switched_off(core, tmp_path):
+    folder = damaged_library(core, tmp_path)
+    core.settings_store.save({"verify_audio": False})
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**GOOD, "01-eiskalt.mp3": ZEROS}))
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+
+
+def test_an_unfinished_replacement_can_be_imported_later(core, tmp_path):
+    folder = damaged_library(core, tmp_path)
+    core.import_folder(put(tmp_path / "inbox" / NAME, {**GOOD, "01-eiskalt.mp3": MP3[:100]}))
+    put(tmp_path / "inbox" / NAME, GOOD)
+
+    class Job:
+        progress = staticmethod(lambda *a: None)
+    core.import_inbox(Job)
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3
+
+
+def http_error(status: int) -> httpx.HTTPStatusError:
+    return httpx.HTTPStatusError(str(status), request=httpx.Request("POST", "http://c"), response=httpx.Response(status))
+
+
+class SlowClient:
+    """A torrent client that queues its moves. ``run`` carries them out, overwriting what is there."""
+
+    def __init__(self, folder: Path):
+        self.folder, self.queue = folder, []
+
+    def find(self, folder):
+        found = str(self.folder) == str(folder)
+        return torrent.Torrent("1", self.folder.name, str(self.folder.parent), 1.0) if found else None
+
+    def seeds(self, folder):
+        return self.find(folder) is not None
+
+    def move(self, found, new_save_path):
+        self.queue.append(Path(new_save_path) / found.name)
+
+    def run(self):
+        for target in self.queue:
+            target.mkdir(parents=True, exist_ok=True)
+            for path in list(self.folder.iterdir()):
+                path.replace(target / path.name)
+            self.folder.rmdir()
+            self.folder = target
+        self.queue = []
+
+
+def test_the_old_copy_stays_in_the_trash_while_the_client_may_still_move(core, tmp_path, monkeypatch):
+    folder = damaged_library(core, tmp_path)
+    client = SlowClient(put(tmp_path / "inbox" / NAME, GOOD))
+    core.torrent_client = lambda: client
+    core.settings_store.save({"transfer_mode": "client"})
+    monkeypatch.setattr(organize.Mover, "CLIENT_START", 0)
+    monkeypatch.setattr(organize.Mover, "poll", 0)
+    core.db.execute("UPDATE wanted SET renew=1")
+    message = core.import_folder(client.folder)
+    assert "the old copy is in the trash folder" in message
+    assert core.db.scalar("SELECT renew FROM wanted") == 0  # the copy that arrives later ends the search
+    assert core.db.scalar("SELECT COUNT(*) FROM events WHERE level='error' AND message LIKE 'the old copy is%'") == 1
+    batch = core.state_get("last_batch")
+    assert any("may still move" in problem for problem in core.undo(batch))  # nor does Undo put it in the way
+    assert not folder.exists()
+    client.run()
+    kept = list((tmp_path / "music").glob(".sceneshelf-trash/**/01-eiskalt.mp3"))
+    assert [p.read_bytes() for p in kept] == [MP3[:-1] + b"!"]
+    assert any("still there" in problem for problem in core.undo(batch))  # the client now moves it back
+    client.run()
+    assert core.undo(batch) == []
+    assert (folder / "01-eiskalt.mp3").read_bytes() == MP3[:-1] + b"!"
+
+
+@pytest.mark.parametrize("end", ["removed", "hours later"])
+def test_the_old_copy_comes_back_when_the_client_will_not_move_any_more(core, tmp_path, monkeypatch, end):
+    folder = damaged_library(core, tmp_path)
+    client = SlowClient(put(tmp_path / "inbox" / NAME, GOOD))
+    core.torrent_client = lambda: client
+    core.settings_store.save({"transfer_mode": "client"})
+    monkeypatch.setattr(organize.Mover, "CLIENT_START", 0)
+    monkeypatch.setattr(organize.Mover, "poll", 0)
+    core.import_folder(client.folder)
+    assert core.undo(core.state_get("last_batch")) and not folder.exists()
+    if end == "removed":
+        client.folder = tmp_path / "gone"
+    else:
+        core.db.execute("UPDATE journal SET created_at=created_at-?", (organize.Mover.CLIENT_FINISH + 60,))
+    core.undo(core.state_get("last_batch"))
+    assert (folder / "01-eiskalt.mp3").exists()
+
+
+@pytest.mark.parametrize("error, unclear", [(httpx.ReadTimeout("slow"), True), (httpx.ConnectError("refused"), False),
+                                            (http_error(504), True), (http_error(403), False),
+                                            (torrent.MoveUnclear("no answer"), True), (RuntimeError("no such torrent"), False)])
+def test_a_move_without_an_answer_counts_as_under_way(core, tmp_path, error, unclear):
+    folder = damaged_library(core, tmp_path)
+    client = SlowClient(put(tmp_path / "inbox" / NAME, GOOD))
+
+    def move(*args):
+        raise error
+    client.move = move
+    core.torrent_client = lambda: client
+    core.settings_store.save({"transfer_mode": "client"})
+    core.import_folder(client.folder)
+    assert folder.exists() is not unclear
 
 
 def test_the_damaged_copy_stays_when_the_new_one_cannot_be_moved_in(core, tmp_path, monkeypatch):
@@ -275,6 +467,58 @@ def test_a_download_without_reference_waits_for_your_ok(core, tmp_path, web):
     web.post(f"/release/{rid}/import", follow_redirects=False)
     until(lambda: not core.jobs.running())
     assert (tmp_path / "music" / NAME / "01-eiskalt.mp3").exists()
+
+
+def test_import_anyway_shows_up_for_a_held_download_with_a_damaged_nfo(core, tmp_path, web):
+    core.import_folder(put(tmp_path / "inbox" / NAME, {"01-eiskalt.mp3": MP3, "00-nordlicht.nfo": bytes(500)}))
+    rid = release_id(core, "inbox")
+    assert core.db.scalar("SELECT status FROM releases WHERE id=?", (rid,)) == "attention"
+    assert f"/release/{rid}/import" in web.get("/inbox").text
+
+
+def test_a_folder_without_a_release_name_says_why_it_stays(core, tmp_path, web):
+    core.import_folder(put(tmp_path / "inbox" / "2019 - Album", {"01-eiskalt.mp3": MP3}))
+    page = web.get("/inbox").text
+    assert "not a scene release name" in page and f"/release/{release_id(core, 'inbox')}/import" not in page
+    assert core.db.scalar("SELECT COUNT(*) FROM events WHERE level='warn'") == 0
+
+
+def test_an_old_inbox_page_does_not_touch_a_library_release(core, tmp_path, web):
+    use_srrdb(core, GOOD)
+    put(tmp_path / "music" / NAME, GOOD)
+    core.scan()
+    core.check_release(release_id(core))
+    assert "in the library already" in web.post(f"/release/{release_id(core)}/import").text
+    assert core.db.scalar("SELECT status FROM releases") == "ok"
+
+
+def test_watching_switched_off_and_on_again_finds_the_folders_anew(core, tmp_path, monkeypatch):
+    import watchfiles
+    folder = put(tmp_path / "inbox" / NAME, GOOD)
+    core.settings_store.save({"inbox_watch": True, "inbox_settle_seconds": 3600})
+    scheduler = Scheduler(core)
+
+    def changes(*args, **kwargs):
+        core.settings_store.save({"inbox_watch": False})
+        scheduler._flush_inbox()
+        core.settings_store.save({"inbox_watch": True})
+        yield set()
+        raise AssertionError("the watcher did not start over")
+    monkeypatch.setattr(watchfiles, "watch", changes)
+    scheduler._watch_inbox()
+    assert not scheduler._pending
+    monkeypatch.setattr(watchfiles, "watch", lambda *a, **k: iter(()))
+    scheduler._watch_inbox()
+    assert list(scheduler._pending) == [folder]
+
+
+def test_a_long_message_fits_into_the_cookie(core, web, monkeypatch):
+    monkeypatch.setattr(core, "undo", lambda batch: ["ä" * 300 for _n in range(9)])
+    answer = web.post("/sorting/undo/b", follow_redirects=False)
+    assert len(answer.headers["set-cookie"]) < 4096
+    assert len(rows(web.get("/sorting").text)) == 6
+    monkeypatch.setattr(core, "undo", lambda batch: (_ for _ in ()).throw(SafetyError("ä" * 2000)))
+    assert len(web.post("/sorting/undo/b", follow_redirects=False).headers["set-cookie"]) < 4096
 
 
 def until(done, seconds=10):
@@ -569,6 +813,9 @@ def test_the_torrent_list_is_fetched_once_for_many_releases():
     client = qbittorrent([{"hash": "h", "name": NAME, "save_path": "/data"}])
     assert [client.seeds(f"/data/{n}") for n in (NAME, OTHER, "x")] == [True, False, False]
     assert client.asked == 1
+    client.move(torrent.Torrent("h", NAME, "/data", 1.0), "/elsewhere")
+    client.seeds(f"/data/{NAME}")
+    assert client.asked == 3  # the list, the move, and the list again: the kept one is old now
 
 
 # -- backups ------------------------------------------------------------------------------------------
