@@ -5,7 +5,7 @@
 # same paths (/data/downloads ...) if SceneShelf is to move seeding torrents.
 services:
   sceneshelf:
-    image: ghcr.io/digitgram/sceneshelf:0.8.0   # pre-release; "edge" follows every change on main
+    image: ghcr.io/digitgram/sceneshelf:0.8.1   # pre-release; "edge" follows every change on main
     container_name: sceneshelf
     restart: unless-stopped
     ports:

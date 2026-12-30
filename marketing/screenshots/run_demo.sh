@@ -4,7 +4,7 @@
 # The container has no DNS, so it cannot ask any service about the invented releases.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-image=${1:-ghcr.io/digitgram/sceneshelf:0.8.0}
+image=${1:-ghcr.io/digitgram/sceneshelf:0.8.1}
 demo=${XDG_CACHE_HOME:-$HOME/.cache}/sceneshelf-demo
 podman unshare rm -rf "$demo"
 mkdir -p "$demo"/{audio,config,data/music,data/downloads}

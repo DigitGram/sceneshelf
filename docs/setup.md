@@ -17,7 +17,7 @@ SceneShelf runs as one container. Hardlinks only work inside **one mount**, so p
 ```yaml
 services:
   sceneshelf:
-    image: ghcr.io/digitgram/sceneshelf:0.8.0
+    image: ghcr.io/digitgram/sceneshelf:0.8.1
     container_name: sceneshelf
     restart: unless-stopped
     ports:
