@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from sceneshelf import i18n
 from sceneshelf.library import organize, release_info, scanner
 from sceneshelf.library.health import HealthChecker
 from sceneshelf.library.safefs import SafeFS
@@ -1750,3 +1751,10 @@ def test_switching_the_watcher_off_drops_waiting_imports(tmp_path):
     settings.inbox_paths = []
     scheduler._flush_inbox()
     assert len(jobs) == 1 and not scheduler._pending  # its inbox was removed
+
+
+def test_a_read_survives_a_reload_that_lands_in_the_middle(db, monkeypatch):
+    store = SettingsStore(db)
+    store.reload()
+    monkeypatch.setattr(i18n, "set_language", lambda _language: store.reload())
+    assert store.get() is not None

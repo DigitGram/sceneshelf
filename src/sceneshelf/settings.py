@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -170,18 +171,21 @@ class SettingsStore:
     def __init__(self, db: Database):
         self.db = db
         self._cache: Settings | None = None
+        self._lock = threading.Lock()
         if self.db.scalar("SELECT value FROM settings WHERE key='api_key'") is None:
             self.save({"api_key": Settings().api_key})
 
     def get(self) -> Settings:
-        if self._cache is None:
-            values: dict[str, Any] = {}
-            for row in self.db.query("SELECT key, value FROM settings"):
-                if row["key"] in FIELD_TYPES:
-                    values[row["key"]] = json.loads(row["value"])
-            self._cache = Settings(**values)
-            i18n.set_language(self._cache.language)
-        return self._cache
+        cached = self._cache  # read once: another thread may clear it at any moment
+        if cached is None:
+            with self._lock:  # or a slow read could put old values back after a save
+                cached = self._cache = self._cache or self._load()
+            i18n.set_language(cached.language)
+        return cached
+
+    def _load(self) -> Settings:
+        rows = self.db.query("SELECT key, value FROM settings")
+        return Settings(**{r["key"]: json.loads(r["value"]) for r in rows if r["key"] in FIELD_TYPES})
 
     def save(self, changes: dict[str, Any]) -> Settings:
         with self.db.tx() as conn:
@@ -193,12 +197,13 @@ class SettingsStore:
                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (key, json.dumps(value)),
                 )
-        self._cache = None
+        self.reload()
         return self.get()
 
     def reload(self) -> None:
         """Read the settings from the database again (after a restore)."""
-        self._cache = None
+        with self._lock:
+            self._cache = None
 
     def public(self) -> dict[str, Any]:
         """Settings for the UI with secrets reduced to 'is set'."""
