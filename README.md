@@ -28,6 +28,13 @@
   <a href="docs/api.md">autobrr and API</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/library-dark.webp">
+    <img src="docs/screenshots/library-light.webp" width="900" alt="The library as a grid of covers, each marked as complete or in need of attention">
+  </picture>
+</p>
+
 ## What you get
 
 **Check and repair**
@@ -53,6 +60,31 @@
 In English and German. SceneShelf does not search public torrent sites.
 
 More on each point: [all features in detail](docs/details.md).
+
+## Screenshots
+
+**A damaged release:** one track is missing, two small files can be repaired.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/release-dark.webp">
+  <img src="docs/screenshots/release-light.webp" alt="A release page with one missing track and a button to repair two files">
+</picture>
+
+**A watch rule:** how much of a genre you own, month by month, and what is missing.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/missing-dark.webp">
+  <img src="docs/screenshots/missing-light.webp" alt="Coverage by month for a Hard Rock rule, with the list of missing releases below">
+</picture>
+
+**Sorting:** you see where every release would go before anything moves.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sorting-dark.webp">
+  <img src="docs/screenshots/sorting-light.webp" alt="The folder template and a preview of the new location of each release">
+</picture>
+
+All artists and releases in these pictures are invented.
 
 ## Install
 
