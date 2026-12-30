@@ -68,7 +68,7 @@ Click a picture to see it in full size.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/release-dark.webp?raw=true">
+      <a href="https://raw.githubusercontent.com/DigitGram/sceneshelf/main/docs/screenshots/release-dark.webp">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/release-dark.webp">
           <img src="docs/screenshots/release-light.webp" alt="A release page with one missing track and a button to repair two files">
@@ -77,7 +77,7 @@ Click a picture to see it in full size.
       <br><b>A damaged release</b><br>One track is missing, two small files can be repaired.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/missing-dark.webp?raw=true">
+      <a href="https://raw.githubusercontent.com/DigitGram/sceneshelf/main/docs/screenshots/missing-dark.webp">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/missing-dark.webp">
           <img src="docs/screenshots/missing-light.webp" alt="Coverage by month for a Hard Rock rule, with the list of missing releases below">
@@ -88,7 +88,7 @@ Click a picture to see it in full size.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/sorting-dark.webp?raw=true">
+      <a href="https://raw.githubusercontent.com/DigitGram/sceneshelf/main/docs/screenshots/sorting-dark.webp">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/sorting-dark.webp">
           <img src="docs/screenshots/sorting-light.webp" alt="The folder template and a preview of the new location of each release">
@@ -97,7 +97,7 @@ Click a picture to see it in full size.
       <br><b>Sorting</b><br>You see where every release would go before anything moves.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/screenshots/predb-dark.webp?raw=true">
+      <a href="https://raw.githubusercontent.com/DigitGram/sceneshelf/main/docs/screenshots/predb-dark.webp">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/predb-dark.webp">
           <img src="docs/screenshots/predb-light.webp" alt="The PreDB page with its search filters and the newest pres">
